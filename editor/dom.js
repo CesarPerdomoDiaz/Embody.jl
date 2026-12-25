@@ -13,6 +13,9 @@ function fill(node, attributes, children) {
 // Children are nodes or plain text, so names from a model file can never become HTML.
 export const html = (tag, attributes, ...children) => fill(document.createElement(tag), attributes, children);
 export const svg = (tag, attributes, ...children) => fill(document.createElementNS(SVG, tag), attributes, children);
+// A text box, or a list when there are options to choose from.
+export const control = (value, options, attributes) => !options?.length ? html("input", { value, ...attributes })
+  : html("select", attributes, [...new Set([...options, value])].map(o => html("option", { value: o, selected: o === value }, o)));
 export const byId = id => document.getElementById(id);
 
 let hideTimer;

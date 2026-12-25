@@ -21,6 +21,22 @@ function workspace_value(workspace::Module, name)
     return number
 end
 
+# Look up a function by name. Only functions people defined or loaded themselves are
+# allowed, so that a model file cannot call one of Julia's own, such as `exit` or `rm`.
+function workspace_function(workspace, name)
+    name == "identity" && return identity       # the default, which is harmless
+    f = workspace === nothing || !Base.isidentifier(name) ? NotDefined() :
+        Base.invokelatest(global_value, workspace, Symbol(name))
+    f isa NotDefined && throw(ArgumentError("there is no function `$name` in the Julia workspace; " *
+        "define it at the Julia prompt, or `include` the file that does"))
+    f isa Function || throw(ArgumentError("`$name` in the Julia workspace is not a function"))
+    home = Base.moduleroot(parentmodule(f))
+    folder = pkgdir(home)
+    (home in (Base, Core) || folder !== nothing && startswith(folder, Sys.STDLIB)) && throw(ArgumentError(
+        "`$name` is one of Julia's own functions; define a function that calls it instead"))
+    return f
+end
+
 # Copies arrays, so that later changes in the workspace cannot alter a model.
 # Returns `nothing` for anything that is not a number, vector or matrix.
 as_number(v::Bool) = nothing
@@ -48,14 +64,14 @@ short_text(v::Real) = toml_value(v)
 short_text(v::AbstractVector) = length(v) <= 6 ? toml_value(v) : "$(length(v))-element vector"
 short_text(v::AbstractMatrix) = "$(size(v, 1))×$(size(v, 2)) matrix"
 
-"Set the workspace variable `out`. Returns whether it worked."
-set_out(::Nothing, result) = true
-function set_out(workspace::Module, result)
+"Set a workspace variable. Returns whether it worked."
+set_variable(::Nothing, name, value) = true
+function set_variable(workspace::Module, name, value)
     try
-        Core.eval(workspace, Expr(:(=), :out, QuoteNode(result)))
+        Core.eval(workspace, Expr(:(=), Symbol(name), QuoteNode(value)))
         return true
     catch e
         e isa InterruptException && rethrow()
-        return false                # such as when `out` is a constant or a function
+        return false                # such as when the name is a constant or a function
     end
 end

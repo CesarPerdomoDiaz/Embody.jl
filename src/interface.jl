@@ -7,29 +7,33 @@ Supertype of all blocks. A block is an immutable struct holding its parameters.
 
 To write a block, extend the functions it needs: `inports`, `outports`,
 `feedthrough`, `sample_time`, `initial_continuous`, `initial_discrete`,
-`switch_times`, `outputs!`, `derivatives!` and `update!`. They are not exported, so extend them
+`switch_times`, `outputs!`, `derivatives!` and `update!`. Blocks that switch or need
+the past can also use `condition_count`, `conditions!`, `event!`, `start!`, `accept!`
+and `largest_step`. They are not exported, so extend them
 as `JuliaLink.outputs!(...) = ...`. Use [`check_block`](@ref) to test the result.
 """
 abstract type AbstractBlock end
 
 """
-    Port(name; size = (), unit = "", frame = "")
+    Port(name; size = (), unit = "", frame = "", bus = "")
 
 An input or output of a block. `size` is `()` for a scalar, `(3,)` for a
-3-vector, `(3, 3)` for a matrix. An empty `unit` or `frame` means undeclared.
+3-vector, `(3, 3)` for a matrix. An empty `unit`, `frame` or `bus` means undeclared.
+`bus` lists the signals joined in a vector, as written by [`BusCreator`](@ref).
 """
 struct Port{N}
     name::Symbol
     size::Dims{N}
     unit::String
     frame::String
+    bus::String
 
-    function Port(name::Symbol; size::Dims{N} = (), unit = "", frame = "") where {N}
+    function Port(name::Symbol; size::Dims{N} = (), unit = "", frame = "", bus = "") where {N}
         N <= 2 || throw(ArgumentError(
             "port `$name` has $N dimensions; signals are scalars, vectors or matrices"))
         all(>(0), size) || throw(ArgumentError(
             "port `$name` has size $size; every dimension must be at least 1"))
-        return new{N}(name, size, unit, frame)
+        return new{N}(name, size, unit, frame, bus)
     end
 end
 
@@ -109,3 +113,47 @@ derivatives!(dx, ::AbstractBlock, x, z, u, t) = nothing
 Write the next discrete state. Keeps the current one by default.
 """
 update!(znext, ::AbstractBlock, x, z, u, t) = (copyto!(znext, z); nothing)
+
+# ---- Events ----
+
+"""
+Number of conditions a block watches. An event happens whenever one changes: the
+solver finds the time, stops there and restarts. Blocks whose outputs jump or bend
+should watch the reason, so that the solver does not step across it.
+"""
+condition_count(::AbstractBlock) = 0
+
+"""
+    conditions!(on, block, x, z, u, t)
+
+Write whether each condition holds, as a `Bool`. It may read any input.
+"""
+conditions!(on, ::AbstractBlock, x, z, u, t) = nothing
+
+"""
+    event!(x, block, k, on, z, u, t)
+
+Called when condition `k` has changed to `on`. May change the continuous state `x`.
+"""
+event!(x, ::AbstractBlock, k, on, z, u, t) = nothing
+
+# ---- The start, and the past ----
+
+"""
+    start!(x, z, block, u, t)
+
+Called once when the run starts, to set states that depend on the first inputs. Only
+feedthrough inputs may be read.
+"""
+start!(x, z, ::AbstractBlock, u, t) = nothing
+
+"""
+    accept!(z, block, x, u, t)
+
+Called for a continuous block after every step the solver has completed, and on both
+sides of every jump. It may change `z`, and even its length, to remember the past.
+"""
+accept!(z, ::AbstractBlock, x, u, t) = nothing
+
+"The longest step, in seconds, the solver may take because of this block."
+largest_step(::AbstractBlock) = Inf

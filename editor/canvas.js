@@ -1,6 +1,6 @@
 // The diagram: drawing it, and everything done to it with the mouse.
 import { byId, svg, toast } from "./dom.js";
-import { addBlock, app, commit, connect, findBlock, place, portsOf, snapshot, split } from "./model.js";
+import { addBlock, app, commit, connect, findBlock, place, portsOf, problemsHere, snapshot, split } from "./model.js";
 import { allPorts, boxOf, drawBlock, GRID, portPosition } from "./shapes.js";
 import { branchPoints, route, segments } from "./routing.js";
 
@@ -37,8 +37,8 @@ function routeWires() {
   return bySource;
 }
 
-function drawWire({ to, points, size, index }, first) {
-  const wrong = app.problems.some(p => p.connection === index + 1) ? " wrong" : "";
+function drawWire({ to, points, size, index }, first, wrongWires) {
+  const wrong = wrongWires.has(index) ? " wrong" : "";
   const end = points.at(-1), before = points.at(-2) ?? end;
   const angle = Math.atan2(end.y - before.y, end.x - before.x) * 180 / Math.PI;
   const d = "M" + points.map(p => `${p.x} ${p.y}`).join("L");
@@ -51,7 +51,7 @@ function drawWire({ to, points, size, index }, first) {
 }
 
 export function draw() {
-  const wrong = new Set(app.problems.flatMap(p => p.blocks));
+  const { wrong, wires: wrongWires } = problemsHere();
   const connected = new Set(app.doc.connections.flatMap(c => [c.from, c.to]));
   const bySource = routeWires();
   const overlay = [];
@@ -66,7 +66,7 @@ export function draw() {
   canvas.replaceChildren(
     svg("g", { transform: `translate(${view.x} ${view.y}) scale(${view.scale})` },
       [...bySource.values()].flatMap(group => [
-        ...group.flatMap((wire, k) => drawWire(wire, k === 0)),
+        ...group.flatMap((wire, k) => drawWire(wire, k === 0, wrongWires)),
         ...branchPoints(group.map(w => w.points)).map(p => svg("circle", { class: "branch", cx: p.x, cy: p.y, r: 2.6 })),
       ]),
       app.doc.blocks.map(b => drawBlock(b, wrong.has(b.name), connected)),
@@ -216,10 +216,13 @@ canvas.addEventListener("pointerup", event => {
   app.onChange();
 });
 
+// Returns whether there was one.
 export function cancelGesture() {
+  const was = gesture !== null;
   if (gesture?.kind === "move") for (const b of gesture.blocks) Object.assign(place(b.name), { x: b.x, y: b.y });
   gesture = null;
   draw();
+  return was;
 }
 canvas.addEventListener("pointercancel", cancelGesture);
 canvas.addEventListener("contextmenu", event => event.preventDefault());

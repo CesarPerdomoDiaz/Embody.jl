@@ -26,6 +26,8 @@ end
 Model(name::AbstractString) =
     Model(name, String[], AbstractBlock[], Dict{String,Int}(), Dict{PortIndex,PortIndex}())
 
+Base.copy(m::Model) = Model(m.name, copy(m.names), copy(m.blocks), copy(m.numbers), copy(m.sources))
+
 Base.show(io::IO, m::Model) = print(io, "Model(", repr(m.name), ") with ",
     length(m.blocks), " block(s) and ", length(m.sources), " connection(s)")
 
@@ -47,12 +49,14 @@ function add!(m::Model, name::AbstractString, block::AbstractBlock)
     return m
 end
 
+add!(m::Model, name::AbstractString, inner::Model) = add!(m, name, Subsystem(copy(inner)))
+
 """
     connect!(model, "block.port" => "block.port")
 
 Connect an output to an input and return the model. An output can drive many
 inputs, but each input has exactly one source. Sizes must match, and so must
-units and frames where both ports declare them.
+units, frames and bus signals where both ports declare them.
 
 If the connection is invalid, an `ArgumentError` is thrown and the model is unchanged.
 """
@@ -67,7 +71,8 @@ function connect!(m::Model, connection::Pair{<:AbstractString,<:AbstractString})
     end
     out.size == in.size ||
         problem("sizes differ, $(describe_size(out.size)) and $(describe_size(in.size))")
-    for (what, a, b) in (("units", out.unit, in.unit), ("frames", out.frame, in.frame))
+    for (what, a, b) in (("units", out.unit, in.unit), ("frames", out.frame, in.frame),
+            ("bus signals", out.bus, in.bus))
         isempty(a) || isempty(b) || a == b || problem("$what differ, `$a` and `$b`")
     end
 
@@ -83,12 +88,25 @@ Otherwise throw an `ArgumentError` listing all the unconnected inputs, or naming
 the blocks in a loop.
 """
 function check_model(m::Model)
-    missing_inputs = ["$(m.names[i]).$(inports(m.blocks[i])[j].name)"
-        for (i, j) in unconnected_inputs(m)]
+    missing_inputs = ["$prefix$(level.names[i]).$(inports(level.blocks[i])[j].name)"
+        for (level, prefix) in all_levels(m) for (i, j) in unconnected_inputs(level)]
     isempty(missing_inputs) || throw(ArgumentError(
         "model $(repr(m.name)) has unconnected inputs: $(quoted_list(missing_inputs; limit = typemax(Int)))"))
-    sorted_blocks(m)
+    for (name, b) in zip(m.names, m.blocks)
+        b isa Union{Inport,Outport} && throw(ArgumentError(
+            "`$name` is a port of a subsystem, so it cannot be used in the top diagram"))
+    end
+    sorted_blocks(flatten(m)[1])
     return true
+end
+
+# The model and every subsystem in it, each with the start of its blocks' full names.
+function all_levels(m::Model, prefix = "")
+    found = Tuple{Model,String}[(m, prefix)]
+    for (name, b) in zip(m.names, m.blocks)
+        b isa Subsystem && append!(found, all_levels(b.model, "$prefix$name/"))
+    end
+    return found
 end
 
 unconnected_inputs(m::Model) = PortIndex[(i, j) for (i, b) in enumerate(m.blocks)

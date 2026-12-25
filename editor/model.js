@@ -2,9 +2,11 @@
 import { call } from "./api.js";
 
 export const app = {
-  doc: emptyDocument(),
+  root: emptyDocument(),    // the whole model
+  path: [],                 // names of the subsystems entered, outermost first
+  get doc() { return levelAt(app.path); },      // the diagram being shown
   library: new Map(),       // type name => its description
-  ports: {},                // block name => { inputs, outputs }
+  ports: {},                // full block name => { inputs, outputs }
   problems: [],             // from the last check or run
   workspace: [],            // variables of the Julia workspace: { name, value }
   sharesWorkspace: false,
@@ -17,34 +19,81 @@ export function emptyDocument() {
   return { name: "untitled", simulation: { stop: 10 }, variables: {}, blocks: [], connections: [], layout: {} };
 }
 
+// Diagrams are nested: a subsystem is a block with its own blocks, connections and
+// layout. Full names, such as "controller/gain", are what Julia uses for blocks.
+function levelAt(path) {
+  let level = app.root;
+  for (const name of path) level = level.blocks.find(b => b.name === name);
+  return level;
+}
+export const prefixOf = path => path.map(name => name + "/").join("");
+export const fullName = name => prefixOf(app.path) + name;
+export const isSubsystem = block => block.type === "Subsystem";
+
+export function* allBlocks(level = app.root, prefix = "") {
+  for (const block of level.blocks) {
+    yield { block, name: prefix + block.name };
+    if (isSubsystem(block)) yield* allBlocks(block, `${prefix}${block.name}/`);
+  }
+}
+
+// Show another diagram, as far as `path` exists.
+export function enter(path) {
+  let level = app.root;
+  const found = [];
+  for (const name of path) {
+    level = level.blocks.find(b => b.name === name && isSubsystem(b));
+    if (!level) break;
+    found.push(name);
+  }
+  if (prefixOf(found) !== prefixOf(app.path)) { app.selection.clear(); app.wire = null; }
+  app.path = found;
+}
+
+// What is wrong in the diagram shown. A problem further inside marks its subsystem.
+export function problemsHere() {
+  const prefix = fullName("");
+  const wrong = new Set(app.problems.flatMap(p => p.blocks).filter(name => name.startsWith(prefix))
+    .map(name => name.slice(prefix.length).split("/")[0]));
+  const wires = new Set(app.problems.filter(p => p.connection !== null && p.at === prefix).map(p => p.connection - 1));
+  return { wrong, wires };
+}
+
 export const findBlock = name => app.doc.blocks.find(b => b.name === name);
 export const typeOf = block => app.library.get(block.type);
 export const place = name => app.doc.layout[name] ??= { x: 0, y: 0 };
-export const portsOf = block => app.ports[block.name] ?? typeOf(block)?.ports ?? { inputs: [], outputs: [] };
+export function portsOf(block) {
+  if (isSubsystem(block)) {
+    const inner = type => block.blocks.filter(b => b.type === type).map(b => ({ name: b.name, size: Array.isArray(b.size) ? b.size : [] }));
+    return { inputs: inner("Inport"), outputs: inner("Outport") };
+  }
+  return app.ports[fullName(block.name)] ?? typeOf(block)?.ports ?? { inputs: [], outputs: [] };
+}
 export const split = path => { const k = path.indexOf("."); return [path.slice(0, k), path.slice(k + 1)]; };
 export const settingValue = (block, setting) => block[setting.name] ?? setting.default;
 
 // ---- History ----
 
-let past = [], future = [], saved = JSON.stringify(app.doc);
-const snapshot = () => JSON.stringify(app.doc);
+// Each entry holds the model as text, and the diagram in which the change was made.
+let past = [], future = [], saved = JSON.stringify(app.root);
+const snapshot = () => JSON.stringify(app.root);
 export const canUndo = () => past.length > 0;
 export const canRedo = () => future.length > 0;
 export const isDirty = () => snapshot() !== saved;
 export const markSaved = (text = snapshot()) => { saved = text; app.onChange(); };
 export { snapshot };
 
-// Make one undoable change. Returns whether anything changed.
+// Make one undoable change to the diagram shown, or to the whole model. Returns whether anything changed.
 export function edit(change) {
   const before = snapshot();
-  change(app.doc);
+  change(app.doc, app.root);
   return commit(before);
 }
 
 // Finish a change made gradually, such as a drag, that began at `before`.
 export function commit(before) {
   if (snapshot() === before) return false;
-  past.push(before);
+  past.push({ text: before, path: app.path });
   if (past.length > 200) past.shift();
   future = [];
   changed();
@@ -53,42 +102,48 @@ export function commit(before) {
 
 function travel(from, to) {
   if (from.length === 0) return;
-  to.push(snapshot());
-  app.doc = JSON.parse(from.pop());
+  const { text, path } = from.pop();
+  to.push({ text: snapshot(), path });
+  app.root = JSON.parse(text);
+  enter(path);
   changed();
 }
 export const undo = () => travel(past, future);
 export const redo = () => travel(future, past);
 
 export function replaceDocument(doc) {
-  app.doc = { ...emptyDocument(), ...doc };
+  app.root = { ...emptyDocument(), ...doc };
+  app.path = [];
   past = []; future = [];
   app.ports = {};
   app.selection.clear();
   app.wire = null;
-  const lost = tidyDocument(app.doc);
-  arrange(app.doc);
-  changed();
+  const lost = tidyDocument(app.root);
   saved = snapshot();
+  changed();
   return lost;
 }
 
-// Leave out entries the editor cannot show. Returns how many.
+// Leave out entries the editor cannot show, and place blocks without a position.
+// Returns how many were left out.
 function tidyDocument(doc) {
   const names = new Set();
   const count = () => doc.blocks.length + doc.connections.length;
   for (const key of ["blocks", "connections"]) if (!Array.isArray(doc[key])) doc[key] = [];
-  for (const key of ["simulation", "variables", "layout"]) {
+  for (const key of doc === app.root ? ["simulation", "variables", "layout"] : ["layout"]) {
     if (typeof doc[key] !== "object" || Array.isArray(doc[key])) doc[key] = {};
   }
   const before = count();
   doc.blocks = doc.blocks.filter(b => typeof b?.name === "string" && typeof b.type === "string"
     && !names.has(b.name) && names.add(b.name));
   doc.connections = doc.connections.filter(c => typeof c?.from === "string" && typeof c.to === "string");
-  return before - count();
+  const lost = before - count();
+  arrange(doc);
+  return doc.blocks.filter(isSubsystem).reduce((total, b) => total + tidyDocument(b), lost);
 }
 
 function changed() {
+  enter(app.path);
   const names = new Set(app.doc.blocks.map(b => b.name));
   for (const name of app.selection) if (!names.has(name)) app.selection.delete(name);
   for (const name of Object.keys(app.doc.layout)) if (!names.has(name)) delete app.doc.layout[name];
@@ -119,7 +174,7 @@ function scheduleCheck() {
 export async function check() {
   const number = checkNumber;
   try {
-    const answer = await call("check", { document: app.doc });
+    const answer = await call("check", { document: app.root });
     if (number !== checkNumber) return;     // the model has changed since
     Object.assign(app.ports, answer.blocks);
     if (JSON.stringify(answer.workspace) !== JSON.stringify(app.workspace)) lastRun.number = -1;
@@ -127,15 +182,15 @@ export async function check() {
     app.sharesWorkspace = answer.shares_workspace;
     app.problems = lastRun.number === number ? lastRun.problems : answer.problems.filter(p => p.level === "error");
   } catch (error) {
-    app.problems = [{ level: "error", message: error.message, blocks: [], connection: null }];
+    app.problems = [{ level: "error", message: error.message, blocks: [], connection: null, at: "" }];
   }
   app.onChange();
 }
 
 // The workspace variables this model uses. Its own variables come first.
 export function usedFromWorkspace() {
-  const wanted = new Set(app.doc.blocks.flatMap(b => Object.values(b).map(v => v?.param)));
-  return app.workspace.filter(v => wanted.has(v.name) && !(v.name in app.doc.variables));
+  const wanted = new Set([...allBlocks()].flatMap(({ block }) => Object.values(block).map(v => v?.param)));
+  return app.workspace.filter(v => wanted.has(v.name) && !(v.name in app.root.variables));
 }
 
 // ---- Changes to the model ----
@@ -149,11 +204,14 @@ export function freeName(wanted, taken = new Set(app.doc.blocks.map(b => b.name)
 }
 
 export function addBlock(type, x, y) {
-  const name = freeName(type.replace(/(?<=[a-z])(?=[A-Z])/g, "_").toLowerCase());
+  const name = freeName({ Inport: "in1", Outport: "out1" }[type] ?? type.replace(/(?<=[a-z])(?=[A-Z])/g, "_").toLowerCase());
   app.selection = new Set([name]);
   app.wire = null;
   edit(doc => {
-    doc.blocks.push({ name, type });
+    doc.blocks.push(type !== "Subsystem" ? { name, type } : { name, type,
+      blocks: [{ name: "in1", type: "Inport" }, { name: "out1", type: "Outport" }],
+      connections: [{ from: "in1.out", to: "out1.in" }],
+      layout: { in1: { x: 60, y: 100 }, out1: { x: 260, y: 100 } } });
     doc.layout[name] = { x, y };
   });
   return name;
@@ -172,9 +230,20 @@ export function connect(from, to) {
   return replaced;
 }
 
+// Port blocks are the ports of the subsystem they are in, so its own wires must follow
+// when one is renamed, or removed (`to` is null).
+function movePort(root, from, to) {
+  if (app.path.length === 0) return;
+  const outside = levelAt(app.path.slice(0, -1)), old = `${app.path.at(-1)}.${from}`;
+  if (to === null) outside.connections = outside.connections.filter(c => c.from !== old && c.to !== old);
+  else for (const c of outside.connections) for (const end of ["from", "to"]) if (c[end] === old) c[end] = `${app.path.at(-1)}.${to}`;
+}
+const isPort = block => block.type === "Inport" || block.type === "Outport";
+
 export function deleteSelection() {
   const gone = app.selection;
-  edit(doc => {
+  edit((doc, root) => {
+    for (const b of doc.blocks) if (gone.has(b.name) && isPort(b)) movePort(root, b.name, null);
     doc.blocks = doc.blocks.filter(b => !gone.has(b.name));
     doc.connections = doc.connections.filter(c => c.to !== app.wire
       && !gone.has(split(c.from)[0]) && !gone.has(split(c.to)[0]));
@@ -183,9 +252,10 @@ export function deleteSelection() {
 
 export function rename(from, to) {
   if (app.selection.delete(from)) app.selection.add(to);
-  if (app.ports[from]) app.ports[to] = app.ports[from];
-  delete app.ports[from];
-  edit(doc => {
+  app.ports[fullName(to)] = app.ports[fullName(from)];
+  delete app.ports[fullName(from)];
+  edit((doc, root) => {
+    if (isPort(findBlock(from))) movePort(root, from, to);
     findBlock(from).name = to;
     doc.layout[to] = doc.layout[from];
     delete doc.layout[from];
@@ -205,25 +275,29 @@ export function changeSettings(name, values) {
 }
 
 async function applySettings(name, values) {
-  if (!findBlock(name)) return [];
+  const block = findBlock(name), full = fullName(name);
+  if (!block) return [];
   const set = block => {
     for (const [setting, value] of Object.entries(values)) {
       if (value === undefined) delete block[setting]; else block[setting] = value;
     }
   };
-  const trial = structuredClone(app.doc);
-  set(trial.blocks.find(b => b.name === name));
+  const before = JSON.stringify(block);
+  set(block);                              // for a moment, to copy the changed model
+  const trial = structuredClone(app.root);
+  for (const key of Object.keys(block)) delete block[key];
+  Object.assign(block, JSON.parse(before));
   let ports, problems = [];
   try {
     const answer = await call("check", { document: trial });
-    ports = answer.blocks[name];
-    problems = answer.problems.filter(p => p.level === "error" && p.blocks.includes(name)).map(p => p.message);
+    ports = answer.blocks[full];
+    problems = answer.problems.filter(p => p.level === "error" && p.blocks.includes(full)).map(p => p.message);
   } catch { /* the normal check after the edit reports this */ }
-  if (!findBlock(name)) return [];
+  if (fullName(name) !== full || !findBlock(name)) return [];     // the user has moved on
   edit(doc => {
     set(findBlock(name));
     if (!ports) return;                    // the value is wrong; keep the wires while it is fixed
-    app.ports[name] = ports;
+    app.ports[full] = ports;
     const exists = (path, list) => split(path)[0] !== name || list.some(p => p.name === split(path)[1]);
     doc.connections = doc.connections.filter(c => exists(c.from, ports.outputs) && exists(c.to, ports.inputs));
   });
@@ -263,11 +337,61 @@ export function paste() {
   edit(doc => {
     for (const b of copy.blocks) {
       doc.layout[names[b.name]] = copy.layout[b.name];
-      if (app.ports[b.name]) app.ports[names[b.name]] = app.ports[b.name];
       doc.blocks.push({ ...b, name: names[b.name] });
     }
     for (const c of copy.connections) doc.connections.push({ from: move(c.from), to: move(c.to) });
   });
+}
+
+// Put the selected blocks into a new subsystem. Returns its name, or why it cannot be.
+export function groupSelection() {
+  const doc = app.doc, chosen = doc.blocks.filter(b => app.selection.has(b.name));
+  if (chosen.length === 0) return { problem: "Select the blocks to group first." };
+  if (chosen.some(isPort)) return { problem: "Inport and Outport blocks belong to this subsystem, so they cannot be grouped." };
+  const isInside = path => app.selection.has(split(path)[0]);
+  const spots = chosen.map(b => place(b.name));
+  const left = Math.min(...spots.map(at => at.x)), right = Math.max(...spots.map(at => at.x)), top = Math.min(...spots.map(at => at.y));
+  const name = freeName("subsystem");
+  const inner = { name, type: "Subsystem", blocks: [], connections: [], layout: {} };
+  const taken = new Set(chosen.map(b => b.name)), ports = new Map(), outside = [];
+
+  // One port for each signal that enters or leaves, however many wires carry it.
+  const portFor = (from, type) => {
+    if (ports.has(from)) return ports.get(from);
+    const [block, output] = split(from);
+    const port = freeName(output === "out" ? (type === "Inport" ? block : `${block}_out`) : output, taken);
+    const size = portsOf(findBlock(block)).outputs.find(p => p.name === output)?.size ?? [];
+    taken.add(port);
+    ports.set(from, port);
+    inner.blocks.push({ name: port, type, ...(size.length ? { size: [...size] } : {}) });
+    inner.layout[port] = { x: type === "Inport" ? left - 120 : right + 160,
+      y: top + 60 * (inner.blocks.filter(b => b.type === type).length - 1) };
+    return port;
+  };
+  const known = doc.connections.filter(c => findBlock(split(c.from)[0]) && findBlock(split(c.to)[0]));
+  for (const c of known) {
+    if (isInside(c.from) && isInside(c.to)) inner.connections.push({ ...c });
+    else if (isInside(c.to)) {
+      const isNew = !ports.has(c.from), port = portFor(c.from, "Inport");
+      inner.connections.push({ from: `${port}.out`, to: c.to });
+      if (isNew) outside.push({ from: c.from, to: `${name}.${port}` });
+    } else if (isInside(c.from)) {
+      const isNew = !ports.has(c.from), port = portFor(c.from, "Outport");
+      if (isNew) inner.connections.push({ from: c.from, to: `${port}.in` });
+      outside.push({ from: `${name}.${port}`, to: c.to });
+    } else outside.push({ ...c });
+  }
+  for (const b of chosen) { inner.blocks.push(structuredClone(b)); inner.layout[b.name] = { ...place(b.name) }; }
+  const middle = list => Math.round(list.reduce((a, b) => a + b, 0) / list.length / 10) * 10;
+  const at = { x: middle(spots.map(s => s.x)), y: middle(spots.map(s => s.y)) };
+  app.selection = new Set([name]);
+  app.wire = null;
+  edit(level => {
+    level.blocks = [...level.blocks.filter(b => !chosen.includes(b)), inner];
+    level.connections = outside;
+    level.layout[name] = at;
+  });
+  return { name };
 }
 
 // Give a position to blocks without one, such as a model saved from Julia code:

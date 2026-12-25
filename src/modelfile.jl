@@ -6,14 +6,17 @@
 const FORMAT_VERSION = 1
 
 # Something wrong with a document. `block` and `connection` say where, if known;
-# `connection` counts from 1.
+# `connection` counts from 1, in the diagram named by `level`: "" for the top one, or
+# the start of its blocks' full names, such as "controller/".
 struct Problem
     message::String
-    block::Union{Nothing,String}
+    block::Union{Nothing,String}      # full name
     connection::Union{Nothing,Int}
+    level::String
 end
 
-Problem(message; block = nothing, connection = nothing) = Problem(message, block, connection)
+Problem(message; block = nothing, connection = nothing, level = "") =
+    Problem(message, block === nothing ? nothing : level * block, connection, level)
 
 message_of(e::ArgumentError) = e.msg
 message_of(e) = sprint(showerror, e)
@@ -71,48 +74,55 @@ const Table = AbstractDict{String}
 "Build a model as far as possible. Returns it with a list of everything wrong."
 function build_model(doc::Table; variables = (;), workspace = nothing)
     problems = Problem[]
-    m = Model(get_text(doc, "name", "untitled"))
     values = read_variables(doc, variables, problems)
+    return build_level(doc, get_text(doc, "name", "untitled"), "", values, workspace, problems), problems
+end
 
-    for (k, entry) in enumerate(get_list(doc, "blocks", problems))
+# Build one diagram, adding what is wrong to `problems`.
+function build_level(doc, title, level, values, workspace, problems)
+    m = Model(title)
+    for (k, entry) in enumerate(get_list(doc, "blocks", problems, level))
         name = entry isa Table ? get(entry, "name", nothing) : nothing
         if !(name isa AbstractString)
-            push!(problems, Problem("block number $k has no name"))
+            push!(problems, Problem("block number $k has no name"; level))
             continue
         end
         try
-            add!(m, name, build_block(entry, values, workspace))
+            block = get(entry, "type", nothing) == "Subsystem" ?
+                Subsystem(build_level(entry, name, "$level$name/", values, workspace, problems)) :
+                build_block(entry, values, workspace)
+            add!(m, name, block)
         catch e
             e isa InterruptException && rethrow()
-            push!(problems, Problem(message_of(e); block = name))
+            push!(problems, Problem(message_of(e); block = name, level))
         end
     end
 
-    broken = Set(p.block for p in problems)
-    for (k, entry) in enumerate(get_list(doc, "connections", problems))
+    names = Set(get(b, "name", nothing) for b in get_list(doc, "blocks", Problem[]) if b isa Table)
+    for (k, entry) in enumerate(get_list(doc, "connections", problems, level))
         from, to = entry isa Table ? (get(entry, "from", nothing), get(entry, "to", nothing)) : (nothing, nothing)
         if !(from isa AbstractString && to isa AbstractString)
-            push!(problems, Problem("connection number $k needs `from` and `to`"; connection = k))
+            push!(problems, Problem("connection number $k needs `from` and `to`"; connection = k, level))
             continue
         end
         # A connection to a block that could not be built is not a second mistake.
-        any(path -> first(split(path, '.')) in broken, (from, to)) && continue
+        any(path -> (block = first(split(path, '.')); block in names && !haskey(m.numbers, block)), (from, to)) && continue
         try
             connect!(m, from => to)
         catch e
             e isa ArgumentError || rethrow()
-            push!(problems, Problem(e.msg; connection = k))
+            push!(problems, Problem(e.msg; connection = k, level))
         end
     end
-    return m, problems
+    return m
 end
 
 get_text(doc, key, default) = (v = get(doc, key, default); v isa AbstractString ? String(v) : default)
 
-function get_list(doc, key, problems)
+function get_list(doc, key, problems, level = "")
     list = get(doc, key, [])
     list isa AbstractVector && return list
-    push!(problems, Problem("`$key` must be a list"))
+    push!(problems, Problem("`$key` must be a list"; level))
     return []
 end
 
@@ -147,7 +157,9 @@ end
 function used_variables(doc)
     blocks = get(doc, "blocks", [])
     blocks isa AbstractVector || return Set{Any}()
-    return Set{Any}(get(v, "param", nothing) for b in blocks if b isa Table for v in values(b) if v isa Table)
+    names = Set{Any}(get(v, "param", nothing) for b in blocks if b isa Table for v in values(b) if v isa Table)
+    foreach(b -> b isa Table && haskey(b, "blocks") && union!(names, used_variables(b)), blocks)
+    return names
 end
 
 function build_block(entry::Table, variables, workspace)
@@ -191,6 +203,9 @@ function read_setting(s::Setting, value, variables, workspace)
     s.kind == :size && return to_size(value)
     s.kind == :parts && return value isa AbstractVector ? Tuple(map(to_size, value)) : to_count(value)
     value isa AbstractString || throw(ArgumentError("expected text"))
+    s.kind == :function && return workspace_function(workspace, value)
+    s.kind == :choice && !(value in s.options) &&
+        throw(ArgumentError("choose one of $(quoted_list(s.options)); got `$value`"))
     return String(value)
 end
 
@@ -214,24 +229,31 @@ to_size(v) = (to_count(v),)
 
 # ---- Model to document ----
 
-function document(m::Model)
+document(m::Model) = Dict{String,Any}("format_version" => FORMAT_VERSION, "name" => m.name, level_document(m)...)
+
+function level_document(m::Model)
     blocks = map(m.names, m.blocks) do name, b
         type = find_block_type(b)
         entry = Dict{String,Any}("name" => name, "type" => type.name)
         for (s, value) in zip(type.settings, type.values(b))
             isequal(value, s.default) || (entry[s.name] = plain(value))
         end
+        b isa Subsystem && merge!(entry, level_document(b.model))
         entry
     end
     connections = [Dict{String,Any}("from" => output_name(m, m.sources[(i, j)]),
         "to" => "$(m.names[i]).$(p.name)")
         for (i, b) in enumerate(m.blocks) for (j, p) in enumerate(inports(b)) if haskey(m.sources, (i, j))]
-    return Dict{String,Any}("format_version" => FORMAT_VERSION, "name" => m.name,
-        "blocks" => blocks, "connections" => connections)
+    return Dict{String,Any}("blocks" => blocks, "connections" => connections)
 end
 
 plain(v::AbstractFloat) = Float64(v)
 plain(v::Union{Integer,AbstractString}) = v
+function plain(f::Function)
+    name = string(nameof(f))
+    Base.isidentifier(name) || throw(ArgumentError("a function without a name cannot be saved; write `function name(...)`"))
+    return name
+end
 plain(v::Union{Tuple,AbstractVector}) = Any[plain(x) for x in v]
 plain(v::AbstractMatrix) = Any[plain(collect(row)) for row in eachrow(v)]
 
@@ -246,22 +268,32 @@ function format_document(doc::Table)
     for key in ("simulation", "variables")
         print_table(io, "[$key]", get(doc, key, Dict{String,Any}()))
     end
-    for entry in get(doc, "blocks", [])
+    print_level(io, doc, "")
+    return String(take!(io))
+end
+
+# TOML writes the blocks inside a subsystem as `[[blocks.blocks]]`, straight after it.
+function print_level(io, doc, path)
+    blocks = get(doc, "blocks", [])
+    for entry in blocks
         settings = Any[]
         k = findfirst(t -> t.name == get(entry, "type", nothing), LIBRARY)
         k === nothing || append!(settings, s.name for s in LIBRARY[k].settings)
-        print_table(io, "[[blocks]]", entry; order = ["name"; "type"; settings])
+        inside = get(entry, "type", nothing) == "Subsystem"
+        own = inside ? filter(((key, _),) -> !(key in INNER_KEYS), entry) : entry
+        print_table(io, "[[$(path)blocks]]", own; order = ["name"; "type"; settings])
+        inside && print_level(io, entry, "$(path)blocks.")
     end
     for entry in get(doc, "connections", [])
-        print_table(io, "[[connections]]", entry; order = ["from", "to"])
+        print_table(io, "[[$(path)connections]]", entry; order = ["from", "to"])
     end
     layout = get(doc, "layout", Dict{String,Any}())
-    names = [get(b, "name", "") for b in get(doc, "blocks", [])]
-    for name in names
-        haskey(layout, name) && print_table(io, "[layout.$(toml_key(name))]", layout[name]; order = ["x", "y"])
+    for name in (get(b, "name", "") for b in blocks)
+        haskey(layout, name) && print_table(io, "[$(path)layout.$(toml_key(name))]", layout[name]; order = ["x", "y"])
     end
-    return String(take!(io))
 end
+
+const INNER_KEYS = ("blocks", "connections", "layout")
 
 function print_table(io, heading, table; order = String[])
     isempty(table) && return

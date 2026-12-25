@@ -41,7 +41,7 @@ function parseParts(text) {
 export function parseValue(text, kind) {
   text = text.trim();
   if (text === "") return undefined;
-  if (kind === "text") return text;
+  if (["text", "choice", "function"].includes(kind)) return text;
   if (kind === "size") return parseSize(text);
   if (kind === "parts") return parseParts(text);
   if (NAME.test(text) && !SPECIAL.includes(text.toLowerCase())) return { param: text };

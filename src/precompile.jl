@@ -12,4 +12,11 @@ using PrecompileTools: @compile_workload
         parse_document(format_document(doc))
     end
     JSON.json(library_description())
+    # The first use of each block, so that placing one in the editor is quick.
+    every = Dict{String,Any}("name" => "all", "connections" => Any[], "blocks" =>
+        Any[Dict{String,Any}("name" => lowercase(t.name), "type" => t.name) for t in LIBRARY if t.name != "Subsystem"])
+    for reset in ("none", "rising")
+        foreach(b -> endswith(b["type"], "Integrator") && (b["reset"] = reset), every["blocks"])
+        JSON.json(check_document(every))
+    end
 end

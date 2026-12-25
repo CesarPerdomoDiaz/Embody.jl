@@ -1,7 +1,7 @@
 # What model files and the editor know about each type of block.
 
 """
-    Setting(name, kind, default, help; label = name)
+    Setting(name, kind, default, help; label = name, options = String[])
 
 One value a user can choose for a block. `name` is used in files and `label` in the
 editor. `kind` says how the value is written:
@@ -10,6 +10,8 @@ editor. `kind` says how the value is written:
 - `:size`: the size of a signal, `[]` for a scalar or `[3]` for a 3-vector
 - `:parts`: a count of scalars, or a list of sizes, for `Mux` and `Demux`
 - `:text`: text
+- `:choice`: one of `options`
+- `:function`: the name of a function in the Julia workspace
 
 A `default` of `nothing` means the block works the value out by itself.
 """
@@ -19,11 +21,12 @@ struct Setting
     default::Any
     help::String
     label::String
+    options::Vector{String}
 
-    function Setting(name, kind, default, help; label = name)
-        kind in (:number, :size, :parts, :text) || throw(ArgumentError("unknown setting kind `$kind`"))
+    function Setting(name, kind, default, help; label = name, options = String[])
+        kind in (:number, :size, :parts, :text, :choice, :function) || throw(ArgumentError("unknown setting kind `$kind`"))
         name in ("name", "type") && throw(ArgumentError("a setting cannot be called `$name`"))
-        return new(name, kind, default, help, label)
+        return new(name, kind, default, help, label, options)
     end
 end
 
@@ -77,6 +80,13 @@ end
 
 size_setting(default = ()) = Setting("size", :size, default, "Blank for a scalar, 3 for a 3-vector, [3, 3] for a matrix"; label = "Signal size")
 
+choice(name, default, options, help, label) = Setting(name, :choice, default, help; label, options)
+limit_settings() = (Setting("lower", :number, -Inf, "Lowest output, or -inf for none"; label = "Lower limit"),
+    Setting("upper", :number, Inf, "Highest output, or inf for none"; label = "Upper limit"))
+reset_setting() = choice("reset", "none", RESETS, "Adds an input that restarts from the initial condition", "Reset when input is")
+count_setting(name, label) = Setting(name, :parts, 2, "How many"; label)
+whole(v) = v isa Integer ? v : throw(ArgumentError("expected a whole number"))
+
 register_block!(Constant; category = "Sources", summary = "Outputs a fixed value",
     settings = [Setting("value", :number, 1.0, "Number, vector or matrix"; label = "Constant value")],
     build = Constant, values = b -> (b.value,))
@@ -112,20 +122,48 @@ register_block!(Product; category = "Maths", summary = "Multiplies or divides it
     build = (operations, size) -> Product(operations; size),
     values = b -> (join(p ? '*' : '/' for p in b.multiply), b.size))
 
-register_block!(Saturation; category = "Maths", summary = "Limits a signal to a range",
+register_block!(Saturation; category = "Limits and logic", summary = "Limits a signal to a range",
     settings = [Setting("lower", :number, -1.0, "Lowest output, or -inf"; label = "Lower limit"),
         Setting("upper", :number, 1.0, "Highest output, or inf"; label = "Upper limit"), size_setting()],
     build = (lower, upper, size) -> Saturation(lower, upper; size),
     values = b -> (b.lower, b.upper, b.size))
 
 register_block!(Integrator; category = "Dynamics", summary = "Adds up its input over time",
-    settings = [Setting("x0", :number, 0.0, "Starting value, which also sets the signal size"; label = "Initial condition")],
-    build = Integrator, values = b -> (b.x0,))
+    settings = [Setting("x0", :number, 0.0, "Starting value, which also sets the signal size"; label = "Initial condition"),
+        limit_settings()..., reset_setting()],
+    build = (x0, lower, upper, reset) -> Integrator(x0; lower, upper, reset),
+    values = b -> (b.x0, b.lower, b.upper, string(b.reset)))
 
 register_block!(TransferFunction; category = "Dynamics", summary = "A linear system in powers of s",
     settings = [Setting("num", :number, [1.0], "Highest power of s first"; label = "Numerator coefficients"),
         Setting("den", :number, [1.0, 1.0], "Highest power of s first"; label = "Denominator coefficients")],
     build = TransferFunction, values = b -> (b.num, b.den))
+
+period_setting() = Setting("period", :number, 0.1, "Seconds between samples"; label = "Sample time (s)")
+
+register_block!(ZeroOrderHold; category = "Sampled", summary = "Samples its input and holds the value until the next sample",
+    settings = [period_setting(), size_setting()],
+    build = (period, size) -> ZeroOrderHold(period; size),
+    values = b -> (Float64(b.rate.period), b.size))
+
+register_block!(UnitDelay; category = "Sampled", summary = "Outputs its input from one sample earlier",
+    settings = [period_setting(),
+        Setting("x0", :number, 0.0, "First output, which also sets the signal size"; label = "Initial condition")],
+    build = (period, x0) -> UnitDelay(period; x0),
+    values = b -> (Float64(b.rate.period), b.x0))
+
+# Short forms that `StateSpace` reads back as the same matrix.
+one_number(v) = length(v) == 1 ? only(v) : v
+zero_or_all(v) = all(iszero, v) ? 0.0 : one_number(v)
+
+register_block!(StateSpace; category = "Dynamics", summary = "A linear system given by the matrices A, B, C and D",
+    settings = [Setting("A", :number, -1.0, "One row and one column for each state, such as [0, 1; -4, -0.8]"; label = "A"),
+        Setting("B", :number, 1.0, "One row for each state, one column for each input"; label = "B"),
+        Setting("C", :number, 1.0, "One row for each output, one column for each state"; label = "C"),
+        Setting("D", :number, 0.0, "One row for each output, one column for each input; 0 for none"; label = "D"),
+        Setting("x0", :number, 0.0, "One value for each state, or one for all"; label = "Initial conditions")],
+    build = (A, B, C, D, x0) -> StateSpace(A, B, C, D; x0),
+    values = b -> (one_number(b.A), one_number(b.B), one_number(b.C), zero_or_all(b.D), zero_or_all(b.x0)))
 
 parts_block(B, parts) = parts isa Integer ? B(parts) : B(parts...)
 parts_value(sizes) = all(isempty, sizes) ? length(sizes) : sizes
@@ -140,3 +178,160 @@ register_block!(Demux; category = "Routing", summary = "Splits a vector into par
 
 register_block!(Scope; category = "Viewing", summary = "Plots a signal",
     settings = [size_setting()], build = size -> Scope(; size), values = b -> (b.size,))
+
+# ---- More sources and maths ----
+
+register_block!(Clock; category = "Sources", summary = "Outputs the time in seconds",
+    build = Clock, values = b -> ())
+
+sized_block(B; category, summary) = register_block!(B; category, summary, settings = [size_setting()],
+    build = size -> B(; size), values = b -> (b.size,))
+sized_block(Abs; category = "Maths", summary = "The absolute value")
+sized_block(Sqrt; category = "Maths", summary = "The square root")
+
+function_block(B, default, options, summary) = register_block!(B; category = "Maths", summary,
+    settings = [choice("function", default, options, "Applied to every element", "Function"), size_setting()],
+    build = (name, size) -> B(name; size), values = b -> (b.name, b.size))
+function_block(Trigonometry, "sin", ["sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh"],
+    "Sine, cosine and other functions of angles in radians")
+function_block(MathFunction, "exp", ["exp", "log", "log10", "square", "reciprocal", "sign", "floor", "ceil", "round"],
+    "Exponential, logarithm, rounding and other functions")
+
+register_block!(MinMax; category = "Maths", summary = "The smallest or largest input",
+    settings = [choice("which", "min", ["min", "max"], "Smallest or largest", "Function"),
+        count_setting("inputs", "Number of inputs"), size_setting()],
+    build = (which, inputs, size) -> MinMax(which; inputs = whole(inputs), size),
+    values = b -> (b.largest ? "max" : "min", length(inports(b)), b.size))
+
+register_block!(DotProduct; category = "Maths", summary = "The dot product of two vectors",
+    settings = [Setting("n", :parts, 3, "Elements in each vector"; label = "Vector length")],
+    build = n -> DotProduct(whole(n)), values = b -> (b.n,))
+
+register_block!(CrossProduct; category = "Maths", summary = "The cross product of two 3-vectors",
+    build = CrossProduct, values = b -> ())
+
+names_setting(name, default, label) = Setting(name, :text, default,
+    "Names, with sizes for vectors and matrices, such as position[3], mass"; label)
+
+register_block!(Formula; category = "Your own", summary = "Computes a formula you type",
+    settings = [Setting("expression", :text, "u^2", "Such as a * sin(b) + 1, or a > 0 ? a : 0. Separate several with ;"; label = "Formula"),
+        names_setting("inputs", "u", "Inputs")],
+    build = (expression, inputs) -> Formula(expression; inputs),
+    values = b -> (b.expression, write_signals(b.signals)))
+
+register_block!(JuliaFunction; category = "Your own", summary = "Calls a Julia function you have written",
+    settings = [Setting("function", :function, identity, "Name of a function defined at the Julia prompt"; label = "Function name"),
+        names_setting("inputs", "u", "Inputs"), names_setting("outputs", "y", "Outputs")],
+    build = (f, inputs, outputs) -> JuliaFunction(f; inputs, outputs),
+    values = b -> (b.f, write_signals(b.inputs), write_signals(b.outputs)))
+
+# ---- More dynamics and sampled blocks ----
+
+register_block!(Derivative; category = "Dynamics", summary = "The rate of change, slightly smoothed",
+    settings = [Setting("filter", :number, 0.01, "Seconds of smoothing. Smaller is more exact but slower"; label = "Filter time (s)"), size_setting()],
+    build = (filter, size) -> Derivative(filter; size), values = b -> (b.filter, b.size))
+
+cutoff_setting() = Setting("cutoff", :number, 10.0, "Faster changes are removed"; label = "Cutoff (rad/s)")
+register_block!(LowPassFilter; category = "Dynamics", summary = "Smooths a signal, removing fast changes",
+    settings = [cutoff_setting(), Setting("period", :number, 0.0, "Seconds between samples, or 0 for a continuous filter"; label = "Sample time (s)"), size_setting()],
+    build = (cutoff, period, size) -> LowPassFilter(cutoff, period; size),
+    values = b -> (b.cutoff, b.rate isa Periodic ? Float64(b.rate.period) : 0.0, b.size))
+
+register_block!(TimeDelay; category = "Dynamics", summary = "Outputs its input from some time earlier",
+    settings = [Setting("delay", :number, 1.0, "Seconds"; label = "Delay (s)"),
+        Setting("x0", :number, 0.0, "Output until the delay has passed, which also sets the signal size"; label = "Initial output")],
+    build = (delay, x0) -> TimeDelay(delay; x0), values = b -> (b.delay, b.x0))
+
+register_block!(DiscreteIntegrator; category = "Sampled", summary = "Adds up its input at each sample",
+    settings = [period_setting(),
+        Setting("x0", :number, 0.0, "Starting value, which also sets the signal size"; label = "Initial condition"),
+        choice("method", "forward", METHODS, "How the area between samples is found", "Method"),
+        limit_settings()..., reset_setting()],
+    build = (period, x0, method, lower, upper, reset) -> DiscreteIntegrator(period; x0, method, lower, upper, reset),
+    values = b -> (Float64(b.rate.period), b.x0, b.method, b.lower, b.upper, string(b.reset)))
+
+register_block!(DiscreteTransferFunction; category = "Sampled", summary = "A sampled linear system in powers of z",
+    settings = [Setting("num", :number, [1.0], "Highest power of z first"; label = "Numerator coefficients"),
+        Setting("den", :number, [1.0, -0.5], "Highest power of z first"; label = "Denominator coefficients"), period_setting()],
+    build = DiscreteTransferFunction, values = b -> (b.system.num, b.system.den, Float64(b.rate.period)))
+
+state_space = find_block_type("StateSpace")
+register_block!(DiscreteStateSpace; category = "Sampled", summary = "A sampled linear system given by A, B, C and D",
+    settings = [Setting("A", :number, 0.5, state_space.settings[1].help); state_space.settings[2:end]; period_setting()],
+    build = (A, B, C, D, x0, period) -> DiscreteStateSpace(A, B, C, D, period; x0),
+    values = b -> (state_space.values(b.system)..., Float64(b.rate.period)))
+
+# ---- Limits, logic and tables ----
+
+register_block!(RateLimiter; category = "Limits and logic", summary = "Limits how fast a signal can change",
+    settings = [Setting("falling", :number, -1.0, "Fastest fall per second, 0 or less"; label = "Falling rate"),
+        Setting("rising", :number, 1.0, "Fastest rise per second, 0 or more"; label = "Rising rate"), size_setting()],
+    build = (falling, rising, size) -> RateLimiter(falling, rising; size), values = b -> (b.falling, b.rising, b.size))
+
+register_block!(DeadZone; category = "Limits and logic", summary = "Outputs zero for small inputs",
+    settings = [Setting("lower", :number, -0.5, "Where the zone starts"; label = "Start"),
+        Setting("upper", :number, 0.5, "Where the zone ends"; label = "End"), size_setting()],
+    build = (lower, upper, size) -> DeadZone(lower, upper; size), values = b -> (b.lower, b.upper, b.size))
+
+register_block!(Switch; category = "Limits and logic", summary = "Passes on one of two inputs, chosen by a third",
+    settings = [Setting("threshold", :number, 0.5, "The first input is used while control is at least this"; label = "Threshold"), size_setting()],
+    build = (threshold, size) -> Switch(threshold; size), values = b -> (b.threshold, b.size))
+
+register_block!(Compare; category = "Limits and logic", summary = "Compares two inputs, giving 1 or 0",
+    settings = [choice("operator", ">", ["==", "!=", "<", "<=", ">", ">="], "First input compared with the second", "Operator"), size_setting()],
+    build = (operator, size) -> Compare(operator; size), values = b -> (b.operator, b.size))
+
+register_block!(Logic; category = "Limits and logic", summary = "Combines true (1) and false (0) signals",
+    settings = [choice("operator", "and", LOGIC, "How the inputs are combined", "Operator"), count_setting("inputs", "Number of inputs")],
+    build = (operator, inputs) -> Logic(operator; inputs = whole(inputs)),
+    values = b -> (string(b.operator), b.operator === :not ? 2 : length(inports(b))))
+
+outside_setting() = choice("outside", "hold", OUTSIDE, "Hold the end value, or continue the line", "Beyond the table")
+outside_value(b) = b.extrapolate ? "extrapolate" : "hold"
+
+register_block!(Lookup1D; category = "Tables", summary = "Reads a value from a table",
+    settings = [Setting("x", :number, [0.0, 1.0, 2.0], "Increasing input values"; label = "Inputs"),
+        Setting("values", :number, [0.0, 1.0, 4.0], "One output for each input"; label = "Outputs"), outside_setting(), size_setting()],
+    build = (x, values, outside, size) -> Lookup1D(x, values; outside, size),
+    values = b -> (b.x, b.values, outside_value(b), b.size))
+
+register_block!(Lookup2D; category = "Tables", summary = "Reads a value from a table with two inputs",
+    settings = [Setting("x", :number, [0.0, 1.0], "Increasing values, one for each row"; label = "Row inputs (x)"),
+        Setting("y", :number, [0.0, 1.0], "Increasing values, one for each column"; label = "Column inputs (y)"),
+        Setting("table", :number, [0.0 0.0; 0.0 1.0], "A matrix, such as [0, 1; 2, 3]"; label = "Outputs"), outside_setting()],
+    build = (x, y, table, outside) -> Lookup2D(x, y, table; outside),
+    values = b -> (b.x, b.y, b.table, outside_value(b)))
+
+# ---- Routing, subsystems and viewing ----
+
+register_block!(Selector; category = "Routing", summary = "Picks elements out of a vector",
+    settings = [Setting("indices", :number, 1, "Element numbers, such as [3, 1]"; label = "Elements"),
+        Setting("n", :parts, 3, "Elements in the input"; label = "Input length")],
+    build = (indices, n) -> Selector(indices, whole(n)), values = b -> (one_number(b.indices), b.n))
+
+register_block!(BusCreator; category = "Routing", summary = "Joins named signals into a bus",
+    settings = [names_setting("signals", "a, b", "Signals")],
+    build = BusCreator, values = b -> (write_signals(b.signals),))
+
+register_block!(BusSelector; category = "Routing", summary = "Takes signals out of a bus by name",
+    settings = [names_setting("signals", "a, b", "Signals in the bus"),
+        Setting("select", :text, "", "Names to output, or blank for all"; label = "Selected signals")],
+    build = BusSelector,
+    values = b -> (write_signals(b.signals), b.selected == b.signals ? "" : join(first.(b.selected), ", ")))
+
+sized_block(Inport; category = "Subsystems", summary = "An input of a subsystem")
+sized_block(Outport; category = "Subsystems", summary = "An output of a subsystem")
+
+# The contents of a subsystem are not settings; model files treat them separately.
+function example_subsystem()
+    m = Model("subsystem")
+    add!(m, "in1", Inport())
+    add!(m, "out1", Outport())
+    return Subsystem(connect!(m, "in1.out" => "out1.in"))
+end
+register_block!(Subsystem; category = "Subsystems", summary = "A diagram inside a block",
+    build = example_subsystem, values = b -> ())
+
+register_block!(ToWorkspace; category = "Viewing", summary = "Stores a signal in a Julia variable after a run",
+    settings = [Setting("variable", :text, "signal", "Holds time and values"; label = "Variable name"), size_setting()],
+    build = (variable, size) -> ToWorkspace(variable; size), values = b -> (b.variable, b.size))

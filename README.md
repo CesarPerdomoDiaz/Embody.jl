@@ -3,9 +3,9 @@
 An open source block-diagram modelling and simulation tool in Julia, aimed at
 aerospace control systems and flight dynamics.
 
-**Status:** early development. Small continuous models can be built in the
-graphical editor or in Julia code, and simulated. Sampled controllers, subsystems
-and flight dynamics do not exist yet, and the interface may change.
+**Status:** early development. Small models, continuous or sampled at fixed
+rates, can be built in the graphical editor or in Julia code, and simulated. A discrete
+PID block and flight dynamics do not exist yet, and the interface may change.
 
 ## The editor
 
@@ -53,8 +53,51 @@ result.time          # times in seconds
 result["scope.in"]   # the ramp, ending at 4.0
 ```
 
-Blocks so far: `Constant`, `Step`, `Sine`, `Gain`, `Sum`, `Product`, `Saturation`,
-`Integrator`, `TransferFunction`, `Mux`, `Demux` and `Scope`. Type `?Gain` in Julia for help on one.
+## Blocks
+
+Type `?Gain` in Julia for help on a block.
+
+| Group | Blocks |
+|---|---|
+| Sources | `Constant`, `Step`, `Sine`, `Clock` |
+| Maths | `Gain`, `Sum`, `Product`, `Abs`, `Sqrt`, `Trigonometry`, `MathFunction`, `MinMax`, `DotProduct`, `CrossProduct` |
+| Limits and logic | `Saturation`, `RateLimiter`, `DeadZone`, `Switch`, `Compare`, `Logic` |
+| Tables | `Lookup1D`, `Lookup2D` |
+| Dynamics | `Integrator` (with limits and reset), `Derivative`, `TransferFunction`, `StateSpace`, `LowPassFilter`, `TimeDelay` |
+| Sampled | `ZeroOrderHold`, `UnitDelay`, `DiscreteIntegrator`, `DiscreteTransferFunction`, `DiscreteStateSpace` |
+| Routing | `Mux`, `Demux`, `Selector`, `BusCreator`, `BusSelector` |
+| Subsystems | `Subsystem`, `Inport`, `Outport` |
+| Viewing | `Scope`, `ToWorkspace` |
+| Your own | `Formula`, `JuliaFunction` |
+
+### Your own calculations
+
+For one line, type it into a `Formula` block, such as `0.5 * rho * V^2 * S` with the
+inputs `rho, V, S`. For anything longer, write a Julia function and give its name to a
+`JuliaFunction` block, which works like the MATLAB Function block:
+
+```julia
+function lift(V, alpha)
+    q = 0.5 * 1.225 * V^2
+    return 16 * q * 5.7 * alpha, q      # two outputs: L, q
+end
+```
+
+The function stays in your own Julia session or file. A model stores only its name, so
+opening a model from someone else never runs code that came with it.
+
+### Subsystems
+
+Select blocks and press **Ctrl+G** to put them into one block. Double-click it to go
+inside, and use the path above the diagram to come back. In code, build a model with
+`Inport` and `Outport` blocks and `add!` it to another. Signals inside are named by
+their path: `out["controller/gain.out"]`.
+
+### Keeping signals
+
+A `ToWorkspace` block stores a signal in a variable of its own after a run. In code,
+`simulate(m; stop = 5, save = ["x.out"])` keeps only the signals you name, and
+`save_csv("run.csv", result)` writes them to a file.
 
 ## Roadmap
 
@@ -62,7 +105,7 @@ Blocks so far: `Constant`, `Step`, `Sine`, `Gain`, `Sum`, `Product`, `Saturation
 2. **Flight dynamics:** 6-DOF motion, reference frames, atmosphere, gravity
 3. **Aircraft model:** aerodynamics, propulsion, actuators, sensors, wind
 4. **Control design:** trim, linearisation, autopilots, Monte Carlo
-5. **Graphical editor:** first version done; subsystems and live plots to come
+5. **Graphical editor:** first version done; live plots to come
 
 Design notes: [the engine](docs/design/001-engine.md) and [the editor](docs/design/002-editor.md).
 

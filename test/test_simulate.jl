@@ -31,9 +31,6 @@ struct Clock <: AbstractBlock end
 JuliaLink.outports(::Clock) = (Port(:out),)
 JuliaLink.outputs!(y, ::Clock, x, z, u, t) = (y[1][] = t; nothing)
 
-struct Sampled <: AbstractBlock end
-JuliaLink.sample_time(::Sampled) = Periodic(0.1)
-
 @testset "Step and Scope" begin
     @test check_block(Step())
     @test check_block(Step(before = [0, 0], after = [1, 2]))
@@ -139,7 +136,6 @@ end
     @test_throws "`stop` must be later" simulate(decay(); stop = Inf)
     @test_throws "`maxstep` must be positive" simulate(decay(); stop = 1, maxstep = 0)
     @test_throws "unconnected inputs" simulate(build(["x" => Integrator()], []); stop = 1)
-    @test_throws "`s` is periodic" simulate(build(["s" => Sampled()], []); stop = 1)
 
     # x' = x^2 from 1 reaches infinity at t = 1.
     blowup = build(["x" => Integrator(1), "sq" => Square()],

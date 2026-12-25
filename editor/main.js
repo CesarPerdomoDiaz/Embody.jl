@@ -1,7 +1,7 @@
 import { call, sayGoodbye } from "./api.js";
 import { byId, html, toast } from "./dom.js";
-import { app, canRedo, canUndo, check, copySelection, deleteSelection, edit, emptyDocument, flipSelection, isDirty, markSaved,
-  paste, redo, replaceDocument, setRunProblems, settled, snapshot, undo, usedFromWorkspace } from "./model.js";
+import { allBlocks, app, canRedo, canUndo, check, copySelection, deleteSelection, edit, emptyDocument, enter, flipSelection,
+  fullName, groupSelection, isDirty, isSubsystem, markSaved, paste, redo, replaceDocument, setRunProblems, settled, snapshot, undo, usedFromWorkspace } from "./model.js";
 import { addInMiddle, cancelGesture, draw, fit, onOpenBlock, zoom } from "./canvas.js";
 import { openDialog } from "./dialog.js";
 import { drawInspector } from "./inspector.js";
@@ -15,7 +15,10 @@ let modelOfRun = null;     // the model as it was when last run
 
 // ---- Drawing everything ----
 
-const essentials = () => { const { layout, name, ...rest } = app.doc; return JSON.stringify([rest, usedFromWorkspace()]); };
+// Everything that affects the results of a run, so not where blocks are.
+const isLayout = (key, value) => key === "layout" && typeof value === "object" && !Array.isArray(value);
+const essentials = () => { const { name, ...rest } = app.root;
+  return JSON.stringify([rest, usedFromWorkspace()], (key, value) => isLayout(key, value) ? undefined : value); };
 
 app.onChange = () => {
   draw();
@@ -24,36 +27,48 @@ app.onChange = () => {
   byId("undo").disabled = !canUndo();
   byId("redo").disabled = !canRedo();
   byId("flip").disabled = app.selection.size === 0;
+  byId("group").disabled = app.selection.size === 0;
   byId("delete").disabled = app.selection.size === 0 && !app.wire;
   byId("hint").hidden = app.doc.blocks.length > 0;
   const stop = byId("stop-time");
-  if (document.activeElement !== stop) stop.value = app.doc.simulation.stop ?? 10;
+  if (document.activeElement !== stop) stop.value = app.root.simulation.stop ?? 10;
   const name = file?.path?.split(/[\\/]/).at(-1) ?? file?.name ?? "Not saved to a file";
   byId("file-name").textContent = (isDirty() ? "● " : "") + name;
   byId("file-name").title = isDirty() ? "There are unsaved changes" : "";
-  byId("path-bar").textContent = `▸ ${app.doc.name}`;
+  byId("path-bar").replaceChildren(...[app.root.name, ...app.path].flatMap((name, k) => ["▸ ",
+    k === app.path.length ? html("strong", {}, name) : html("button", { class: "link", onclick: () => goTo(app.path.slice(0, k)) }, name), " "]));
   byId("state").textContent = running ? "Running…" : app.problems.length ? `${app.problems.length} problem(s)` : "Ready";
   byId("run").disabled = running;
   byId("stop").disabled = !running;
-  keepScopes(new Set(app.doc.blocks.filter(b => b.type === "Scope").map(b => b.name)));
-  document.title = `${isDirty() ? "● " : ""}${app.doc.name} – JuliaLink`;
+  keepScopes(new Set([...allBlocks()].filter(({ block }) => block.type === "Scope").map(({ name }) => name)));
+  document.title = `${isDirty() ? "● " : ""}${app.root.name} – JuliaLink`;
   if (modelOfRun !== null) setStale(essentials() !== modelOfRun);
 };
+
+// Show another diagram of the model.
+function goTo(path) {
+  enter(path);
+  app.onChange();
+  fit();
+}
 
 function drawProblems() {
   const panel = byId("problems");
   panel.hidden = app.problems.length === 0;
   panel.replaceChildren(...app.problems.map(p => {
-    const wire = p.connection === null ? null : app.doc.connections[p.connection - 1];
+    const inWire = p.connection !== null, path = (inWire ? p.at : p.blocks[0] ?? "").split("/").slice(0, -1);
+    const show = () => { if (path.join("/") !== app.path.join("/")) goTo(path); };
     const choose = () => {
-      app.selection = new Set(p.blocks);
-      app.wire = wire?.to ?? null;
+      show();
+      app.selection = new Set(p.blocks.map(name => name.split("/")).filter(parts => parts.slice(0, -1).join("/") === path.join("/")).map(parts => parts.at(-1)));
+      app.wire = inWire ? app.doc.connections[p.connection - 1]?.to ?? null : null;
       app.onChange();
     };
+    const remove = () => { show(); edit(doc => { doc.connections.splice(p.connection - 1, 1); }); };
     const where = p.blocks.length === 1 ? p.blocks[0] + ": " : "";
     return html("div", { class: "problem" }, html("span", { "aria-hidden": "true" }, "⚠"),
-      p.blocks.length || wire ? html("button", { class: "link", onclick: choose }, where + p.message) : html("span", {}, p.message),
-      wire && html("button", { onclick: () => edit(doc => { doc.connections.splice(p.connection - 1, 1); }) }, "Remove wire"));
+      p.blocks.length || inWire ? html("button", { class: "link", onclick: choose }, where + p.message) : html("span", {}, p.message),
+      inWire && html("button", { onclick: remove }, "Remove wire"));
   }));
 }
 
@@ -67,7 +82,7 @@ function drawLibrary() {
       class: "library-item", draggable: "true", title: `${t.summary}. Drag it in, or click to add it.`,
       ondragstart: event => event.dataTransfer.setData("text/plain", t.name),
       onclick: () => addInMiddle(t.name),
-    }, thumbnail(t), t.name))),
+    }, thumbnail(t), t.name.replace(/(?<=[a-z])(?=[A-Z])/g, "\u200b")))),
   ]), types.length === 0 ? html("p", {}, "No blocks match.") : "");
 }
 
@@ -81,7 +96,7 @@ async function run() {
   app.onChange();
   const model = essentials();
   try {
-    const answer = await call("simulate", { document: app.doc });
+    const answer = await call("simulate", { document: app.root });
     if (answer.stopped) toast("Stopped.");
     else if (answer.problems) setRunProblems(answer.problems);
     else {
@@ -90,7 +105,7 @@ async function run() {
       setResults(answer.scopes);
       if (first && !anyOpen() && answer.scopes.length) openScope(answer.scopes[0].name);
       if (answer.scopes.length === 0) toast("The model ran. Add a Scope to see a signal.");
-      if (!answer.out_set) toast("The result could not be stored in the workspace, because out is already something else there.", 8);
+      if (answer.not_set.length) toast(`Not stored in the workspace: ${answer.not_set.join(", ")}. The name is already something else there.`, 8);
       modelOfRun = model;
     }
   } catch (error) {
@@ -100,7 +115,16 @@ async function run() {
   app.onChange();
 }
 
-onOpenBlock(block => { if (block.type === "Scope") openScope(block.name); else openDialog(block); });
+onOpenBlock(block => {
+  if (block.type === "Scope") openScope(fullName(block.name));
+  else if (isSubsystem(block)) goTo([...app.path, block.name]);
+  else openDialog(block);
+});
+
+function group() {
+  const { problem } = groupSelection();
+  if (problem) toast(problem);
+}
 
 // ---- Files ----
 
@@ -146,11 +170,11 @@ async function save() {
   const state = snapshot();
   if (file?.path) {
     try {
-      await call("save", { document: app.doc });
+      await call("save", { document: app.root });
     } catch (error) {
       if (error.status !== 409) throw error;
       if (!confirm("Another program has changed this file. Replace it with the model shown here?")) return;
-      await call("save", { document: app.doc, overwrite: true });
+      await call("save", { document: app.root, overwrite: true });
     }
   } else if (file?.handle) await writeTo(file.handle);
   else return saveAs();
@@ -159,7 +183,7 @@ async function save() {
 }
 
 async function writeTo(handle) {
-  const { text } = await call("format", { document: app.doc });
+  const { text } = await call("format", { document: app.root });
   const stream = await handle.createWritable();
   await stream.write(text);
   await stream.close();
@@ -167,7 +191,7 @@ async function writeTo(handle) {
 
 async function saveAs() {
   await finishTyping();
-  const suggestedName = (app.doc.name.replace(/[^\p{L}\p{N}_-]+/gu, "_") || "model") + ".toml";
+  const suggestedName = (app.root.name.replace(/[^\p{L}\p{N}_-]+/gu, "_") || "model") + ".toml";
   if (pickers) {
     const handle = await window.showSaveFilePicker({ suggestedName, ...fileTypes });
     const state = snapshot();
@@ -176,7 +200,7 @@ async function saveAs() {
     markSaved(state);
     toast("Saved.", 1.5);
   } else {
-    const { text } = await call("format", { document: app.doc });
+    const { text } = await call("format", { document: app.root });
     const link = html("a", { download: suggestedName, href: URL.createObjectURL(new Blob([text])) });
     link.click();
     URL.revokeObjectURL(link.href);
@@ -197,7 +221,7 @@ const duplicate = () => { if (copySelection()) paste(); };
 const actions = {
   "new": () => { if (mayDiscard()) show(emptyDocument(), null); },
   open: guard(open), save: guard(save), "save-as": guard(saveAs), run: guard(run), stop: guard(() => call("stop")),
-  undo, redo, flip: flipSelection, delete: deleteSelection, fit, "zoom-in": () => zoom(1.25), "zoom-out": () => zoom(0.8),
+  undo, redo, flip: flipSelection, group, delete: deleteSelection, fit, "zoom-in": () => zoom(1.25), "zoom-out": () => zoom(0.8),
 };
 for (const [id, action] of Object.entries(actions)) byId(id).addEventListener("click", () => action());
 
@@ -209,8 +233,8 @@ byId("examples").addEventListener("change", guard(async event => {
 
 byId("stop-time").addEventListener("change", event => {
   const stop = Number(event.target.value);
-  if (stop > 0 && Number.isFinite(stop)) edit(doc => { doc.simulation.stop = stop; });
-  else { toast("The stop time must be a positive number of seconds."); event.target.value = app.doc.simulation.stop; }
+  if (stop > 0 && Number.isFinite(stop)) edit((_, doc) => { doc.simulation.stop = stop; });
+  else { toast("The stop time must be a positive number of seconds."); event.target.value = app.root.simulation.stop; }
 });
 byId("search").addEventListener("input", drawLibrary);
 
@@ -229,12 +253,16 @@ document.addEventListener("keydown", event => {
     if (key === "x") return does(() => { if (copySelection()) deleteSelection(); });
     if (key === "v") return does(paste);
     if (key === "d") return does(duplicate);
+    if (key === "g") return does(group);
     if (key === "a") return does(() => { app.selection = new Set(app.doc.blocks.map(b => b.name)); app.wire = null; app.onChange(); });
     return;
   }
   if (typing) return;
   if (key === "delete" || key === "backspace") return does(deleteSelection);
-  if (key === "escape") return does(() => { cancelGesture(); app.selection.clear(); app.wire = null; app.onChange(); });
+  if (key === "escape") return does(() => {
+    if (!cancelGesture() && app.selection.size === 0 && !app.wire && app.path.length) return goTo(app.path.slice(0, -1));
+    app.selection.clear(); app.wire = null; app.onChange();
+  });
   if (event.target.matches("button")) return;       // Space presses the button
   if (key === "f") return does(flipSelection);
   if (key === " ") return does(fit);

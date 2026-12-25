@@ -1,5 +1,5 @@
 // The settings of one block, in a dialog opened by double-clicking it.
-import { byId, html } from "./dom.js";
+import { byId, control, html } from "./dom.js";
 import { changeSettings, findBlock, typeOf } from "./model.js";
 import { formatValue, parseValue } from "./values.js";
 
@@ -12,7 +12,7 @@ export function openDialog(block) {
   const rows = type.settings.map(setting => {
     const text = formatValue(block[setting.name] ?? setting.default, setting.kind);
     const complaint = html("small", { class: "complaint", role: "alert" });
-    const input = html("input", { id: "dialog-" + setting.name, value: text, spellcheck: "false", autocomplete: "off",
+    const input = control(text, setting.options, { id: "dialog-" + setting.name, spellcheck: "false", autocomplete: "off",
       placeholder: setting.kind === "size" ? (setting.default === null ? "automatic" : "scalar") : "" });
     return { setting, input, complaint, applied: text };
   });
@@ -56,5 +56,5 @@ export function openDialog(block) {
   dialog.replaceChildren(form);
   dialog.showModal();
   rows[0]?.input.focus();
-  rows[0]?.input.select();
+  rows[0]?.input.select?.();
 }

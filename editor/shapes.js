@@ -13,9 +13,20 @@ const DRAWINGS = {
   Step: ["", "M-12 9H0V-9H12"],
   Sine: ["M-13 0H13M-13 -12V12", "M-13 0C-9 -14 -4 -14 0 0S9 14 13 0"],
   Saturation: ["M-14 0H14M0 -13V13", "M-13 9H-7L7 -9H13"],
+  RateLimiter: ["M-13 9H-7V-9H13", "M-13 9H-7L7 -9H13"],
+  DeadZone: ["M-14 0H14M0 -13V13", "M-13 9L-5 0H5L13 -9"],
+  TimeDelay: ["M-14 9H-7V-9H-2", "M-7 9H3V-9H14"],
+  LowPassFilter: ["M-13 -13V11H14", "M-13 -8H-2C4 -8 6 2 11 9"],
+  Lookup1D: ["M-13 -13V11H14", "M-13 7L-6 5L1 -4L12 -9"],
+  Lookup2D: ["", "M-12 -12H12V12H-12ZM-12 -4H12M-12 4H12M-4 -12V12M4 -12V12"],
+  Clock: ["", "M0 -13A13 13 0 1 0 0 13A13 13 0 1 0 0 -13M0 -8V0L6 4"],
+  Switch: ["", "M-20 -20H-9L9 0H20M-20 20H-9M-20 0H-10"],
+  ZeroOrderHold: ["", "M-14 10H-7V3H0V-4H7V-10H14"],
   Scope: ["", "M-13 -14H13V4H-13Z"],
 };
 const SIGNS = { Sum: "signs", Product: "operations" };
+const SHOWN_FUNCTION = { exp: "eᵘ", log: "ln", log10: "log₁₀", square: "u²", reciprocal: "1/u" };
+const SHOWN_OPERATOR = { "==": "=", "!=": "≠", "<=": "≤", ">=": "≥" };
 const SHOWN_SIGN = { "-": "−", "*": "×", "/": "÷" };
 
 const value = (block, name) => {
@@ -23,10 +34,10 @@ const value = (block, name) => {
   return setting ? formatValue(settingValue(block, setting), setting.kind) : "";
 };
 
-function polynomial(block, name) {
+function polynomial(block, name, variable) {
   const raw = settingValue(block, typeOf(block).settings.find(s => s.name === name));
   if (!Array.isArray(raw) || raw.some(Array.isArray)) return formatValue(raw);
-  const power = n => n === 0 ? "" : n === 1 ? "s" : "s" + String(n).replace(/\d/g, d => "⁰¹²³⁴⁵⁶⁷⁸⁹"[d]);
+  const power = n => n === 0 ? "" : n === 1 ? variable : variable + String(n).replace(/\d/g, d => "⁰¹²³⁴⁵⁶⁷⁸⁹"[d]);
   let text = "";
   raw.forEach((c, k) => {
     const n = raw.length - 1 - k;
@@ -39,6 +50,12 @@ function polynomial(block, name) {
 
 const shorten = (text, limit) => text.length > limit ? text.slice(0, limit - 1) + "…" : text;
 
+// Number shown on a port block: its place among the ports of the subsystem.
+const portNumber = block => Math.max(1, app.doc.blocks.filter(b => b.type === block.type).indexOf(block) + 1);
+
+const LABEL = 5.6;       // width of a character in a port's name
+const labelWidth = ports => Math.max(0, ...ports.map(p => p.name.length)) * LABEL;
+
 // The outline, size and text of a block.
 function form(block, { inputs, outputs }) {
   const rows = Math.max(inputs.length, outputs.length);
@@ -46,7 +63,37 @@ function form(block, { inputs, outputs }) {
     const longest = Math.max(0, ...texts.map(t => t.length));
     return { outline: "box", w: Math.max(40, Math.ceil((longest * 6.6 + 16) / 20) * 20), h: Math.max(40, PORT_GAP * rows), texts };
   };
+  // A box with the names of its ports inside: `left` and `right` tell which sides.
+  const labelled = (texts, left, right) => {
+    const sides = [left ? labelWidth(inputs) + 6 : 0, right ? labelWidth(outputs) + 6 : 0], shape = box(texts);
+    return { ...shape, w: Math.ceil((shape.w + sides[0] + sides[1]) / 20) * 20, labels: { left, right, sides } };
+  };
   switch (block.type) {
+    case "Subsystem": return labelled([], true, true);
+    case "Inport": case "Outport": return { outline: "pill", w: 40, h: 20, texts: [String(portNumber(block))] };
+    case "BusCreator": return labelled([], true, false);
+    case "BusSelector": return labelled([], false, true);
+    case "Formula": return labelled([shorten(value(block, "expression"), 26)], inputs.length > 1, false);
+    case "JuliaFunction": return labelled([shorten(value(block, "function"), 20)], true, true);
+    case "Lookup2D": return labelled([], true, false);
+    case "Trigonometry": return labelled([value(block, "function")], inputs.length > 1, false);
+    case "MathFunction": return box([SHOWN_FUNCTION[value(block, "function")] ?? value(block, "function")]);
+    case "Abs": return box(["|u|"]);
+    case "Sqrt": return box(["√u"]);
+    case "MinMax": return box([value(block, "which")]);
+    case "DotProduct": return box(["a·b"]);
+    case "CrossProduct": return box(["a×b"]);
+    case "Compare": return box([SHOWN_OPERATOR[value(block, "operator")] ?? value(block, "operator")]);
+    case "Logic": return box([value(block, "operator").toUpperCase()]);
+    case "Selector": return box([shorten(`u[${value(block, "indices").replace(/^\[|\]$/g, "")}]`, 20)]);
+    case "ToWorkspace": return box([shorten(value(block, "variable"), 20)]);
+    case "Switch": return { ...box(), h: 60 };
+    case "Derivative": return { ...box(), fraction: ["du", "dt"] };
+    case "DiscreteIntegrator": {
+      const fraction = { backward: ["Tz", "z − 1"], trapezoidal: ["T(z + 1)", "2(z − 1)"] }[value(block, "method")] ?? ["T", "z − 1"];
+      return { ...labelled(fraction, inputs.length > 1, false), texts: [], fraction };
+    }
+    case "DiscreteStateSpace": return { ...box(), w: 120, rows: ["xₖ₊₁ = Axₖ + Buₖ", "yₖ = Cxₖ + Duₖ"] };
     case "Gain": {
       const text = value(block, "k");
       if (text.length <= 4) return { outline: "triangle", w: 50, h: 40, texts: [text] };
@@ -55,11 +102,13 @@ function form(block, { inputs, outputs }) {
     case "Sum": return inputs.length === 2 || inputs.length === 3 ? { outline: "circle", w: 40, h: 40, texts: [] } : box(["Σ"]);
     case "Product": return box(["×"]);
     case "Mux": case "Demux": return { outline: "bar", w: 10, h: Math.max(40, PORT_GAP * rows), texts: [] };
-    case "Integrator": return { ...box(), fraction: ["1", "s"] };
-    case "TransferFunction": {
-      const fraction = ["num", "den"].map(name => shorten(polynomial(block, name), 28));
+    case "UnitDelay": return { ...box(), fraction: ["1", "z"] };
+    case "Integrator": return { ...labelled([], inputs.length > 1, false), fraction: ["1", "s"] };
+    case "TransferFunction": case "DiscreteTransferFunction": {
+      const fraction = ["num", "den"].map(name => shorten(polynomial(block, name, block.type === "TransferFunction" ? "s" : "z"), 28));
       return { ...box(fraction), texts: [], fraction };
     }
+    case "StateSpace": return { ...box(), w: 80, rows: ["ẋ = Ax + Bu", "y = Cx + Du"] };
     case "Constant": return box([shorten(value(block, "value"), 20)]);
     default: return box(block.type in DRAWINGS ? [] : [shorten(block.type, 20)]);
   }
@@ -103,24 +152,33 @@ export function portPosition(block, name, output) {
 function outlineOf({ outline, w, h }, flipped, attributes) {
   if (outline === "triangle") return svg("path", { d: flipped ? `M${w} 0L0 ${h / 2}L${w} ${h}Z` : `M0 0L${w} ${h / 2}L0 ${h}Z`, "stroke-linejoin": "round", ...attributes });
   if (outline === "circle") return svg("circle", { cx: w / 2, cy: h / 2, r: w / 2, ...attributes });
-  return svg("rect", { width: w, height: h, ...attributes });
+  return svg("rect", { width: w, height: h, rx: outline === "pill" ? h / 2 : null, ...attributes });
 }
 
 // The symbol alone, without position, name or port marks.
 function symbol(block, shape, inputSpots, flipped) {
-  const { outline, w, h, texts, fraction } = shape;
-  const cx = outline === "triangle" ? w * (flipped ? 0.63 : 0.37) : w / 2, cy = h / 2;
+  const { outline, w, h, texts, fraction, labels, rows = [] } = shape;
+  const aside = labels ? (labels.sides[0] - labels.sides[1]) / 2 * (flipped ? -1 : 1) : 0;    // clear of the labels
+  const cx = outline === "triangle" ? w * (flipped ? 0.63 : 0.37) : w / 2 + aside, cy = h / 2;
   const parts = [outlineOf(shape, flipped, { class: "body" + (outline === "bar" ? " bar" : "") })];
   if (fraction) {
     const width = Math.min(w - 10, Math.max(...fraction.map(t => t.length)) * 6.6 + 6);
     parts.push(svg("text", { x: cx, y: cy - 9 }, fraction[0]), svg("text", { x: cx, y: cy + 10 }, fraction[1]),
       svg("path", { class: "line", d: `M${cx - width / 2} ${cy}h${width}` }));
   }
-  if (texts[0]) parts.push(svg("text", { x: cx, y: cy, class: "Σ×".includes(texts[0]) ? "symbol" : null }, texts[0]));
+  rows.forEach((row, k) => parts.push(svg("text", { x: cx, y: cy + (k - (rows.length - 1) / 2) * 16 }, row)));
+  if (texts[0]) parts.push(svg("text", { x: cx, y: cy, class: "Σ×=≠<≤>≥".includes(texts[0]) ? "symbol" : null }, texts[0]));
   const drawing = DRAWINGS[block.type];
   if (drawing) parts.push(svg("g", { transform: `translate(${cx} ${cy})` },
     svg("path", { class: "axes", d: drawing[0] }), svg("path", { class: "line" + (block.type === "Scope" ? " screen" : ""), d: drawing[1] })));
 
+  if (labels) {
+    const ports = portsOf(block);
+    for (const [shown, list, output] of [[labels.left, ports.inputs, false], [labels.right, ports.outputs, true]]) {
+      if (shown) portSpots(shape, list.length, output, flipped).forEach((p, k) => parts.push(
+        svg("text", { class: "label", x: p.x - p.dx * 5, y: p.y, style: `text-anchor: ${p.dx < 0 ? "start" : "end"}` }, list[k].name)));
+    }
+  }
   const signs = SIGNS[block.type] ? value(block, SIGNS[block.type]) : "";
   // A plain product needs no signs, only one that divides.
   if (block.type !== "Product" || signs.includes("/")) inputSpots.forEach((p, k) => {
@@ -151,8 +209,11 @@ export function drawBlock(block, wrong, connected) {
 
 // A small picture of a block type for the library.
 export function thumbnail(type) {
-  const block = { name: "", type: type.name }, shape = form(block, type.ports);
+  const block = { name: "", type: type.name };
+  if (type.name === "Subsystem") block.blocks = [{ name: "in1", type: "Inport" }, { name: "out1", type: "Outport" }];
+  const shape = form(block, type.ports);
   const inputs = portSpots(shape, type.ports.inputs.length, false, false), outputs = portSpots(shape, type.ports.outputs.length, true, false);
-  return svg("svg", { class: "thumbnail", viewBox: `${shape.w / 2 - 38} ${shape.h / 2 - 27} 76 54`, "aria-hidden": "true" },
+  const scale = Math.max(1, (shape.w + 16) / 76);      // shrink a wide block to fit
+  return svg("svg", { class: "thumbnail", viewBox: `${shape.w / 2 - 38 * scale} ${shape.h / 2 - 27 * scale} ${76 * scale} ${54 * scale}`, "aria-hidden": "true" },
     svg("g", { class: "block" }, symbol(block, shape, inputs, false), inputs.map(p => openPort(p, false)), outputs.map(p => openPort(p, true))));
 }

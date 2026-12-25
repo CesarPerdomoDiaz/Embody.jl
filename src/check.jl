@@ -53,8 +53,13 @@ function check_block(b::AbstractBlock)
     guarded = map(ins, u, feedthrough(b)) do p, a, reads
         reads ? a : UnreadableInput(p, string(nameof(typeof(b))))
     end
+    start!(x, z, b, guarded, 0.0)
     outputs!(map(p -> zeros(p.size), outports(b)), b, x, z, guarded, 0.0)
+    on = fill(false, condition_count(b))
+    conditions!(on, b, x, z, u, 0.0)
+    foreach(k -> event!(copy(x), b, k, on[k], z, u, 0.0), eachindex(on))
     derivatives!(zero(x), b, x, z, u, 0.0)
     update!(zero(z), b, x, z, u, 0.0)
+    sample_time(b) isa Continuous && accept!(z, b, x, u, 0.0)
     return true
 end

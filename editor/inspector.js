@@ -1,20 +1,20 @@
 // The panel on the right: settings of the selected block, or of the model.
-import { byId, html } from "./dom.js";
-import { app, changeSettings, edit, findBlock, rename, typeOf, usedFromWorkspace } from "./model.js";
+import { byId, control, html } from "./dom.js";
+import { allBlocks, app, changeSettings, edit, enter, findBlock, fullName, isSubsystem, rename, typeOf, usedFromWorkspace } from "./model.js";
 import { formatValue, NAME, parseValue } from "./values.js";
 
 const panel = byId("inspector");
 let shown = "";
 
-const SHORTCUTS = [["Drag port to port", "Connect"], ["Double-click", "Parameters, or a scope"], ["Wheel", "Zoom"],
-  ["Right-drag", "Move the view"], ["Shift+click", "Select several"], ["F", "Flip"], ["Delete", "Delete"],
+const SHORTCUTS = [["Drag port to port", "Connect"], ["Double-click", "Parameters, scope or subsystem"], ["Wheel", "Zoom"],
+  ["Right-drag", "Move the view"], ["Shift+click", "Select several"], ["F", "Flip"], ["Ctrl+G", "Group into a subsystem"], ["Esc", "Leave a subsystem"], ["Delete", "Delete"],
   ["Ctrl+C, V, D", "Copy, paste, duplicate"], ["Ctrl+Z, Y", "Undo, redo"], ["Ctrl+Enter", "Run"], ["Space", "Fit to window"]];
 
 export function drawInspector() {
   const block = app.selection.size === 1 && !app.wire ? findBlock([...app.selection][0]) : null;
-  const messages = block ? app.problems.filter(p => p.blocks.includes(block.name)).map(p => p.message) : [];
+  const messages = block ? app.problems.filter(p => p.blocks.includes(fullName(block.name))).map(p => p.message) : [];
   // Rebuild only when something shown here has changed, to keep what is being typed.
-  const now = JSON.stringify([block, messages, app.selection.size, app.wire, !block && app.doc.variables, !block && app.doc.name,
+  const now = JSON.stringify([block, messages, app.selection.size, app.wire, app.path, !block && app.root.variables, !block && app.root.name,
     !block && [app.workspace, app.sharesWorkspace, usedFromWorkspace()]]);
   if (now === shown) return;
   shown = now;
@@ -25,9 +25,9 @@ export function drawInspector() {
 }
 
 // A text box that applies its value on Enter or when left. `apply` throws to refuse it.
-function textBox(key, value, apply, attributes = {}) {
+function textBox(key, value, apply, { options, ...attributes } = {}) {
   const complaint = html("small", { class: "complaint", role: "alert" });
-  const input = html("input", { value, "data-key": key, spellcheck: "false", autocomplete: "off", ...attributes });
+  const input = control(value, options, { "data-key": key, spellcheck: "false", autocomplete: "off", ...attributes });
   const finish = () => {
     if (input.value === value) { complaint.textContent = ""; input.classList.remove("wrong"); return; }
     try {
@@ -67,38 +67,39 @@ function blockPanel(block, messages) {
       checkName(name, name !== block.name && findBlock(name));
       rename(block.name, name);
     })),
+    isSubsystem(block) && html("button", { onclick: () => { enter([...app.path, block.name]); app.onChange(); } }, "Open"),
     ...(type?.settings ?? []).map(s => field(s.label, s.help, textBox("set-" + s.name, formatValue(block[s.name] ?? s.default, s.kind),
       text => { changeSettings(block.name, { [s.name]: parseValue(text, s.kind) }); },
-      { placeholder: s.kind === "size" ? (s.default === null ? "automatic" : "scalar") : "" }))),
-  ];
+      { options: s.options, placeholder: s.kind === "size" ? (s.default === null ? "automatic" : "scalar") : "" }))),
+  ].filter(Boolean);
 }
 
 function renameVariable(doc, from, to) {
   doc.variables = Object.fromEntries(Object.entries(doc.variables).map(([k, v]) => [k === from ? to : k, v]));
-  for (const block of doc.blocks) for (const value of Object.values(block)) {
+  for (const { block } of allBlocks(doc)) for (const value of Object.values(block)) {
     if (value?.param === from) value.param = to;
   }
 }
 
 function variableRow(name) {
   const label = textBox("var-name-" + name, name, to => {
-    checkName(to, to !== name && to in app.doc.variables);
-    edit(doc => renameVariable(doc, name, to));
+    checkName(to, to !== name && to in app.root.variables);
+    edit((_, doc) => renameVariable(doc, name, to));
   }, { "aria-label": "Variable name" });
-  const value = textBox("var-" + name, formatValue(app.doc.variables[name], "number"), text => {
+  const value = textBox("var-" + name, formatValue(app.root.variables[name], "number"), text => {
     const parsed = parseValue(text, "number");
     if (parsed === undefined || parsed.param) throw new Error("a variable needs a number");
-    edit(doc => { doc.variables[name] = parsed; });
+    edit((_, doc) => { doc.variables[name] = parsed; });
   }, { "aria-label": `Value of ${name}` });
   const remove = html("button", { title: `Delete ${name}`, "aria-label": `Delete ${name}`,
-    onclick: () => edit(doc => { delete doc.variables[name]; }) }, "×");
+    onclick: () => edit((_, doc) => { delete doc.variables[name]; }) }, "×");
   return html("div", {}, html("div", { class: "variable" }, label.input, value.input, remove), label.complaint, value.complaint);
 }
 
 function addVariable() {
   let k = 1;
-  while (`K${k}` in app.doc.variables) k++;
-  edit(doc => { doc.variables[`K${k}`] = 1; });
+  while (`K${k}` in app.root.variables) k++;
+  edit((_, doc) => { doc.variables[`K${k}`] = 1; });
   panel.querySelector(`[data-key="var-name-K${k}"]`)?.select();
 }
 
@@ -106,7 +107,7 @@ function addVariable() {
 function workspacePanel() {
   if (!app.sharesWorkspace) return [];
   const used = new Set(usedFromWorkspace().map(v => v.name));
-  const note = name => name in app.doc.variables ? "model's own value is used" : used.has(name) ? "in use" : "";
+  const note = name => name in app.root.variables ? "model's own value is used" : used.has(name) ? "in use" : "";
   const most = 100, rows = app.workspace.slice(0, most);
   return [
     html("h2", {}, "Julia workspace"),
@@ -122,13 +123,13 @@ function workspacePanel() {
 function modelPanel() {
   return [
     html("h1", {}, "Properties: model"),
-    field("Name", null, textBox("model-name", app.doc.name, name => {
+    field("Name", null, textBox("model-name", app.root.name, name => {
       if (!name) throw new Error("a model needs a name");
-      edit(doc => { doc.name = name; });
+      edit((_, doc) => { doc.name = name; });
     })),
     html("h2", {}, "Model variables"),
     html("p", {}, "Saved with the model. Type a name in any block to use it."),
-    ...Object.keys(app.doc.variables).map(variableRow),
+    ...Object.keys(app.root.variables).map(variableRow),
     html("button", { onclick: addVariable }, "Add variable"),
     ...workspacePanel(),
     html("h2", {}, "Shortcuts"),

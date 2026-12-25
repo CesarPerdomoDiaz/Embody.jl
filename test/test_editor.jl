@@ -86,6 +86,55 @@ end
     @test fetch(run)[2] == Dict("stopped" => true)
 end
 
+@testset "subsystems" begin
+    inner(k) = block("s", "Subsystem"; blocks = [block("u", "Inport"), block("k", "Gain"; k), block("see", "Scope"), block("y", "Outport")],
+        connections = [wire("u.out", "k.in"), wire("k.out", "y.in"), wire("k.out", "see.in")], layout = Dict("k" => Dict("x" => 1, "y" => 2)))
+    whole(k, wires = [wire("c.out", "s.u"), wire("s.y", "view.in")]) = doc([block("c", "Constant"; value = 2), inner(k), block("view", "Scope")], wires)
+    _, r = call(session, "check", whole(3))
+    @test isempty(r["problems"]) && haskey(r["blocks"], "s/k")
+    @test [p["name"] for p in r["blocks"]["s"]["inputs"]] == ["u"]
+    _, r = call(session, "simulate", whole(3))
+    @test Dict(s["name"] => s["lines"][1]["values"][end] for s in r["scopes"]) == Dict("s/see" => 6, "view" => 6)
+
+    # Problems say which diagram they are in.
+    _, r = call(session, "check", whole([1 2]))
+    errors = filter(p -> p["level"] == "error", r["problems"])
+    @test all(p -> p["at"] == "s/", errors) && errors[1]["connection"] == 1
+    _, r = call(session, "check", whole("text"))
+    @test only(filter(p -> p["level"] == "error", r["problems"]))["blocks"] == ["s/k"]
+    _, r = call(session, "check", whole(3, [wire("s.y", "s.u"), wire("s.y", "view.in")]))
+    @test only(filter(p -> p["level"] == "error", r["problems"]))["blocks"] == ["s/k"]
+    _, r = call(session, "check", doc([block("u", "Inport")]))
+    @test occursin("inside a subsystem", r["problems"][1]["message"])
+
+    _, r = call(session, "format", whole(3))
+    @test occursin("[[blocks.connections]]", r["text"]) && occursin("[blocks.layout.k]", r["text"])
+    _, again = call(session, "parse", Dict("text" => r["text"]))
+    @test call(session, "format", Dict("document" => again["document"]))[2]["text"] == r["text"]
+end
+
+@testset "functions and results in the workspace" begin
+    workspace = Module(:Workspace)
+    shared = start_editor(nothing; workspace)
+    try
+        m = doc([block("c", "Constant"; value = 2), block("f", "JuliaFunction"; :function => "mine"), block("w", "ToWorkspace"; variable = "kept")],
+            [wire("c.out", "f.u"), wire("f.y", "w.in")])
+        _, r = call(shared, "check", m)
+        @test occursin("no function `mine`", r["problems"][1]["message"])
+        Core.eval(workspace, :(mine(u) = 10u))
+        _, r = call(shared, "simulate", m)
+        @test r["not_set"] == []
+        kept = Base.invokelatest(getglobal, workspace, :kept)
+        @test all(==(20), kept.values) && length(kept.time) == length(kept.values)
+        # A redefined function is used in the next run, and its mistakes are reported.
+        Core.eval(workspace, :(mine(u) = error("my own mistake")))
+        _, r = call(shared, "simulate", m)
+        @test occursin("my own mistake", JSON.json(r))
+    finally
+        close(shared)
+    end
+end
+
 @testset "save, format and parse" begin
     @test call(session, "save", ramp())[1] == 200
     path = joinpath(folder, "model.toml")
@@ -138,7 +187,7 @@ end
         @test r["workspace"] == [Dict("name" => "A", "value" => "3×4 matrix"), Dict("name" => "level", "value" => "4")]
 
         _, r = call(s, "simulate", model)
-        @test r["out_set"] && get_out()["view.in"][end] ≈ 8
+        @test isempty(r["not_set"]) && get_out()["view.in"][end] ≈ 8
         set("level = 1")
         call(s, "simulate", model)
         @test get_out()["view.in"][end] ≈ 2
@@ -151,8 +200,8 @@ end
 
     blocked = Module(:Blocked)
     Core.eval(blocked, :(const out = 1))
-    @test !JuliaLink.set_out(blocked, "x")
-    @test JuliaLink.set_out(nothing, "x")
+    @test !JuliaLink.set_variable(blocked, "out", "x")
+    @test JuliaLink.set_variable(nothing, "out", "x")
 end
 
 @testset "closing" begin

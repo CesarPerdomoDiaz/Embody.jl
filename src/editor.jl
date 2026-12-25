@@ -220,6 +220,7 @@ example_names() = isdir(EXAMPLE_FILES) ?
 to_json(v::AbstractFloat) = isfinite(v) ? v : toml_value(v)
 to_json(v::Table) = Dict{String,Any}(k => to_json(x) for (k, x) in v)
 to_json(v::Union{Tuple,AbstractVector}) = Any[to_json(x) for x in v]
+to_json(f::Function) = string(nameof(f))
 to_json(v) = v
 
 from_json(v::AbstractString) = v == "inf" ? Inf : v == "-inf" ? -Inf : v == "nan" ? NaN : v
@@ -229,23 +230,29 @@ from_json(v) = v
 function get_document(body)
     doc = get(body, "document", nothing)
     doc isa Table || throw(ArgumentError("the request has no document"))
-    tables = Any[get(doc, "variables", nothing)]
-    blocks = get(doc, "blocks", nothing)
-    blocks isa AbstractVector && append!(tables, blocks)
-    for table in tables
-        table isa Table || continue
-        for key in keys(table)
-            key in ("name", "type") || (table[key] = from_json(table[key]))
-        end
-    end
+    variables = get(doc, "variables", nothing)
+    variables isa Table && map!(from_json, values(variables))
+    read_blocks!(doc)
     return doc
+end
+
+function read_blocks!(level)
+    blocks = get(level, "blocks", nothing)
+    blocks isa AbstractVector || return
+    for block in blocks
+        block isa Table || continue
+        for key in keys(block)
+            key in ("name", "type") || key in INNER_KEYS || (block[key] = from_json(block[key]))
+        end
+        read_blocks!(block)
+    end
 end
 
 describe_ports(ports) = [(; name = p.name, size = p.size) for p in ports]
 describe_block(b) = (; inputs = describe_ports(inports(b)), outputs = describe_ports(outports(b)))
 
 library_description() = map(LIBRARY) do t
-    settings = [(; s.name, s.kind, default = to_json(s.default), s.help, s.label) for s in t.settings]
+    settings = [(; s.name, s.kind, default = to_json(s.default), s.help, s.label, s.options) for s in t.settings]
     ports = describe_block(t.build((s.default for s in t.settings)...))
     (; t.name, t.category, t.summary, settings, ports)
 end
@@ -253,7 +260,7 @@ end
 # ---- Checking and running ----
 
 # `level` is "error" for a mistake, or "incomplete" for something not done yet.
-page_problem(p::Problem) = (; level = "error", p.message, p.connection,
+page_problem(p::Problem) = (; level = "error", p.message, p.connection, at = p.level,
     blocks = p.block === nothing ? String[] : [p.block])
 
 function check_document(doc, workspace = nothing)
@@ -261,17 +268,41 @@ function check_document(doc, workspace = nothing)
     found = Any[page_problem(p) for p in problems]
 
     # Inputs whose connection was rejected above are not reported a second time.
-    tried = Set(get(c, "to", "") for c in get(doc, "connections", []) if c isa Table)
-    for (i, j) in unconnected_inputs(m)
-        port = inports(m.blocks[i])[j].name
-        "$(m.names[i]).$port" in tried && continue
-        push!(found, (; level = "incomplete", message = "input `$port` is not connected",
-            connection = nothing, blocks = [m.names[i]]))
+    tried = wired_inputs(doc)
+    blocks = Dict{String,Any}()
+    for (level, prefix) in all_levels(m)
+        for (i, j) in unconnected_inputs(level)
+            name, port = prefix * level.names[i], inports(level.blocks[i])[j].name
+            "$name.$port" in tried && continue
+            push!(found, (; level = "incomplete", message = "input `$port` is not connected",
+                connection = nothing, at = prefix, blocks = [name]))
+        end
+        for (name, b) in zip(level.names, level.blocks)
+            blocks[prefix*name] = describe_block(b)
+            prefix == "" && b isa Union{Inport,Outport} && push!(found, (; level = "error",
+                message = "a port block belongs inside a subsystem", connection = nothing, at = "", blocks = [name]))
+        end
     end
-    _, loop = find_order(m)
-    isempty(loop) || push!(found, (; level = "error", message = describe_loop(m, loop),
-        connection = nothing, blocks = m.names[loop]))
-    return (; blocks = Dict(zip(m.names, map(describe_block, m.blocks))), problems = found)
+    try
+        flat, _ = flatten(m)
+        _, loop = find_order(flat)
+        isempty(loop) || push!(found, (; level = "error", message = describe_loop(flat, loop),
+            connection = nothing, at = "", blocks = flat.names[loop]))
+    catch e         # a loop with no block in it
+        e isa ArgumentError || rethrow()
+        push!(found, (; level = "error", message = e.msg, connection = nothing, at = "", blocks = String[]))
+    end
+    return (; blocks, problems = found)
+end
+
+function wired_inputs(doc, prefix = "", found = Set{String}())
+    for c in get_list(doc, "connections", Problem[])
+        c isa Table && push!(found, prefix * get_text(c, "to", ""))
+    end
+    for b in get_list(doc, "blocks", Problem[])
+        b isa Table && haskey(b, "blocks") && wired_inputs(b, prefix * get_text(b, "name", "") * "/", found)
+    end
+    return found
 end
 
 struct RunStopped <: Exception end
@@ -279,7 +310,7 @@ struct RunStopped <: Exception end
 function run_document(s::EditorSession, doc)
     checked = check_document(doc, s.workspace)
     isempty(checked.problems) || return (; checked.problems)
-    failure(message) = (; problems = [(; level = "error", message, connection = nothing, blocks = String[])])
+    failure(message) = (; problems = [(; level = "error", message, connection = nothing, at = "", blocks = String[])])
 
     m, _ = build_model(doc; s.workspace)
     isempty(m.blocks) && return failure("the model is empty; drag some blocks onto the canvas first")
@@ -291,14 +322,21 @@ function run_document(s::EditorSession, doc)
     # Yielding lets the server hear a request to stop while the run continues.
     after_step() = (yield(); (@atomic s.stop_run) && throw(RunStopped()); nothing)
     result = try
-        simulate(m; stop, maxstep = stop / 500, after_step)
+        # The model may call functions defined after the editor started.
+        Base.invokelatest(simulate, m; stop, maxstep = stop / 500, after_step)
     catch e
         e isa RunStopped && return (; stopped = true)
         e isa InterruptException && rethrow()
         return failure(message_of(e))
     end
-    scopes = [scope_data(result, name) for (name, b) in zip(m.names, m.blocks) if b isa Scope]
-    return (; scopes, out_set = set_out(s.workspace, result))
+    flat, _ = flatten(m)
+    scopes = [scope_data(result, name) for (name, b) in zip(flat.names, flat.blocks) if b isa Scope]
+    variables = Dict{String,Any}("out" => result)
+    for (name, b) in zip(flat.names, flat.blocks)
+        b isa ToWorkspace && (variables[b.variable] = (; result.time, values = result["$name.in"]))
+    end
+    not_set = [name for (name, value) in variables if !set_variable(s.workspace, name, value)]
+    return (; scopes, not_set)
 end
 
 function scope_data(r::SimulationResult, name)

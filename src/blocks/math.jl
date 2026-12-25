@@ -101,3 +101,14 @@ inports(b::Saturation) = (Port(:in; size = b.size),)
 outports(b::Saturation) = (Port(:out; size = b.size),)
 
 outputs!(y, b::Saturation, x, z, u, t) = (y[1] .= clamp.(u[1], b.lower, b.upper); nothing)
+
+condition_count(b::Saturation) = 2 * prod(b.size)
+conditions!(on, b::Saturation, x, z, u, t) = outside!(on, u[1], b.lower, b.upper)
+
+# Whether each element is below or above its limits.
+function outside!(on, values, lower, upper)
+    for k in eachindex(values)
+        i = LinearIndices(values)[k]
+        on[2i-1], on[2i] = values[k] < lower, values[k] > upper
+    end
+end

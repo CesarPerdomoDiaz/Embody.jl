@@ -1,7 +1,7 @@
 module ModelFileTests
 
 using JuliaLink, Test
-using JuliaLink: LIBRARY, parse_document, format_document, build_model, document
+using JuliaLink: inports, LIBRARY, parse_document, format_document, build_model, document
 
 function pid_like()
     m = Model("everything \"quoted\"")
@@ -11,6 +11,11 @@ function pid_like()
     add!(m, "k", Gain(5))
     add!(m, "sat", Saturation(-Inf, 4))
     add!(m, "tf", TransferFunction([1], [0.5, 1]))
+    add!(m, "ss", StateSpace([0 1; -4 -1], [0, 1], [1 0]; x0 = [1, 2]))
+    add!(m, "ss_wide", StateSpace([0 0; 0 0], [1 0 0; 0 0 1], [0 0], [1 2 3]))
+    add!(m, "ss_default", StateSpace(-1, 1, 1))
+    add!(m, "hold", ZeroOrderHold(0.01))
+    add!(m, "delay", UnitDelay(1 // 3; x0 = [1, 2, 3]))
     add!(m, "mux", Mux(2))
     add!(m, "mat", Gain([1 2; 3 4; 5 6]))
     add!(m, "x", Integrator([1, 2, 3]))
@@ -22,21 +27,53 @@ function pid_like()
             "err.out" => "k.in", "k.out" => "sat.in", "sat.out" => "tf.in",
             "tf.out" => "mux.in1", "ref.out" => "mux.in2", "mux.out" => "mat.in",
             "mat.out" => "x.in", "x.out" => "split.in", "x.out" => "scope.in",
+            "ref.out" => "ss.in", "x.out" => "ss_wide.in", "ref.out" => "ss_default.in",
+            "wave.out" => "hold.in", "x.out" => "delay.in",
             "split.out2" => "ratio.in1", "bias.out" => "ratio.in2")
         connect!(m, c)
     end
     return m
 end
 
+# Every other type of block, with settings that are not the defaults.
+function many_blocks!(m)
+    inner = Model("inner")
+    add!(inner, "u", Inport(size = (3,))); add!(inner, "g", Gain(2; size = (3,))); add!(inner, "y", Outport(size = (3,)))
+    connect!(inner, "u.out" => "g.in"); connect!(inner, "g.out" => "y.in")
+    signals = "a[3], b"
+    blocks = ["clock" => Clock(), "inside" => inner, "abs" => Abs(size = (3,)), "sqrt" => Sqrt(size = (3,)),
+        "atan2" => Trigonometry("atan2"), "round" => MathFunction("round"), "max" => MinMax("max"; inputs = 3), "dot" => DotProduct(3),
+        "cross" => CrossProduct(), "formula" => Formula("a > 0.5 ? b[2] : t; pi"; inputs = "a, b[3]"),
+        "julia" => JuliaFunction(identity; inputs = "v[3]", outputs = "w[3]"), "rate" => Derivative(0.2; size = (3,)),
+        "smooth" => LowPassFilter(3), "smooth2" => LowPassFilter(3, 0.1), "late" => TimeDelay(0.3; x0 = [1, 2, 3]),
+        "limited" => Integrator(1; lower = -1, upper = 2, reset = "either"),
+        "dint" => DiscreteIntegrator(0.1; x0 = [1, 2, 3], method = "trapezoidal", upper = 5, reset = "rising"),
+        "dtf" => DiscreteTransferFunction([1, 0.5], [1, -0.2, 0.1], 0.05), "dss" => DiscreteStateSpace([0 1; -0.1 0.2], [0, 1], [1 0], 0, 0.05; x0 = [1, 2]),
+        "slow" => RateLimiter(-0.5, Inf), "zone" => DeadZone(-0.1, 0.2; size = (3,)), "switch" => Switch(0.7; size = (3,)),
+        "compare" => Compare("<="), "logic" => Logic("nor"; inputs = 3), "not" => Logic("not"),
+        "table" => Lookup1D([0, 1, 2], [1, 0, 5]; outside = "extrapolate"), "table2" => Lookup2D([0, 1], [0, 1, 2], [1 2 3; 4 5 6]),
+        "select" => Selector([3, 1], 3), "one" => Selector(2, 3), "make" => BusCreator(signals), "take" => BusSelector(signals, "b"),
+        "take2" => BusSelector(signals), "keep" => ToWorkspace("kept"; size = (3,))]
+    scalar, vector = "clock.out", "x.out"
+    foreach(b -> add!(m, b...), blocks)
+    connect!(m, "make.bus" => "take.bus"); connect!(m, "make.bus" => "take2.bus")
+    for (name, _) in blocks, p in inports(m.blocks[m.numbers[name]])
+        p.name == :bus || connect!(m, (p.size == () ? scalar : vector) => "$name.$(p.name)")
+    end
+    return m
+end
+
 @testset "a saved model gives identical results" begin
-    m = pid_like()
-    @test Set(typeof(b).name.wrapper for b in m.blocks) == Set(t.type for t in LIBRARY)
+    m = many_blocks!(pid_like())
+    @test Set(typeof(b).name.wrapper for (level, _) in JuliaLink.all_levels(m) for b in level.blocks) == Set(t.type for t in LIBRARY)
     path = joinpath(mktempdir(), "model.toml")
     save_model(path, m)
     copy = load_model(path)
     @test (copy.name, copy.names, copy.sources) == (m.name, m.names, m.sources)
+    inner(m) = m.blocks[m.numbers["inside"]].model
+    @test (inner(copy).names, inner(copy).sources) == (inner(m).names, inner(m).sources)
     a, b = simulate(m; stop = 2), simulate(copy; stop = 2)
-    @test a.time == b.time && a.values == b.values
+    @test a.time == b.time && isequal(a.values, b.values) && keys(a) == keys(b)
 
     # Saving again changes nothing, so files stay stable in Git.
     again = joinpath(dirname(path), "again.toml")
@@ -113,6 +150,58 @@ end
     m = (write(path, gain("k = { param = \"A\" }\n")); load_model(path, workspace))
     set("A[1, 1] = 100")
     @test m.blocks[1].k[1, 1] == 1
+end
+
+@testset "Julia functions" begin
+    workspace = Module(:Workspace)
+    text = header * "[[blocks]]\nname = \"f\"\ntype = \"JuliaFunction\"\nfunction = "
+    path = joinpath(mktempdir(), "m.toml")
+    get(name, from = workspace) = (write(path, text * "\"$name\"\n"); load_model(path, from))
+    @test_throws "no function `mine`" get("mine")
+    Core.eval(workspace, :(mine(u) = 3u))
+    Core.eval(workspace, :(number = 3))
+    m = Base.invokelatest(get, "mine")
+    @test Base.invokelatest(m.blocks[1].f, 2) == 6
+    save_model(path, m)
+    @test occursin("function = \"mine\"", read(path, String))
+    @test_throws "is not a function" get("number")
+    # A file cannot reach functions nobody wrote for a model.
+    for name in ("exit", "rm", "run", "eval", "include", "Base.exit", "Core.eval")
+        @test_throws ArgumentError get(name)
+    end
+    Core.eval(workspace, :(using InteractiveUtils: versioninfo))
+    @test_throws "Julia's own functions" get("versioninfo")
+    @test_throws "no function `mine`" get("mine", nothing)
+    @test_throws "without a name" save_model(path, add!(Model("m"), "f", JuliaFunction(u -> u)))
+end
+
+@testset "subsystems in files" begin
+    text = header * """
+    [variables]
+    K = 4
+    [[blocks]]
+    name = "s"
+    type = "Subsystem"
+    [[blocks.blocks]]
+    name = "g"
+    type = "Gain"
+    k = { param = "K" }
+    [[blocks.blocks]]
+    name = "u"
+    type = "Inport"
+    [[blocks.connections]]
+    from = "u.out"
+    to = "g.in"
+    [blocks.layout.g]
+    x = 1
+    y = 2
+    """
+    @test load(text).blocks[1].model.blocks[1].k == 4
+    @test load(text; K = 5).blocks[1].model.blocks[1].k == 5
+    formatted = format_document(parse_document(text))
+    @test format_document(parse_document(formatted)) == formatted && parse_document(formatted) == merge(parse_document(text), Dict("name" => "untitled"))
+    _, problems = build_model(parse_document(replace(text, "type = \"Gain\"" => "type = \"Gian\"", "u.out" => "v.out")))
+    @test [(p.block, p.connection, p.level) for p in problems] == [("s/g", nothing, "s/")]
 end
 
 @testset "mistakes are explained" begin

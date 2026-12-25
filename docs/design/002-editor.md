@@ -24,6 +24,8 @@ Julia checks it, runs it and writes the file.
   structure, so there is nothing to convert.
 - **New blocks need no page changes.** A block registered with `register_block!`
   appears in the library with its settings. `shapes.js` can add a nicer symbol.
+- **`app.root` is the whole model, and `app.doc` the diagram shown.** They differ inside a
+  subsystem. Julia names blocks by their full path, such as `controller/gain`.
 - **Undo stores whole models.** Every change goes through `edit` or `commit` in
   `model.js`. This is simple, and cannot get out of step.
 
@@ -49,7 +51,8 @@ The rules follow Simulink, and are in `src/workspace.jl`.
 
 - A name in a block means the model's own variable, or else a global variable of the
   workspace, normally `Main`. `load_model` does the same.
-- Each run in the editor sets `out` in the workspace, replacing any earlier value.
+- Each run in the editor sets `out` in the workspace, and the variables named by
+  `ToWorkspace` blocks, replacing any earlier values.
 - The page asks for the variables again when its window gets the focus and before each
   run, so there is nothing to refresh by hand.
 - Only plain numbers, vectors and matrices are used. Names are looked up, never run
@@ -66,8 +69,10 @@ The rules follow Simulink, and are in `src/workspace.jl`.
 
 ## Known limits
 
-- Subsystems, live plots, custom blocks and hand-placed wire bends are missing.
+- Live plots and hand-placed wire bends are missing, and a subsystem cannot be ungrouped
+  except by undoing.
 - A value can be a number, vector, matrix or variable, but not a formula such as `2*pi`.
+  A `Formula` block can hold one.
 - Opening and saving through file dialogs needs Edge or Chrome. Other browsers fall
   back to uploading and downloading.
 - The page has no automated tests yet; the server and file format do.

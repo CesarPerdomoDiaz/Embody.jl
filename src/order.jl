@@ -3,12 +3,15 @@
 
 Names of the blocks in the order their outputs are computed: each block comes
 after the blocks that its feedthrough inputs depend on. Blocks that are ready at
-the same time keep the order they were added in.
+the same time keep the order they were added in. Subsystems are replaced by their blocks.
 
 Throws an `ArgumentError` naming the blocks involved if there is an algebraic
 loop, that is, a loop in which every output depends immediately on the next.
 """
-execution_order(m::Model) = m.names[sorted_blocks(m)]
+function execution_order(m::Model)
+    flat, _ = flatten(m)
+    return flat.names[sorted_blocks(flat)]
+end
 
 # Execution order as block numbers.
 function sorted_blocks(m::Model)

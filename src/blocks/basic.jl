@@ -68,28 +68,94 @@ outputs!(y, b::Gain{<:Real}, x, z, u, t) = (y[1] .= b.k .* u[1]; nothing)
 outputs!(y, b::Gain{<:AbstractMatrix}, x, z, u, t) = (mul!(y[1], b.k, u[1]); nothing)
 
 """
-    Integrator(x0 = 0.0)
+    Integrator(x0 = 0.0; lower = -Inf, upper = Inf, reset = "none")
 
 Integrates its input over time, element by element, starting from `x0`.
 
-Ports: input `in` and output `out`, both the size of `x0`.
+The output stays between `lower` and `upper`, and leaves a limit as soon as the input
+changes sign, so there is no windup.
+
+`reset` adds an input that sets the output back to `x0`: when it `"rising"` becomes
+positive, `"falling"` stops being positive, or `"either"`.
+
+Ports: input `in` and output `out`, both the size of `x0`, and the scalar input
+`reset` if used.
 """
 struct Integrator{V} <: AbstractBlock
     x0::V
+    lower::Float64
+    upper::Float64
+    reset::Symbol
 
-    function Integrator(x0::Union{Real,AbstractArray{<:Real}} = 0.0)
+    function Integrator(x0::Union{Real,AbstractArray{<:Real}} = 0.0; lower::Real = -Inf,
+            upper::Real = Inf, reset::Union{Symbol,AbstractString} = "none")
         v = parameter(x0)
-        return new{typeof(v)}(v)
+        check_limits(v, lower, upper)
+        return new{typeof(v)}(v, lower, upper, check_reset(reset))
     end
 end
 
-inports(b::Integrator) = (Port(:in; size = size(b.x0)),)
+function check_limits(x0, lower, upper)
+    lower < upper || throw(ArgumentError("the lower limit must be below the upper limit; got $lower and $upper"))
+    all(v -> lower <= v <= upper, x0) || throw(ArgumentError(
+        "the starting value must be within the limits, $lower to $upper"))
+end
+
+const RESETS = ["none", "rising", "falling", "either"]
+check_reset(reset) = string(reset) in RESETS ? Symbol(reset) :
+    throw(ArgumentError("`reset` must be one of $(quoted_list(RESETS)); got `$reset`"))
+
+has_limits(b::Integrator) = isfinite(b.lower) || isfinite(b.upper)
+has_reset(b) = b.reset !== :none
+# Whether a reset signal that has just become positive, or stopped, causes a reset.
+resets(b, positive) = b.reset === :either || b.reset === (positive ? :rising : :falling)
+
+reset_ports(b) = has_reset(b) ? (Port(:reset),) : ()
+inports(b::Integrator) = (Port(:in; size = size(b.x0)), reset_ports(b)...)
 outports(b::Integrator) = (Port(:out; size = size(b.x0)),)
-feedthrough(::Integrator) = (false,)
+feedthrough(b::Integrator) = map(_ -> false, inports(b))
 initial_continuous(b::Integrator) = [v for v in vec(collect(b.x0))]
 
-outputs!(y, ::Integrator, x, z, u, t) = (copyto!(y[1], x); nothing)
-derivatives!(dx, ::Integrator, x, z, u, t) = (copyto!(dx, u[1]); nothing)
+outputs!(y, b::Integrator, x, z, u, t) =
+    (has_limits(b) ? map!(v -> clamp(v, b.lower, b.upper), y[1], x) : copyto!(y[1], x); nothing)
+
+function derivatives!(dx, b::Integrator, x, z, u, t)
+    copyto!(dx, u[1])
+    has_limits(b) || return nothing
+    for k in eachindex(x)
+        held(b, x[k], dx[k]) && (dx[k] = 0)
+    end
+    return nothing
+end
+
+# Whether the input pushes against a limit. `event!` puts the state exactly on the
+# limit. Beyond it, the solver is only trying a step, and must see the smooth motion to
+# find when the limit was reached.
+held(b::Integrator, x, rate) = x == b.upper && rate > 0 || x == b.lower && rate < 0
+
+# Conditions for each element: at its lower limit, at its upper limit, and held there.
+# Then the reset signal.
+limit_conditions(b::Integrator) = has_limits(b) ? 3 * length(b.x0) : 0
+condition_count(b::Integrator) = limit_conditions(b) + has_reset(b)
+
+function conditions!(on, b::Integrator, x, z, u, t)
+    if has_limits(b)
+        for k in eachindex(x)
+            on[3k-2], on[3k-1], on[3k] = x[k] <= b.lower, x[k] >= b.upper, held(b, x[k], u[1][k])
+        end
+    end
+    has_reset(b) && (on[end] = u[end][] > 0)
+    return nothing
+end
+
+function event!(x, b::Integrator, k, on, z, u, t)
+    if k > limit_conditions(b)
+        resets(b, on) && copyto!(x, b.x0)
+    elseif on && k % 3 != 0      # land exactly on the limit
+        x[(k+2)÷3] = k % 3 == 1 ? b.lower : b.upper
+    end
+    return nothing
+end
 
 """
     Step(; time = 1.0, before = 0.0, after = 1.0)
@@ -125,6 +191,18 @@ function outputs!(y, b::Step, x, z, u, t)
     end
     return nothing
 end
+
+"""
+    Clock()
+
+Outputs the time in seconds.
+
+Ports: output `out`, a scalar.
+"""
+struct Clock <: AbstractBlock end
+
+outports(::Clock) = (Port(:out),)
+outputs!(y, ::Clock, x, z, u, t) = (y[1][] = t; nothing)
 
 """
     Sine(; amplitude = 1.0, frequency = 1.0, phase = 0.0, bias = 0.0)
@@ -169,3 +247,24 @@ struct Scope{N} <: AbstractBlock
 end
 
 inports(b::Scope) = (Port(:in; size = b.size),)
+
+"""
+    ToWorkspace(variable; size = ())
+
+Marks a signal to keep. After a run in the editor, the Julia workspace has a variable
+of this name holding `time` and `values`, replacing any earlier value. In code, read
+the signal from the result instead.
+
+Ports: input `in`, of the given `size`.
+"""
+struct ToWorkspace{N} <: AbstractBlock
+    variable::String
+    size::Dims{N}
+
+    function ToWorkspace(variable::AbstractString; size::Dims{N} = ()) where {N}
+        Base.isidentifier(variable) || throw(ArgumentError("$(repr(variable)) is not a valid variable name"))
+        return new{N}(variable, size)
+    end
+end
+
+inports(b::ToWorkspace) = (Port(:in; size = b.size),)
