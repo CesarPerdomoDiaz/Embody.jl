@@ -1,0 +1,364 @@
+format_version = 1
+name = "Digital motor control"
+
+[simulation]
+stop = 2.0
+
+[variables]
+Ki = 3.0
+Kp = 0.3
+Kt = 0.1
+Ts = 0.01
+rotor = [0.001, 0.0001]
+winding = [0.005, 1.0]
+
+[[blocks]]
+name = "target"
+type = "Step"
+time = 0.1
+after = 100.0
+
+[[blocks]]
+name = "error"
+type = "Sum"
+signs = "+-"
+
+[[blocks]]
+name = "controller"
+type = "Subsystem"
+
+[[blocks.blocks]]
+name = "error"
+type = "Inport"
+
+[[blocks.blocks]]
+name = "sample"
+type = "ZeroOrderHold"
+period = { param = "Ts" }
+
+[[blocks.blocks]]
+name = "proportional"
+type = "Gain"
+k = { param = "Kp" }
+
+[[blocks.blocks]]
+name = "integral_gain"
+type = "Gain"
+k = { param = "Ki" }
+
+[[blocks.blocks]]
+name = "integral"
+type = "DiscreteIntegrator"
+period = { param = "Ts" }
+lower = -24.0
+upper = 24.0
+
+[[blocks.blocks]]
+name = "total"
+type = "Sum"
+
+[[blocks.blocks]]
+name = "limit"
+type = "Saturation"
+lower = -24.0
+upper = 24.0
+
+[[blocks.blocks]]
+name = "voltage"
+type = "Outport"
+
+[[blocks.connections]]
+from = "error.out"
+to = "sample.in"
+
+[[blocks.connections]]
+from = "sample.out"
+to = "proportional.in"
+
+[[blocks.connections]]
+from = "sample.out"
+to = "integral_gain.in"
+
+[[blocks.connections]]
+from = "integral_gain.out"
+to = "integral.in"
+
+[[blocks.connections]]
+from = "proportional.out"
+to = "total.in1"
+
+[[blocks.connections]]
+from = "integral.out"
+to = "total.in2"
+
+[[blocks.connections]]
+from = "total.out"
+to = "limit.in"
+
+[[blocks.connections]]
+from = "limit.out"
+to = "voltage.in"
+
+[blocks.layout.error]
+x = 40
+y = 110
+
+[blocks.layout.sample]
+x = 130
+y = 100
+
+[blocks.layout.proportional]
+x = 250
+y = 60
+
+[blocks.layout.integral_gain]
+x = 250
+y = 150
+
+[blocks.layout.integral]
+x = 350
+y = 150
+
+[blocks.layout.total]
+x = 470
+y = 60
+
+[blocks.layout.limit]
+x = 560
+y = 60
+
+[blocks.layout.voltage]
+x = 660
+y = 70
+
+[[blocks]]
+name = "load"
+type = "Step"
+time = 1.0
+after = 0.2
+
+[[blocks]]
+name = "motor"
+type = "Subsystem"
+
+[[blocks.blocks]]
+name = "voltage"
+type = "Inport"
+
+[[blocks.blocks]]
+name = "load"
+type = "Inport"
+
+[[blocks.blocks]]
+name = "winding_voltage"
+type = "Sum"
+signs = "+-"
+
+[[blocks.blocks]]
+name = "winding"
+type = "TransferFunction"
+num = [1.0]
+den = { param = "winding" }
+
+[[blocks.blocks]]
+name = "torque"
+type = "Gain"
+k = { param = "Kt" }
+
+[[blocks.blocks]]
+name = "net_torque"
+type = "Sum"
+signs = "+-"
+
+[[blocks.blocks]]
+name = "rotor"
+type = "TransferFunction"
+num = [1.0]
+den = { param = "rotor" }
+
+[[blocks.blocks]]
+name = "back_emf"
+type = "Gain"
+k = { param = "Kt" }
+
+[[blocks.blocks]]
+name = "speed"
+type = "Outport"
+
+[[blocks.blocks]]
+name = "current"
+type = "Outport"
+
+[[blocks.connections]]
+from = "voltage.out"
+to = "winding_voltage.in1"
+
+[[blocks.connections]]
+from = "back_emf.out"
+to = "winding_voltage.in2"
+
+[[blocks.connections]]
+from = "winding_voltage.out"
+to = "winding.in"
+
+[[blocks.connections]]
+from = "winding.out"
+to = "torque.in"
+
+[[blocks.connections]]
+from = "winding.out"
+to = "current.in"
+
+[[blocks.connections]]
+from = "load.out"
+to = "net_torque.in2"
+
+[[blocks.connections]]
+from = "torque.out"
+to = "net_torque.in1"
+
+[[blocks.connections]]
+from = "net_torque.out"
+to = "rotor.in"
+
+[[blocks.connections]]
+from = "rotor.out"
+to = "speed.in"
+
+[[blocks.connections]]
+from = "rotor.out"
+to = "back_emf.in"
+
+[blocks.layout.voltage]
+x = 40
+y = 110
+
+[blocks.layout.load]
+x = 440
+y = 180
+
+[blocks.layout.winding_voltage]
+x = 130
+y = 100
+
+[blocks.layout.winding]
+x = 230
+y = 100
+
+[blocks.layout.torque]
+x = 400
+y = 100
+
+[blocks.layout.net_torque]
+x = 520
+y = 100
+
+[blocks.layout.rotor]
+x = 620
+y = 100
+
+[blocks.layout.back_emf]
+x = 400
+y = 250
+flipped = true
+
+[blocks.layout.speed]
+x = 840
+y = 110
+
+[blocks.layout.current]
+x = 840
+y = 40
+
+[[blocks]]
+name = "both"
+type = "Mux"
+
+[[blocks]]
+name = "speed"
+type = "Scope"
+size = [2]
+
+[[blocks]]
+name = "current"
+type = "Scope"
+
+[[blocks]]
+name = "voltage"
+type = "Scope"
+
+[[connections]]
+from = "target.out"
+to = "error.in1"
+
+[[connections]]
+from = "motor.speed"
+to = "error.in2"
+
+[[connections]]
+from = "error.out"
+to = "controller.error"
+
+[[connections]]
+from = "controller.voltage"
+to = "motor.voltage"
+
+[[connections]]
+from = "load.out"
+to = "motor.load"
+
+[[connections]]
+from = "target.out"
+to = "both.in1"
+
+[[connections]]
+from = "motor.speed"
+to = "both.in2"
+
+[[connections]]
+from = "both.out"
+to = "speed.in"
+
+[[connections]]
+from = "motor.current"
+to = "current.in"
+
+[[connections]]
+from = "controller.voltage"
+to = "voltage.in"
+
+[layout.target]
+x = 40
+y = 120
+
+[layout.error]
+x = 140
+y = 120
+
+[layout.controller]
+x = 240
+y = 120
+
+[layout.load]
+x = 240
+y = 220
+
+[layout.motor]
+x = 450
+y = 130
+
+[layout.both]
+x = 660
+y = 60
+
+[layout.speed]
+x = 740
+y = 60
+
+[layout.current]
+x = 740
+y = 160
+
+[layout.voltage]
+x = 450
+y = -10

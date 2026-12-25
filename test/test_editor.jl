@@ -158,9 +158,9 @@ end
         _, r = call(session, "example", Dict("name" => name))
         _, r = call(session, "simulate", r)
         @test !isempty(r["scopes"])
-        # Both examples settle on their target.
+        # Every example settles on its target.
         lines = r["scopes"][1]["lines"]
-        @test lines[end]["values"][end] ≈ (name == "motor_speed" ? 10 : 1) rtol = 0.02
+        @test lines[end]["values"][end] ≈ Dict("feedback_loop" => 1, "motor_speed" => 10, "digital_motor_control" => 100)[name] rtol = 0.02
     end
     @test call(session, "example", Dict("name" => "../Project"))[1] == 400
 end

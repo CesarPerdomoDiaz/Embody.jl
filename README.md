@@ -17,6 +17,11 @@ This opens the editor in its own window, using Edge or Chrome if installed and
 your default browser otherwise. Pick **Examples → motor speed** and press **Run**.
 Use `open_editor("motor.toml")` to work on a particular file.
 
+**Examples → digital motor control** is a fuller demo: a DC motor driven by a
+controller that samples every 10 ms, with a 24 V limit. The motor speeds up to
+100 rad/s, and a load at 1 second slows it until the controller recovers. Double-click
+`motor` and `controller` to look inside, and try other values of `Kp`, `Ki` and `Ts`.
+
 The editor and the Julia prompt share one workspace, like Simulink and MATLAB:
 
 ```julia

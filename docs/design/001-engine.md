@@ -207,5 +207,6 @@ Models are saved as TOML with a `format_version`, by `save_model` and the editor
 - Step into an integrator gives a ramp.
 - First and second order step responses match their exact solutions.
 - Two sampled blocks at different rates stay aligned over a long run.
-- A sampled PID controlling a motor matches an independent reference.
+- A sampled PI controller on a motor matches an exact, independent calculation
+  (`test/test_motor_demo.jl`). The same is to be done for the PID block.
 - Reordering the blocks in a model does not change its results beyond rounding.
