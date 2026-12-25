@@ -1,0 +1,287 @@
+# Model files: docs/design/001-engine.md, section 5.
+#
+# A "document" is a model as nested dictionaries and arrays, with the same layout
+# whether it came from a TOML file or from the editor. Nothing in it is ever run.
+
+const FORMAT_VERSION = 1
+
+# Something wrong with a document. `block` and `connection` say where, if known;
+# `connection` counts from 1.
+struct Problem
+    message::String
+    block::Union{Nothing,String}
+    connection::Union{Nothing,Int}
+end
+
+Problem(message; block = nothing, connection = nothing) = Problem(message, block, connection)
+
+message_of(e::ArgumentError) = e.msg
+message_of(e) = sprint(showerror, e)
+
+"""
+    load_model(path, workspace = Main; variables...)
+
+Read a model from a TOML file. A variable used by a block is looked for in this order:
+
+1. keyword arguments, as in `load_model("motor.toml"; Kp = 3)`;
+2. the variables stored in the file;
+3. global variables of `workspace`, which is what you define at the Julia prompt.
+   Use `nothing` to do without.
+
+Values are read once, now. Load the model again after changing a variable.
+
+Loading never runs code from the file. Throws an `ArgumentError` listing
+everything that is wrong with it. Unconnected inputs are allowed, since a file may
+hold unfinished work; `simulate` reports those.
+"""
+function load_model(path::AbstractString, workspace::Union{Nothing,Module} = Main; variables...)
+    model, problems = build_model(read_document(path); variables, workspace)
+    isempty(problems) || throw(ArgumentError(
+        "cannot load $(repr(path)):" * join("\n  - " * describe(p) for p in problems)))
+    return model
+end
+
+"""
+    save_model(path, model)
+
+Write a model to a TOML file, replacing any file already there.
+"""
+save_model(path::AbstractString, m::Model) = (write(path, format_document(document(m))); nothing)
+
+describe(p::Problem) = p.block === nothing ? p.message : "block `$(p.block)`: $(p.message)"
+
+read_document(path) = parse_document(read(path, String))
+
+function parse_document(text::AbstractString)
+    doc = TOML.tryparse(text)
+    doc isa TOML.ParserError && throw(ArgumentError(
+        "this is not a valid model file: $(sprint(showerror, doc))"))
+    version = get(doc, "format_version", nothing)
+    version isa Integer || throw(ArgumentError("this is not a JuliaLink model: it has no `format_version`"))
+    version <= FORMAT_VERSION || throw(ArgumentError(
+        "this model uses file format $version, but this version of JuliaLink only reads up to " *
+        "$FORMAT_VERSION; a newer version is needed"))
+    return doc
+end
+
+# ---- Document to model ----
+
+const Table = AbstractDict{String}
+
+"Build a model as far as possible. Returns it with a list of everything wrong."
+function build_model(doc::Table; variables = (;), workspace = nothing)
+    problems = Problem[]
+    m = Model(get_text(doc, "name", "untitled"))
+    values = read_variables(doc, variables, problems)
+
+    for (k, entry) in enumerate(get_list(doc, "blocks", problems))
+        name = entry isa Table ? get(entry, "name", nothing) : nothing
+        if !(name isa AbstractString)
+            push!(problems, Problem("block number $k has no name"))
+            continue
+        end
+        try
+            add!(m, name, build_block(entry, values, workspace))
+        catch e
+            e isa InterruptException && rethrow()
+            push!(problems, Problem(message_of(e); block = name))
+        end
+    end
+
+    broken = Set(p.block for p in problems)
+    for (k, entry) in enumerate(get_list(doc, "connections", problems))
+        from, to = entry isa Table ? (get(entry, "from", nothing), get(entry, "to", nothing)) : (nothing, nothing)
+        if !(from isa AbstractString && to isa AbstractString)
+            push!(problems, Problem("connection number $k needs `from` and `to`"; connection = k))
+            continue
+        end
+        # A connection to a block that could not be built is not a second mistake.
+        any(path -> first(split(path, '.')) in broken, (from, to)) && continue
+        try
+            connect!(m, from => to)
+        catch e
+            e isa ArgumentError || rethrow()
+            push!(problems, Problem(e.msg; connection = k))
+        end
+    end
+    return m, problems
+end
+
+get_text(doc, key, default) = (v = get(doc, key, default); v isa AbstractString ? String(v) : default)
+
+function get_list(doc, key, problems)
+    list = get(doc, key, [])
+    list isa AbstractVector && return list
+    push!(problems, Problem("`$key` must be a list"))
+    return []
+end
+
+function read_variables(doc, replacements, problems)
+    values = Dict{String,Any}()
+    table = get(doc, "variables", Dict{String,Any}())
+    if !(table isa Table)
+        push!(problems, Problem("`variables` must be a table of names and values"))
+        table = Dict{String,Any}()
+    end
+    for (name, value) in table
+        try
+            Base.isidentifier(name) || throw(ArgumentError("it is not a valid name"))
+            values[name] = to_number(value)
+        catch e
+            e isa ArgumentError || rethrow()
+            push!(problems, Problem("variable `$name`: $(e.msg)"))
+        end
+    end
+    used = used_variables(doc)
+    for (name, value) in pairs(replacements)
+        if haskey(values, string(name)) || string(name) in used
+            values[string(name)] = value
+        else
+            push!(problems, Problem("the model has no variable `$name`"))
+        end
+    end
+    return values
+end
+
+# Names of the variables that blocks refer to.
+function used_variables(doc)
+    blocks = get(doc, "blocks", [])
+    blocks isa AbstractVector || return Set{Any}()
+    return Set{Any}(get(v, "param", nothing) for b in blocks if b isa Table for v in values(b) if v isa Table)
+end
+
+function build_block(entry::Table, variables, workspace)
+    type_name = get(entry, "type", nothing)
+    type_name isa AbstractString || throw(ArgumentError("it has no `type`"))
+    type = find_block_type(type_name)
+    for key in keys(entry)
+        key in ("name", "type") || any(s -> s.name == key, type.settings) || throw(ArgumentError(
+            "$type_name has no setting `$key`" * (isempty(type.settings) ? "" :
+                "; it has $(quoted_list([s.name for s in type.settings]))")))
+    end
+    values = map(type.settings) do s
+        haskey(entry, s.name) || return s.default
+        try
+            return read_setting(s, entry[s.name], variables, workspace)
+        catch e
+            e isa ArgumentError || rethrow()
+            throw(ArgumentError("setting `$(s.name)`: $(e.msg)"))
+        end
+    end
+    try
+        return type.build(values...)
+    catch e
+        e isa Union{MethodError,TypeError} || rethrow()
+        throw(ArgumentError("a setting has the wrong kind of value, such as a vector where " *
+            "a single number is needed"))
+    end
+end
+
+function read_setting(s::Setting, value, variables, workspace)
+    if value isa Table
+        name = get(value, "param", nothing)
+        length(value) == 1 && name isa AbstractString || throw(ArgumentError(
+            "write a variable as { param = \"name\" }"))
+        value = haskey(variables, name) ? variables[name] : workspace_value(workspace, name)
+        value isa NotDefined && throw(ArgumentError("there is no variable named `$name`" *
+            (workspace === nothing ? "" : " in the model or the Julia workspace")))
+        s.kind == :number && return value
+    end
+    s.kind == :number && return to_number(value)
+    s.kind == :size && return to_size(value)
+    s.kind == :parts && return value isa AbstractVector ? Tuple(map(to_size, value)) : to_count(value)
+    value isa AbstractString || throw(ArgumentError("expected text"))
+    return String(value)
+end
+
+# Numbers, vectors as lists, and matrices as lists of rows.
+to_number(v::Real) = v isa Bool ? throw(ArgumentError("expected a number, got $v")) : v
+to_number(v) = throw(ArgumentError("expected a number, vector or matrix, got $(repr(v))"))
+function to_number(v::AbstractVector)
+    isempty(v) && throw(ArgumentError("a vector needs at least one number"))
+    all(x -> x isa Real && !(x isa Bool), v) && return float.([v...])
+    all(row -> row isa AbstractVector && !isempty(row) && all(x -> x isa Real && !(x isa Bool), row), v) &&
+        allequal(map(length, v)) || throw(ArgumentError(
+        "a vector must hold only numbers, and a matrix rows of equal length"))
+    return [float(v[i][j]) for i in eachindex(v), j in eachindex(v[1])]
+end
+
+to_count(v) = v isa Integer && !(v isa Bool) && 1 <= v <= 1000 ? Int(v) :
+    throw(ArgumentError("expected a whole number from 1 to 1000"))
+to_size(v::AbstractVector) = length(v) <= 2 ? Tuple(map(to_count, v)) :
+    throw(ArgumentError("a size has at most two dimensions"))
+to_size(v) = (to_count(v),)
+
+# ---- Model to document ----
+
+function document(m::Model)
+    blocks = map(m.names, m.blocks) do name, b
+        type = find_block_type(b)
+        entry = Dict{String,Any}("name" => name, "type" => type.name)
+        for (s, value) in zip(type.settings, type.values(b))
+            isequal(value, s.default) || (entry[s.name] = plain(value))
+        end
+        entry
+    end
+    connections = [Dict{String,Any}("from" => output_name(m, m.sources[(i, j)]),
+        "to" => "$(m.names[i]).$(p.name)")
+        for (i, b) in enumerate(m.blocks) for (j, p) in enumerate(inports(b)) if haskey(m.sources, (i, j))]
+    return Dict{String,Any}("format_version" => FORMAT_VERSION, "name" => m.name,
+        "blocks" => blocks, "connections" => connections)
+end
+
+plain(v::AbstractFloat) = Float64(v)
+plain(v::Union{Integer,AbstractString}) = v
+plain(v::Union{Tuple,AbstractVector}) = Any[plain(x) for x in v]
+plain(v::AbstractMatrix) = Any[plain(collect(row)) for row in eachrow(v)]
+
+# ---- Document to text ----
+
+# Written by hand rather than with TOML.print, to keep blocks in order and to
+# put the same things in the same places, so that changes show clearly in Git.
+function format_document(doc::Table)
+    io = IOBuffer()
+    println(io, "format_version = ", FORMAT_VERSION)
+    print_entry(io, "name", get_text(doc, "name", "untitled"))
+    for key in ("simulation", "variables")
+        print_table(io, "[$key]", get(doc, key, Dict{String,Any}()))
+    end
+    for entry in get(doc, "blocks", [])
+        settings = Any[]
+        k = findfirst(t -> t.name == get(entry, "type", nothing), LIBRARY)
+        k === nothing || append!(settings, s.name for s in LIBRARY[k].settings)
+        print_table(io, "[[blocks]]", entry; order = ["name"; "type"; settings])
+    end
+    for entry in get(doc, "connections", [])
+        print_table(io, "[[connections]]", entry; order = ["from", "to"])
+    end
+    layout = get(doc, "layout", Dict{String,Any}())
+    names = [get(b, "name", "") for b in get(doc, "blocks", [])]
+    for name in names
+        haskey(layout, name) && print_table(io, "[layout.$(toml_key(name))]", layout[name]; order = ["x", "y"])
+    end
+    return String(take!(io))
+end
+
+function print_table(io, heading, table; order = String[])
+    isempty(table) && return
+    println(io, "\n", heading)
+    rank(key) = something(findfirst(==(key), order), length(order) + 1)
+    for key in sort!(collect(keys(table)); by = key -> (rank(key), key))
+        print_entry(io, key, table[key])
+    end
+end
+
+print_entry(io, key, value) = println(io, toml_key(key), " = ", toml_value(value))
+
+toml_key(key) = occursin(r"^[A-Za-z0-9_-]+$", key) ? key : toml_value(key)
+toml_value(v::Bool) = string(v)
+toml_value(v::Integer) = string(v)
+toml_value(v::AbstractFloat) = isnan(v) ? "nan" : isinf(v) ? (v > 0 ? "inf" : "-inf") : string(Float64(v))
+toml_value(v::AbstractVector) = "[" * join(map(toml_value, v), ", ") * "]"
+toml_value(v::Table) = "{ " * join(("$(toml_key(k)) = $(toml_value(x))" for (k, x) in v), ", ") * " }"
+function toml_value(v::AbstractString)
+    io = IOBuffer()
+    TOML.print(io, Dict("k" => String(v)))
+    return chomp(String(take!(io)))[5:end]
+end

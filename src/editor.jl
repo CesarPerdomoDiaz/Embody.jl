@@ -1,0 +1,324 @@
+# The graphical editor: a local web server for the page in `editor/`, shown in its
+# own window. Design: docs/design/002-editor.md.
+
+const EDITOR_FILES = joinpath(pkgdir(@__MODULE__), "editor")
+const EXAMPLE_FILES = joinpath(pkgdir(@__MODULE__), "examples")
+
+"""
+    EditorSession
+
+A running editor, returned by [`open_editor`](@ref). `close(session)` stops it.
+"""
+mutable struct EditorSession
+    token::String                     # proves a request comes from our own page
+    path::Union{Nothing,String}       # the only file the editor may write
+    saved_text::Union{Nothing,String} # what we last read from or wrote to `path`
+    workspace::Union{Nothing,Module}  # where variables are read and `out` is set
+    server::Any
+    @atomic stop_run::Bool
+    @atomic last_request::Float64
+    closed::Base.Event
+end
+
+editor_url(s::EditorSession) = "http://127.0.0.1:$(HTTP.port(s.server))/#$(s.token)"
+Base.isopen(s::EditorSession) = !s.closed.set
+Base.wait(s::EditorSession) = wait(s.closed)
+Base.show(io::IO, s::EditorSession) = print(io, "EditorSession(", isopen(s) ? "open" : "closed", ")")
+
+function Base.close(s::EditorSession)
+    isopen(s) || return nothing
+    @atomic s.stop_run = true
+    notify(s.closed)
+    HTTP.forceclose(s.server)
+    return nothing
+end
+
+"""
+    open_editor(path = nothing; workspace = Main, window = true, wait = !isinteractive())
+
+Open the graphical editor, on the model file at `path` if given. A file that does
+not exist yet is created when you save.
+
+The editor shares the Julia workspace, like Simulink and MATLAB. A block can use any
+global variable you define at the prompt, such as `Kp = 3`, unless the model has its
+own variable of that name. Each run sets the variable `out` to a
+[`SimulationResult`](@ref), replacing any earlier value. Variables inside a function
+are not visible. Use `workspace = nothing` to share nothing.
+
+The editor runs on this computer only and stops when its window is closed. In a
+script, `open_editor` waits for that; at the Julia prompt it returns straight away. Use
+`window = false` to start it without opening a window.
+"""
+function open_editor(path::Union{Nothing,AbstractString} = nothing; workspace::Union{Nothing,Module} = Main,
+        window::Bool = true, wait::Bool = !isinteractive())
+    session = start_editor(path; workspace)
+    if window
+        open_window(editor_url(session)) || println("Open this address in a browser:")
+    end
+    window || println("JuliaLink editor: ", editor_url(session))
+    if wait
+        try
+            Base.wait(session)
+        finally
+            close(session)
+        end
+    end
+    return session
+end
+
+function start_editor(path = nothing; workspace = nothing)
+    text = nothing
+    if path !== nothing
+        path = abspath(path)
+        isdir(dirname(path)) || throw(ArgumentError("there is no folder $(repr(dirname(path)))"))
+        if isfile(path)
+            text = read(path, String)
+            parse_document(text)  # fail now rather than in the window
+        end
+    end
+    token = bytes2hex(rand(Random.RandomDevice(), UInt8, 16))
+    session = EditorSession(token, path, text, workspace, nothing, false, time(), Base.Event())
+    session.server = HTTP.serve!(request -> respond(session, request), "127.0.0.1", 0)
+    return session
+end
+
+# Edge and Chrome can show a page in a window of its own, without tabs or an
+# address bar. Otherwise use the default browser.
+function open_window(url)
+    for browser in app_browsers()
+        try
+            run(detach(`$browser --app=$url --window-size=1400,900`); wait = false)
+            return true
+        catch
+        end
+    end
+    command = Sys.iswindows() ? `rundll32 url.dll,FileProtocolHandler $url` :
+        Sys.isapple() ? `open $url` : `xdg-open $url`
+    try
+        run(detach(command); wait = false)
+        return true
+    catch
+        return false
+    end
+end
+
+function app_browsers()
+    if Sys.iswindows()
+        roots = [get(ENV, k, "") for k in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
+        programs = [joinpath("Microsoft", "Edge", "Application", "msedge.exe"),
+            joinpath("Google", "Chrome", "Application", "chrome.exe")]
+        return [f for p in programs for f in joinpath.(filter(!isempty, roots), p) if isfile(f)]
+    elseif Sys.isapple()
+        return filter(isfile, ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"])
+    end
+    names = ("google-chrome", "chromium", "chromium-browser", "microsoft-edge")
+    return [Sys.which(n) for n in names if Sys.which(n) !== nothing]
+end
+
+# ---- Requests ----
+
+const CONTENT_TYPES = Dict(".html" => "text/html; charset=utf-8", ".svg" => "image/svg+xml",
+    ".css" => "text/css; charset=utf-8", ".js" => "text/javascript; charset=utf-8")
+
+function reply(status, type, body)
+    headers = ["Content-Type" => type, "Cache-Control" => "no-store",
+        "X-Content-Type-Options" => "nosniff", "Referrer-Policy" => "no-referrer",
+        "Content-Security-Policy" =>
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"]
+    return HTTP.Response(status, headers, body)
+end
+
+reply_json(value; status = 200) = reply(status, "application/json", JSON.json(value))
+
+function respond(s::EditorSession, request)
+    @atomic s.last_request = time()
+    path = first(split(request.target, '?'))
+    startswith(path, "/api/") || return respond_file(request, path)
+    request.method == "POST" || return reply_json((; error = "use POST"); status = 405)
+    try
+        body = JSON.parse(String(request.body); dicttype = Dict{String,Any})
+        # Other web pages can reach this address, but cannot know the token.
+        body isa Table && get(body, "token", "") == s.token ||
+            return reply_json((; error = "wrong or missing token"); status = 403)
+        return respond_api(s, chopprefix(path, "/api/"), body)
+    catch e
+        e isa ArgumentError && return reply_json((; error = e.msg); status = 400)
+        @error "The editor could not handle a request" path exception = (e, catch_backtrace())
+        return reply_json((; error = "internal error: $(sprint(showerror, e))"); status = 500)
+    end
+end
+
+function respond_file(request, path)
+    name = path == "/" ? "index.html" : chopprefix(path, "/")
+    request.method == "GET" && name in readdir(EDITOR_FILES) ||
+        return reply(404, "text/plain", "not found")
+    type = get(CONTENT_TYPES, last(splitext(name)), "application/octet-stream")
+    return reply(200, type, read(joinpath(EDITOR_FILES, name)))
+end
+
+function respond_api(s::EditorSession, action, body)
+    if action == "start"
+        doc = s.saved_text === nothing ? nothing : to_json(parse_document(s.saved_text))
+        return reply_json((; library = library_description(), document = doc, path = s.path,
+            examples = example_names()))
+    elseif action == "check"
+        return reply_json((; check_document(get_document(body), s.workspace)...,
+            workspace = workspace_variables(s.workspace), shares_workspace = s.workspace !== nothing))
+    elseif action == "simulate"
+        return reply_json(run_document(s, get_document(body)))
+    elseif action == "stop"
+        @atomic s.stop_run = true
+        return reply_json((; ok = true))
+    elseif action == "parse"
+        return reply_json((; document = to_json(parse_document(get_text(body, "text", "")))))
+    elseif action == "format"
+        return reply_json((; text = format_document(get_document(body))))
+    elseif action == "save"
+        return save_document(s, format_document(get_document(body)), get(body, "overwrite", false) === true)
+    elseif action == "example"
+        name = get_text(body, "name", "")
+        name in example_names() || throw(ArgumentError("there is no example named `$name`"))
+        return reply_json((; document = to_json(read_document(joinpath(EXAMPLE_FILES, "$name.toml")))))
+    elseif action == "bye"
+        close_unless_reopened(s)
+        return reply_json((; ok = true))
+    end
+    return reply_json((; error = "unknown action"); status = 404)
+end
+
+function save_document(s::EditorSession, text, overwrite)
+    s.path === nothing && throw(ArgumentError("this model has no file yet"))
+    current = isfile(s.path) ? read(s.path, String) : nothing
+    if !overwrite && current != s.saved_text
+        return reply_json((; error = "the file was changed by another program"); status = 409)
+    end
+    # Write next to the file, then swap, so a failure cannot leave half a model.
+    temporary = tempname(dirname(s.path))
+    write(temporary, text)
+    mv(temporary, s.path; force = true)
+    s.saved_text = text
+    return reply_json((; path = s.path))
+end
+
+# A page says goodbye both when it is closed and when it is reloaded. Only a
+# reloaded page sends another request.
+function close_unless_reopened(s::EditorSession; seconds = 4)
+    goodbye = @atomic s.last_request
+    errormonitor(@async begin
+        sleep(seconds)
+        (@atomic s.last_request) == goodbye && close(s)
+    end)
+end
+
+example_names() = isdir(EXAMPLE_FILES) ?
+    [first(splitext(f)) for f in readdir(EXAMPLE_FILES) if endswith(f, ".toml")] : String[]
+
+# ---- Documents to and from the page ----
+
+# JSON has no infinity, so it travels as text.
+to_json(v::AbstractFloat) = isfinite(v) ? v : toml_value(v)
+to_json(v::Table) = Dict{String,Any}(k => to_json(x) for (k, x) in v)
+to_json(v::Union{Tuple,AbstractVector}) = Any[to_json(x) for x in v]
+to_json(v) = v
+
+from_json(v::AbstractString) = v == "inf" ? Inf : v == "-inf" ? -Inf : v == "nan" ? NaN : v
+from_json(v::AbstractVector) = Any[from_json(x) for x in v]
+from_json(v) = v
+
+function get_document(body)
+    doc = get(body, "document", nothing)
+    doc isa Table || throw(ArgumentError("the request has no document"))
+    tables = Any[get(doc, "variables", nothing)]
+    blocks = get(doc, "blocks", nothing)
+    blocks isa AbstractVector && append!(tables, blocks)
+    for table in tables
+        table isa Table || continue
+        for key in keys(table)
+            key in ("name", "type") || (table[key] = from_json(table[key]))
+        end
+    end
+    return doc
+end
+
+describe_ports(ports) = [(; name = p.name, size = p.size) for p in ports]
+describe_block(b) = (; inputs = describe_ports(inports(b)), outputs = describe_ports(outports(b)))
+
+library_description() = map(LIBRARY) do t
+    settings = [(; s.name, s.kind, default = to_json(s.default), s.help, s.label) for s in t.settings]
+    ports = describe_block(t.build((s.default for s in t.settings)...))
+    (; t.name, t.category, t.summary, settings, ports)
+end
+
+# ---- Checking and running ----
+
+# `level` is "error" for a mistake, or "incomplete" for something not done yet.
+page_problem(p::Problem) = (; level = "error", p.message, p.connection,
+    blocks = p.block === nothing ? String[] : [p.block])
+
+function check_document(doc, workspace = nothing)
+    m, problems = build_model(doc; workspace)
+    found = Any[page_problem(p) for p in problems]
+
+    # Inputs whose connection was rejected above are not reported a second time.
+    tried = Set(get(c, "to", "") for c in get(doc, "connections", []) if c isa Table)
+    for (i, j) in unconnected_inputs(m)
+        port = inports(m.blocks[i])[j].name
+        "$(m.names[i]).$port" in tried && continue
+        push!(found, (; level = "incomplete", message = "input `$port` is not connected",
+            connection = nothing, blocks = [m.names[i]]))
+    end
+    _, loop = find_order(m)
+    isempty(loop) || push!(found, (; level = "error", message = describe_loop(m, loop),
+        connection = nothing, blocks = m.names[loop]))
+    return (; blocks = Dict(zip(m.names, map(describe_block, m.blocks))), problems = found)
+end
+
+struct RunStopped <: Exception end
+
+function run_document(s::EditorSession, doc)
+    checked = check_document(doc, s.workspace)
+    isempty(checked.problems) || return (; checked.problems)
+    failure(message) = (; problems = [(; level = "error", message, connection = nothing, blocks = String[])])
+
+    m, _ = build_model(doc; s.workspace)
+    isempty(m.blocks) && return failure("the model is empty; drag some blocks onto the canvas first")
+    settings = get(doc, "simulation", Dict{String,Any}())
+    stop = settings isa Table ? get(settings, "stop", 10.0) : nothing
+    stop isa Real && isfinite(stop) && stop > 0 || return failure("the stop time must be a positive number")
+
+    @atomic s.stop_run = false
+    # Yielding lets the server hear a request to stop while the run continues.
+    after_step() = (yield(); (@atomic s.stop_run) && throw(RunStopped()); nothing)
+    result = try
+        simulate(m; stop, maxstep = stop / 500, after_step)
+    catch e
+        e isa RunStopped && return (; stopped = true)
+        e isa InterruptException && rethrow()
+        return failure(message_of(e))
+    end
+    scopes = [scope_data(result, name) for (name, b) in zip(m.names, m.blocks) if b isa Scope]
+    return (; scopes, out_set = set_out(s.workspace, result))
+end
+
+function scope_data(r::SimulationResult, name)
+    size = r.slots["$name.in"].size
+    values = reshape(r["$name.in"], length(r.time), :)
+    keep = points_to_plot(values)
+    labels = size == () ? [""] : ["[" * join(Tuple(k), ", ") * "]" for k in vec(CartesianIndices(size))]
+    finite(v) = isfinite(v) ? v : nothing  # a gap in the plot
+    return (; name, time = r.time[keep],
+        lines = [(; label = labels[k], values = finite.(values[keep, k])) for k in axes(values, 2)])
+end
+
+# Rows to send for a plot. A long run is thinned by keeping the lowest and highest
+# point of every stretch, so that no peak is lost.
+function points_to_plot(values; stretches = 1000)
+    n = Base.size(values, 1)
+    n <= 4 * stretches && return collect(1:n)
+    keep = Set([1, n])
+    for part in Iterators.partition(1:n, cld(n, stretches)), column in eachcol(values)
+        push!(keep, part[argmin(view(column, part))], part[argmax(view(column, part))])
+    end
+    return sort!(collect(keep))
+end

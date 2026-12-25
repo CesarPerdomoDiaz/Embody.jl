@@ -1,0 +1,14 @@
+# Libraries do not commit their resolved environment
+Manifest.toml
+Manifest-v*.toml
+
+# Coverage and profiling output
+*.jl.cov
+*.jl.*.cov
+*.jl.mem
+
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

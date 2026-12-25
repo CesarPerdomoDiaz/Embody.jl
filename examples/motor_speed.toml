@@ -1,0 +1,159 @@
+format_version = 1
+name = "Motor speed control"
+
+[simulation]
+stop = 3.0
+
+[variables]
+Ki = 8.0
+Kp = 4.0
+
+[[blocks]]
+name = "target"
+type = "Step"
+time = 0.5
+after = 10.0
+
+[[blocks]]
+name = "error"
+type = "Sum"
+signs = "+-"
+
+[[blocks]]
+name = "proportional"
+type = "Gain"
+k = { param = "Kp" }
+
+[[blocks]]
+name = "integral_gain"
+type = "Gain"
+k = { param = "Ki" }
+
+[[blocks]]
+name = "integral"
+type = "Integrator"
+
+[[blocks]]
+name = "controller"
+type = "Sum"
+
+[[blocks]]
+name = "voltage_limit"
+type = "Saturation"
+lower = -24.0
+upper = 24.0
+
+[[blocks]]
+name = "motor"
+type = "TransferFunction"
+num = [1.0]
+den = [0.05, 0.6, 1.0]
+
+[[blocks]]
+name = "both"
+type = "Mux"
+
+[[blocks]]
+name = "speed"
+type = "Scope"
+size = [2]
+
+[[blocks]]
+name = "voltage"
+type = "Scope"
+
+[[connections]]
+from = "target.out"
+to = "error.in1"
+
+[[connections]]
+from = "motor.out"
+to = "error.in2"
+
+[[connections]]
+from = "error.out"
+to = "proportional.in"
+
+[[connections]]
+from = "error.out"
+to = "integral_gain.in"
+
+[[connections]]
+from = "integral_gain.out"
+to = "integral.in"
+
+[[connections]]
+from = "proportional.out"
+to = "controller.in1"
+
+[[connections]]
+from = "integral.out"
+to = "controller.in2"
+
+[[connections]]
+from = "controller.out"
+to = "voltage_limit.in"
+
+[[connections]]
+from = "voltage_limit.out"
+to = "motor.in"
+
+[[connections]]
+from = "target.out"
+to = "both.in1"
+
+[[connections]]
+from = "motor.out"
+to = "both.in2"
+
+[[connections]]
+from = "both.out"
+to = "speed.in"
+
+[[connections]]
+from = "voltage_limit.out"
+to = "voltage.in"
+
+[layout.target]
+x = 40
+y = 120
+
+[layout.error]
+x = 120
+y = 120
+
+[layout.proportional]
+x = 210
+y = 80
+
+[layout.integral_gain]
+x = 210
+y = 160
+
+[layout.integral]
+x = 310
+y = 160
+
+[layout.controller]
+x = 410
+y = 80
+
+[layout.voltage_limit]
+x = 500
+y = 80
+
+[layout.motor]
+x = 600
+y = 80
+
+[layout.both]
+x = 820
+y = 70
+
+[layout.speed]
+x = 890
+y = 70
+
+[layout.voltage]
+x = 600
+y = 160

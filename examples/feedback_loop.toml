@@ -1,0 +1,70 @@
+format_version = 1
+name = "Feedback loop"
+
+[simulation]
+stop = 5.0
+
+[variables]
+K = 5.0
+
+[[blocks]]
+name = "target"
+type = "Step"
+
+[[blocks]]
+name = "error"
+type = "Sum"
+signs = "+-"
+
+[[blocks]]
+name = "controller"
+type = "Gain"
+k = { param = "K" }
+
+[[blocks]]
+name = "x"
+type = "Integrator"
+
+[[blocks]]
+name = "scope"
+type = "Scope"
+
+[[connections]]
+from = "target.out"
+to = "error.in1"
+
+[[connections]]
+from = "x.out"
+to = "error.in2"
+
+[[connections]]
+from = "error.out"
+to = "controller.in"
+
+[[connections]]
+from = "controller.out"
+to = "x.in"
+
+[[connections]]
+from = "x.out"
+to = "scope.in"
+
+[layout.target]
+x = 40
+y = 100
+
+[layout.error]
+x = 130
+y = 100
+
+[layout.controller]
+x = 220
+y = 100
+
+[layout.x]
+x = 320
+y = 100
+
+[layout.scope]
+x = 430
+y = 100

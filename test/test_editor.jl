@@ -1,0 +1,179 @@
+module EditorTests
+
+using JuliaLink, Test
+import HTTP, JSON
+using JuliaLink: start_editor, points_to_plot, example_names
+
+call(s, action, body = Dict(); token = s.token) = begin
+    r = HTTP.post("http://127.0.0.1:$(HTTP.port(s.server))/api/$action", ["Content-Type" => "application/json"],
+        JSON.json(merge(Dict{String,Any}("token" => token), body)); status_exception = false)
+    r.status, JSON.parse(String(r.body); dicttype = Dict{String,Any})
+end
+page(s, path) = HTTP.get("http://127.0.0.1:$(HTTP.port(s.server))$path"; status_exception = false)
+
+block(name, type; settings...) = Dict{String,Any}("name" => name, "type" => type, (string(k) => v for (k, v) in settings)...)
+wire(from, to) = Dict("from" => from, "to" => to)
+doc(blocks, wires = []; kw...) = Dict("document" => Dict{String,Any}("name" => "t", "blocks" => blocks,
+    "connections" => wires, (string(k) => v for (k, v) in kw)...))
+
+ramp(; kw...) = doc([block("c", "Constant"; value = 2), block("x", "Integrator"), block("view", "Scope")],
+    [wire("c.out", "x.in"), wire("x.out", "view.in")]; kw...)
+
+folder = mktempdir()
+session = start_editor(joinpath(folder, "model.toml"))
+try
+
+@testset "only our own page is served" begin
+    @test page(session, "/").status == 200
+    @test page(session, "/main.js").status == 200
+    for path in ("/../Project.toml", "/..%2FProject.toml", "/src/editor.jl", "/none")
+        @test page(session, path).status == 404
+    end
+    @test call(session, "start"; token = "guess")[1] == 403
+    @test page(session, "/api/start").status == 405
+    @test call(session, "nonsense")[1] == 404
+end
+
+@testset "start" begin
+    status, r = call(session, "start")
+    @test status == 200 && r["document"] === nothing && endswith(r["path"], "model.toml")
+    gain = only(b for b in r["library"] if b["name"] == "Gain")
+    @test gain["ports"]["inputs"] == [Dict("name" => "in", "size" => [])]
+    @test gain["settings"][1]["label"] == "Gain"
+    @test "motor_speed" in r["examples"]
+end
+
+@testset "check" begin
+    _, r = call(session, "check", doc([block("s", "Sum"; signs = "+-+"), block("c", "Constant"; value = [1, 2])],
+        [wire("c.out", "s.in1")]))
+    @test [p["name"] for p in r["blocks"]["s"]["inputs"]] == ["in1", "in2", "in3"]
+    @test r["blocks"]["c"]["outputs"][1]["size"] == [2]
+    errors = filter(p -> p["level"] == "error", r["problems"])
+    @test only(errors)["connection"] == 1 && occursin("sizes differ", only(errors)["message"])
+    # The rejected connection to in1 is reported once, not also as unconnected.
+    @test count(p -> p["level"] == "incomplete", r["problems"]) == 2
+
+    _, r = call(session, "check", doc([block("a", "Gain"), block("b", "Gain")], [wire("a.out", "b.in"), wire("b.out", "a.in")]))
+    @test only(r["problems"])["blocks"] == ["a", "b"]
+
+    _, r = call(session, "check", doc([block("s", "Saturation"; lower = "-inf", upper = "inf")]))
+    @test all(p -> p["level"] == "incomplete", r["problems"])
+end
+
+@testset "simulate" begin
+    _, r = call(session, "simulate", ramp(simulation = Dict("stop" => 3)))
+    s = only(r["scopes"])
+    @test s["name"] == "view" && s["time"][end] == 3
+    @test s["lines"][1]["values"] ≈ 2 .* s["time"]
+
+    _, r = call(session, "simulate", ramp(simulation = Dict("stop" => -1)))
+    @test occursin("stop time", r["problems"][1]["message"])
+    _, r = call(session, "simulate", doc([]))
+    @test occursin("empty", r["problems"][1]["message"])
+    _, r = call(session, "simulate", doc([block("x", "Integrator")]))
+    @test r["problems"][1]["blocks"] == ["x"]
+end
+
+@testset "a long run can be stopped" begin
+    # An oscillator fast enough to need millions of steps.
+    slow = doc([block("v", "Integrator"), block("x", "Integrator"; x0 = 1), block("k", "Gain"; k = -1e12)],
+        [wire("v.out", "x.in"), wire("x.out", "k.in"), wire("k.out", "v.in")]; simulation = Dict("stop" => 100))
+    run = @async call(session, "simulate", slow)
+    sleep(1.5)
+    @test !istaskdone(run)
+    call(session, "stop")
+    @test timedwait(() -> istaskdone(run), 20) == :ok
+    @test fetch(run)[2] == Dict("stopped" => true)
+end
+
+@testset "save, format and parse" begin
+    @test call(session, "save", ramp())[1] == 200
+    path = joinpath(folder, "model.toml")
+    @test load_model(path).names == ["c", "x", "view"]
+    write(path, read(path, String) * "\n# edited elsewhere\n")
+    @test call(session, "save", ramp())[1] == 409
+    @test occursin("edited elsewhere", read(path, String))
+    @test call(session, "save", merge(ramp(), Dict("overwrite" => true)))[1] == 200
+    @test readdir(folder) == ["model.toml"]
+
+    _, r = call(session, "format", doc([block("s", "Saturation"; lower = "-inf")]))
+    @test occursin("lower = -inf", r["text"])
+    _, r = call(session, "parse", Dict("text" => r["text"]))
+    @test r["document"]["blocks"][1]["lower"] == "-inf"
+    status, r = call(session, "parse", Dict("text" => "junk"))
+    @test status == 400 && occursin("not a valid", r["error"])
+end
+
+@testset "examples run" begin
+    for name in example_names()
+        _, r = call(session, "example", Dict("name" => name))
+        _, r = call(session, "simulate", r)
+        @test !isempty(r["scopes"])
+        # Both examples settle on their target.
+        lines = r["scopes"][1]["lines"]
+        @test lines[end]["values"][end] ≈ (name == "motor_speed" ? 10 : 1) rtol = 0.02
+    end
+    @test call(session, "example", Dict("name" => "../Project"))[1] == 400
+end
+
+finally
+    close(session)
+end
+
+@testset "workspace" begin
+    workspace = Module(:Workspace)
+    set(code) = Core.eval(workspace, Meta.parse(code))
+    get_out() = Base.invokelatest(getglobal, workspace, :out)
+    s = start_editor(; workspace)
+    try
+        model = ramp(simulation = Dict("stop" => 2))
+        model["document"]["blocks"][1]["value"] = Dict("param" => "level")
+        _, r = call(s, "check", model)
+        @test r["shares_workspace"] && r["workspace"] == []
+        @test occursin("no variable named `level`", r["problems"][1]["message"])
+
+        set("level = 4"); set("A = zeros(3, 4)"); set("f(x) = x")   # defined after the editor started
+        _, r = call(s, "check", model)
+        @test isempty(r["problems"])
+        @test r["workspace"] == [Dict("name" => "A", "value" => "3×4 matrix"), Dict("name" => "level", "value" => "4")]
+
+        _, r = call(s, "simulate", model)
+        @test r["out_set"] && get_out()["view.in"][end] ≈ 8
+        set("level = 1")
+        call(s, "simulate", model)
+        @test get_out()["view.in"][end] ≈ 2
+
+        call(s, "simulate", doc([]))        # a run that fails leaves the last result
+        @test get_out()["view.in"][end] ≈ 2
+    finally
+        close(s)
+    end
+
+    blocked = Module(:Blocked)
+    Core.eval(blocked, :(const out = 1))
+    @test !JuliaLink.set_out(blocked, "x")
+    @test JuliaLink.set_out(nothing, "x")
+end
+
+@testset "closing" begin
+    @test !isopen(session)
+    s = start_editor()
+    @test call(s, "save", ramp())[1] == 400  # it has no file to write to
+    call(s, "bye")
+    call(s, "start")                          # a reload keeps it alive
+    sleep(5)
+    @test isopen(s)
+    call(s, "bye")
+    @test timedwait(() -> !isopen(s), 10) == :ok
+    @test_throws "there is no folder" start_editor(joinpath(folder, "nowhere", "m.toml"))
+end
+
+@testset "thinning keeps peaks" begin
+    v = zeros(100_000, 2)
+    v[54_321, 1], v[777, 2] = 5, -3
+    keep = points_to_plot(v)
+    @test length(keep) < 5000 && issubset([1, 777, 54_321, 100_000], keep)
+    @test points_to_plot(zeros(10, 1)) == 1:10
+end
+
+end

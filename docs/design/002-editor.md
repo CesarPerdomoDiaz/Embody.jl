@@ -1,0 +1,73 @@
+# Design note 002: the graphical editor
+
+**Status:** first version built, then restyled to look and work like Simulink.
+
+## Shape
+
+`open_editor()` starts a small web server inside Julia and opens its page in a window of
+its own, using the app mode of Edge or Chrome. The page draws and edits the model.
+Julia checks it, runs it and writes the file.
+
+| Part | Where |
+|---|---|
+| Block types and their settings | `src/library.jl` |
+| Model files | `src/modelfile.jl` |
+| Server | `src/editor.jl` |
+| Page | `editor/`, plain JavaScript and SVG with no build step |
+
+## Principles
+
+- **The rules exist once, in Julia.** After every change the page sends the whole
+  model to be checked, and gets back each block's ports and a list of problems. The
+  page never decides for itself whether a connection is valid.
+- **One layout for a model.** The page, the server and the file use the same
+  structure, so there is nothing to convert.
+- **New blocks need no page changes.** A block registered with `register_block!`
+  appears in the library with its settings. `shapes.js` can add a nicer symbol.
+- **Undo stores whole models.** Every change goes through `edit` or `commit` in
+  `model.js`. This is simple, and cannot get out of step.
+
+## Look
+
+People coming from Simulink should feel at home, so the editor follows the same
+conventions: a triangle for a gain, a round sum, `1/s` for an integrator, a black bar
+for a mux, open arrowheads on unconnected ports, a toolstrip, a library with pictures,
+a parameter dialog on double-click and dark scope windows.
+
+- These are common symbols of control engineering, and every one is drawn here in
+  `shapes.js` and `index.html`. **Do not copy or trace** MathWorks' icons, artwork,
+  logo or documentation, and do not suggest that the project is connected to them.
+- A sum has its second input below when it has two inputs, and one above and one
+  below when it has three. With any other number it is a box.
+- The editor is always light, whatever the system theme.
+- Scope lines use a fixed colour order that was checked for colour blindness on the
+  dark screen. From the fifth line on they are also dashed.
+
+## Workspace
+
+The rules follow Simulink, and are in `src/workspace.jl`.
+
+- A name in a block means the model's own variable, or else a global variable of the
+  workspace, normally `Main`. `load_model` does the same.
+- Each run in the editor sets `out` in the workspace, replacing any earlier value.
+- The page asks for the variables again when its window gets the focus and before each
+  run, so there is nothing to refresh by hand.
+- Only plain numbers, vectors and matrices are used. Names are looked up, never run
+  as code.
+
+## Safety
+
+- The server only accepts connections from this computer.
+- Every request needs a random token, given to the page in its address. Other web
+  pages can reach the server but cannot know the token.
+- The server can write only the file named in `open_editor(path)`. Other files are opened
+  and saved by the browser's own file dialogs.
+- Opening a model never runs code from it.
+
+## Known limits
+
+- Subsystems, live plots, custom blocks and hand-placed wire bends are missing.
+- A value can be a number, vector, matrix or variable, but not a formula such as `2*pi`.
+- Opening and saving through file dialogs needs Edge or Chrome. Other browsers fall
+  back to uploading and downloading.
+- The page has no automated tests yet; the server and file format do.

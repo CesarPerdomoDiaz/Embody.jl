@@ -1,0 +1,261 @@
+import { call, sayGoodbye } from "./api.js";
+import { byId, html, toast } from "./dom.js";
+import { app, canRedo, canUndo, check, copySelection, deleteSelection, edit, emptyDocument, flipSelection, isDirty, markSaved,
+  paste, redo, replaceDocument, setRunProblems, settled, snapshot, undo, usedFromWorkspace } from "./model.js";
+import { addInMiddle, cancelGesture, draw, fit, onOpenBlock, zoom } from "./canvas.js";
+import { openDialog } from "./dialog.js";
+import { drawInspector } from "./inspector.js";
+import { anyOpen, keepScopes, openScope, setResults, setStale } from "./plot.js";
+import { thumbnail } from "./shapes.js";
+
+// Where Save writes: a file Julia opened, one chosen in this window, or nowhere yet.
+let file = null;           // { path } or { handle, name }
+let running = false;
+let modelOfRun = null;     // the model as it was when last run
+
+// ---- Drawing everything ----
+
+const essentials = () => { const { layout, name, ...rest } = app.doc; return JSON.stringify([rest, usedFromWorkspace()]); };
+
+app.onChange = () => {
+  draw();
+  drawInspector();
+  drawProblems();
+  byId("undo").disabled = !canUndo();
+  byId("redo").disabled = !canRedo();
+  byId("flip").disabled = app.selection.size === 0;
+  byId("delete").disabled = app.selection.size === 0 && !app.wire;
+  byId("hint").hidden = app.doc.blocks.length > 0;
+  const stop = byId("stop-time");
+  if (document.activeElement !== stop) stop.value = app.doc.simulation.stop ?? 10;
+  const name = file?.path?.split(/[\\/]/).at(-1) ?? file?.name ?? "Not saved to a file";
+  byId("file-name").textContent = (isDirty() ? "● " : "") + name;
+  byId("file-name").title = isDirty() ? "There are unsaved changes" : "";
+  byId("path-bar").textContent = `▸ ${app.doc.name}`;
+  byId("state").textContent = running ? "Running…" : app.problems.length ? `${app.problems.length} problem(s)` : "Ready";
+  byId("run").disabled = running;
+  byId("stop").disabled = !running;
+  keepScopes(new Set(app.doc.blocks.filter(b => b.type === "Scope").map(b => b.name)));
+  document.title = `${isDirty() ? "● " : ""}${app.doc.name} – JuliaLink`;
+  if (modelOfRun !== null) setStale(essentials() !== modelOfRun);
+};
+
+function drawProblems() {
+  const panel = byId("problems");
+  panel.hidden = app.problems.length === 0;
+  panel.replaceChildren(...app.problems.map(p => {
+    const wire = p.connection === null ? null : app.doc.connections[p.connection - 1];
+    const choose = () => {
+      app.selection = new Set(p.blocks);
+      app.wire = wire?.to ?? null;
+      app.onChange();
+    };
+    const where = p.blocks.length === 1 ? p.blocks[0] + ": " : "";
+    return html("div", { class: "problem" }, html("span", { "aria-hidden": "true" }, "⚠"),
+      p.blocks.length || wire ? html("button", { class: "link", onclick: choose }, where + p.message) : html("span", {}, p.message),
+      wire && html("button", { onclick: () => edit(doc => { doc.connections.splice(p.connection - 1, 1); }) }, "Remove wire"));
+  }));
+}
+
+function drawLibrary() {
+  const wanted = byId("search").value.trim().toLowerCase();
+  const types = [...app.library.values()].filter(t => `${t.name} ${t.summary} ${t.category}`.toLowerCase().includes(wanted));
+  const categories = [...new Set(types.map(t => t.category))];
+  byId("library-list").replaceChildren(...categories.flatMap(category => [
+    html("h2", {}, category),
+    html("div", { class: "library-grid" }, types.filter(t => t.category === category).map(t => html("button", {
+      class: "library-item", draggable: "true", title: `${t.summary}. Drag it in, or click to add it.`,
+      ondragstart: event => event.dataTransfer.setData("text/plain", t.name),
+      onclick: () => addInMiddle(t.name),
+    }, thumbnail(t), t.name))),
+  ]), types.length === 0 ? html("p", {}, "No blocks match.") : "");
+}
+
+// ---- Running ----
+
+async function run() {
+  if (running) return;
+  running = true;
+  await finishTyping();
+  await check();            // the workspace may have changed
+  app.onChange();
+  const model = essentials();
+  try {
+    const answer = await call("simulate", { document: app.doc });
+    if (answer.stopped) toast("Stopped.");
+    else if (answer.problems) setRunProblems(answer.problems);
+    else {
+      setRunProblems([]);
+      const first = modelOfRun === null;
+      setResults(answer.scopes);
+      if (first && !anyOpen() && answer.scopes.length) openScope(answer.scopes[0].name);
+      if (answer.scopes.length === 0) toast("The model ran. Add a Scope to see a signal.");
+      if (!answer.out_set) toast("The result could not be stored in the workspace, because out is already something else there.", 8);
+      modelOfRun = model;
+    }
+  } catch (error) {
+    toast(error.message, 8);
+  }
+  running = false;
+  app.onChange();
+}
+
+onOpenBlock(block => { if (block.type === "Scope") openScope(block.name); else openDialog(block); });
+
+// ---- Files ----
+
+const pickers = "showOpenFilePicker" in window;     // Edge and Chrome
+const fileTypes = { types: [{ description: "JuliaLink model", accept: { "application/toml": [".toml"] } }] };
+const mayDiscard = () => !isDirty() || confirm("Discard the unsaved changes to this model?");
+
+function show(doc, newFile) {
+  file = newFile;
+  modelOfRun = null;
+  setResults([]);
+  keepScopes(new Set());
+  const lost = replaceDocument(doc);
+  fit();
+  if (lost) toast(`${lost} entries could not be shown and will be left out when you save.`, 8);
+}
+
+async function openText(text, newFile) {
+  show((await call("parse", { text })).document, newFile);
+}
+
+async function open() {
+  if (!mayDiscard()) return;
+  if (!pickers) { byId("file-input").click(); return; }
+  const [handle] = await window.showOpenFilePicker(fileTypes);
+  await openText(await (await handle.getFile()).text(), { handle, name: handle.name });
+}
+
+byId("file-input").addEventListener("change", guard(async event => {
+  const [chosen] = event.target.files;
+  event.target.value = "";
+  if (chosen) await openText(await chosen.text(), { name: chosen.name });
+}));
+
+// Apply a value still being typed.
+async function finishTyping() {
+  document.activeElement?.blur();
+  await settled();
+}
+
+async function save() {
+  await finishTyping();
+  const state = snapshot();
+  if (file?.path) {
+    try {
+      await call("save", { document: app.doc });
+    } catch (error) {
+      if (error.status !== 409) throw error;
+      if (!confirm("Another program has changed this file. Replace it with the model shown here?")) return;
+      await call("save", { document: app.doc, overwrite: true });
+    }
+  } else if (file?.handle) await writeTo(file.handle);
+  else return saveAs();
+  markSaved(state);
+  toast("Saved.", 1.5);
+}
+
+async function writeTo(handle) {
+  const { text } = await call("format", { document: app.doc });
+  const stream = await handle.createWritable();
+  await stream.write(text);
+  await stream.close();
+}
+
+async function saveAs() {
+  await finishTyping();
+  const suggestedName = (app.doc.name.replace(/[^\p{L}\p{N}_-]+/gu, "_") || "model") + ".toml";
+  if (pickers) {
+    const handle = await window.showSaveFilePicker({ suggestedName, ...fileTypes });
+    const state = snapshot();
+    await writeTo(handle);
+    file = { handle, name: handle.name };
+    markSaved(state);
+    toast("Saved.", 1.5);
+  } else {
+    const { text } = await call("format", { document: app.doc });
+    const link = html("a", { download: suggestedName, href: URL.createObjectURL(new Blob([text])) });
+    link.click();
+    URL.revokeObjectURL(link.href);
+    markSaved();
+  }
+}
+
+// Show a failure instead of losing it in the console. Closing a file dialog is not one.
+function guard(action) {
+  return async (...args) => {
+    try { await action(...args); } catch (error) { if (error.name !== "AbortError") toast(error.message, 8); }
+  };
+}
+
+// ---- Buttons and keys ----
+
+const duplicate = () => { if (copySelection()) paste(); };
+const actions = {
+  "new": () => { if (mayDiscard()) show(emptyDocument(), null); },
+  open: guard(open), save: guard(save), "save-as": guard(saveAs), run: guard(run), stop: guard(() => call("stop")),
+  undo, redo, flip: flipSelection, delete: deleteSelection, fit, "zoom-in": () => zoom(1.25), "zoom-out": () => zoom(0.8),
+};
+for (const [id, action] of Object.entries(actions)) byId(id).addEventListener("click", () => action());
+
+byId("examples").addEventListener("change", guard(async event => {
+  const name = event.target.value;
+  event.target.value = "";
+  if (name && mayDiscard()) show((await call("example", { name })).document, null);
+}));
+
+byId("stop-time").addEventListener("change", event => {
+  const stop = Number(event.target.value);
+  if (stop > 0 && Number.isFinite(stop)) edit(doc => { doc.simulation.stop = stop; });
+  else { toast("The stop time must be a positive number of seconds."); event.target.value = app.doc.simulation.stop; }
+});
+byId("search").addEventListener("input", drawLibrary);
+
+document.addEventListener("keydown", event => {
+  if (byId("dialog").open) return;
+  const typing = event.target.matches("input, select"), key = event.key.toLowerCase();
+  const does = action => { event.preventDefault(); action(); };
+  if (event.ctrlKey || event.metaKey) {
+    if (key === "s") return does(event.shiftKey ? actions["save-as"] : actions.save);
+    if (key === "o") return does(actions.open);
+    if (key === "enter") return does(actions.run);
+    if (typing) return;
+    if (key === "z") return does(event.shiftKey ? redo : undo);
+    if (key === "y") return does(redo);
+    if (key === "c") return does(copySelection);
+    if (key === "x") return does(() => { if (copySelection()) deleteSelection(); });
+    if (key === "v") return does(paste);
+    if (key === "d") return does(duplicate);
+    if (key === "a") return does(() => { app.selection = new Set(app.doc.blocks.map(b => b.name)); app.wire = null; app.onChange(); });
+    return;
+  }
+  if (typing) return;
+  if (key === "delete" || key === "backspace") return does(deleteSelection);
+  if (key === "escape") return does(() => { cancelGesture(); app.selection.clear(); app.wire = null; app.onChange(); });
+  if (event.target.matches("button")) return;       // Space presses the button
+  if (key === "f") return does(flipSelection);
+  if (key === " ") return does(fit);
+  const step = { arrowleft: [-10, 0], arrowright: [10, 0], arrowup: [0, -10], arrowdown: [0, 10] }[key];
+  if (step && app.selection.size) does(() => edit(doc => {
+    for (const name of app.selection) { doc.layout[name].x += step[0]; doc.layout[name].y += step[1]; }
+  }));
+});
+
+window.addEventListener("beforeunload", event => { if (isDirty()) event.preventDefault(); });
+window.addEventListener("pagehide", sayGoodbye);
+window.addEventListener("focus", () => { if (!running) check(); });     // back from the Julia prompt
+
+// ---- Start ----
+
+try {
+  const start = await call("start");
+  for (const type of start.library) app.library.set(type.name, type);
+  for (const name of start.examples) byId("examples").append(html("option", { value: name }, name.replaceAll("_", " ")));
+  drawLibrary();
+  show(start.document ?? emptyDocument(), start.path ? { path: start.path } : null);
+} catch (error) {
+  toast(error.message, 60);
+}

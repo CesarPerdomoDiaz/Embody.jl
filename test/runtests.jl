@@ -1,0 +1,12 @@
+using JuliaLink
+using Test
+
+# Runs every file, or only those named: Pkg.test(test_args = ["model", "order"])
+const FILES = ["interface", "basic_blocks", "model", "order", "simulate", "signals", "more_blocks",
+    "linear", "modelfile", "editor"]
+
+@testset "JuliaLink" begin
+    @testset "$name" for name in (isempty(ARGS) ? FILES : ARGS)
+        include("test_$name.jl")
+    end
+end
