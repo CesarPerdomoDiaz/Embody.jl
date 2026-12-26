@@ -68,10 +68,10 @@ connect!(m, "fast.y" => "a.in")
 connect!(m, "slow.y" => "b.in")
 
 out = simulate(m; stop = 2)
-println("After 2 s the fast one is at ", round(out["a"][end]; digits = 3),
-    " (", round(1 - exp(-4); digits = 3), " expected)")
-println("and the slow one at ", round(out["b"][end]; digits = 3),
-    " (", round(1 - exp(-1); digits = 3), " expected)")
+println("Fast one after 2 s:   ", round(out["a"][end]; digits = 3),
+    "   (expected: ", round(1 - exp(-4); digits = 3), ")")
+println("Slow one after 2 s:   ", round(out["b"][end]; digits = 3),
+    "   (expected: ", round(1 - exp(-1); digits = 3), ")")
 
 # A change to the file reaches every model that uses it, the next time that model is built or loaded.
 isinteractive() && plot_signals(out, "a", "b")

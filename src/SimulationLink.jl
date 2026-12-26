@@ -41,6 +41,7 @@ export Mux, Demux, Selector, BusCreator, BusSelector, Goto, From, Subsystem, Mod
        Inport, Outport, Scope, ToWorkspace
 
 include("interface.jl")
+include("display.jl")
 include("check.jl")
 include("blocks/basic.jl")
 include("blocks/math.jl")
@@ -73,6 +74,7 @@ include("postprocess.jl")
 include("library.jl")
 include("workspace.jl")
 include("modelfile.jl")
+include("drawing.jl")
 include("ccode.jl")
 include("sil.jl")
 include("editor.jl")

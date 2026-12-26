@@ -22,8 +22,8 @@ connect!(m, "lift.out" => "L.in")
 
 out = simulate(m; stop = 20, maxstep = 0.1)             # short steps, to find the highest point well
 k = argmax(out["L"])
-println("Air density at 2000 m: ", round(out["density.rho"][1]; digits = 4), " kg/m^3")
-println("Most lift: ", round(out["L"][k] / 1000; digits = 1), " kN at ",
-    round(out.time[k]; digits = 1), " degrees, before the stall")
+println("Air density at 2000 m:   ", round(out["density.rho"][1]; digits = 4), " kg/m^3")
+println("Most lift:               ", round(out["L"][k] / 1000; digits = 1), " kN at ",
+    round(out.time[k]; digits = 1), " degrees, just before the stall")
 
 isinteractive() && plot_signals(out, "L")

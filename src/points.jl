@@ -51,6 +51,12 @@ linio(signal::AbstractString, type::AbstractString = "input") = LinearPoint(sign
 function Base.show(io::IO, p::LinearPoint)
     print(io, "linio(", repr(p.signal), ", ", repr(p.type), ")")
 end
+function Base.show(io::IO, ::MIME"text/plain", points::Vector{LinearPoint})
+    isempty(points) && return print(io, "No linear analysis points")
+    print_lines(io,
+        ["Linear analysis points"; "";
+         table_lines(["Signal", "Type"], [[p.signal, p.type] for p in points])])
+end
 
 # The full name of a signal, when its port was left out: `out`, else `in`, else the only one.
 function signal_key(signals, name)

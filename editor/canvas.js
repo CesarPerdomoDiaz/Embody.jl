@@ -246,6 +246,7 @@ canvas.addEventListener("pointerup", event => {
   app.onChange();
 });
 
+export const busyWithMouse = () => gesture !== null;
 // Returns whether there was one.
 export function cancelGesture() {
   const was = gesture !== null;

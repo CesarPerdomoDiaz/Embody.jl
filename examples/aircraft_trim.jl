@@ -29,6 +29,7 @@ display(op)
 # ---- Linearise there, between the marked points ----
 
 sys = linearise(harness, op; parameters)
+println()
 display(sys)
 
 # Or choose the points here:
@@ -43,7 +44,7 @@ elevator = [op["elevator"] + (1 <= x < 2 ? -0.01 : 0.0) for x in t]
 throttle = fill(op["throttle"], length(t))
 out = simulate(harness; inputs = [t elevator throttle], from = op, stop = 20, parameters)
 
-println("Speed goes from ", round(minimum(out["speed"]); digits = 2),
+println("\nSpeed during the run:   ", round(minimum(out["speed"]); digits = 2),
     " to ", round(maximum(out["speed"]); digits = 2), " m/s")
 save_csv(joinpath(tempdir(), "aircraft_trim.csv"), out, [
     "speed.in", "pitch.in", "altitude.in"])

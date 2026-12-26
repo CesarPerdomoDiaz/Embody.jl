@@ -161,7 +161,7 @@ end
     spec.inputs["u"].max = 1
     @test_throws "`min` is above `max`" findop(m, spec)
     @test_throws "does not fit" findop(load_model(HARNESS), operspec(m))
-    @test occursin("required", sprint(show, MIME("text/plain"), operspec(m)))
+    @test occursin("Required", sprint(show, MIME("text/plain"), operspec(m)))
 
     # Equal limits are the same as a known value.
     spec = operspec(m)

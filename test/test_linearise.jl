@@ -150,7 +150,7 @@ end
         ["u.out" => "x.in", "x.out" => "y.in", "c.out" => "other.in"])
     l = linearise(m)
     @test l.states == ["x"] && occursin("other", only(l.notes))
-    @test occursin("poles: -1.0", sprint(show, MIME("text/plain"), l))
+    @test occursin(r"  Poles .*\n.*\n  -1 "s, sprint(show, MIME("text/plain"), l))
     @test_throws "there is no input or no output" linearise(build(["c" => Constant(1)], []))
     @test_throws "no signal named" linearise(m, "u.oops", "x.out")
     @test_throws "at least one" linearise(m, String[], "x.out")

@@ -103,8 +103,10 @@ function frequency_response(l::LinearModel, frequency = nothing)
     end
     phase = mapslices(values -> continuous_phase(w, values), response; dims = 1)
     response = response[place, :, :]
-    return (; frequency = wanted, response,
+    values = (; frequency = wanted, response,
         magnitude = 20 .* log10.(abs.(response)), phase = phase[place, :, :])
+    return Measurements("Frequency response", values;
+        frequency = "rad/s", magnitude = "dB", phase = "degrees")
 end
 
 # How long a step response needs, in seconds, to show what the model does.
@@ -151,5 +153,6 @@ function step_response(l::LinearModel; stop::Union{Nothing, Real} = nothing)
         response[k, :, :] = l.C * x + l.D
         x = A * x + B
     end
-    return (; time = collect(time), response)
+    return Measurements(
+        "Step response", (; time = collect(time), response); time = "s")
 end

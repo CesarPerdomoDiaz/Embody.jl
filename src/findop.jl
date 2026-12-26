@@ -136,8 +136,10 @@ end
 function limits_text(e::SpecEntry, k)
     known, lower, upper = getfield(e, :known)[k], getfield(e, :lower)[k],
     getfield(e, :upper)[k]
-    known && return "= " * short(getfield(e, :value)[k])
-    return lower == -Inf && upper == Inf ? "" : "$(short(lower)) to $(short(upper))"
+    known && return "= " * neat(getfield(e, :value)[k])
+    return lower == -Inf && upper == Inf ? "" :
+           lower == -Inf ? "at most $(neat(upper))" :
+           upper == Inf ? "at least $(neat(lower))" : "$(neat(lower)) to $(neat(upper))"
 end
 
 function labels(e::SpecEntry)
@@ -146,29 +148,23 @@ function labels(e::SpecEntry)
      for k in vec(CartesianIndices(getfield(e, :size)))]
 end
 
-function text_table(title, headings, rows)
-    isempty(rows) && return String[]
-    table = [headings; rows]
-    widths = [maximum(length(row[k]) for row in table) for k in eachindex(headings[1])]
-    return ["",
-        title,
-        [rstrip("  " * join(
-             (k == 1 ? rpad(cell, w) : lpad(cell, w)
-             for (k, (cell, w)) in enumerate(zip(row, widths))),
-             "  ")) for row in table]...]
+# What an element must meet, such as `0 to 3000, steady`.
+function requirement(e::SpecEntry, k)
+    state = getfield(e, :kind) !== :state ? "" :
+            getfield(e, :steady)[k] ? "steady" : "may change"
+    return join(filter(!isempty, [limits_text(e, k), state]), ", ")
 end
 
 function Base.show(io::IO, ::MIME"text/plain", s::OperSpec)
-    print(io, "Specification of an operating point at ", s.time, " s")
-    for (title, list, value) in (("States", s.states, "x"), ("Inputs", s.inputs, "u"), (
-        "Outputs", s.outputs, "y"))
-        rows = [[label, short(getfield(e, :value)[k]), limits_text(e, k),
-                    getfield(e, :steady)[k] ? "steady" : ""]
+    lines = ["Requirements for an operating point at $(neat(s.time)) s"]
+    for (title, list, value) in (("State", s.states, "x"), ("Input", s.inputs, "u"),
+        ("Output", s.outputs, "y"))
+        rows = [[label, neat(getfield(e, :value)[k]), requirement(e, k)]
                 for e in list for (k, label) in enumerate(labels(e))]
-        foreach(line -> print(io, "\n", line), text_table(
-            title, [[
-                "", value, "required", ""]], rows))
+        isempty(rows) || append!(
+            lines, ["", table_lines([title, value, "Required"], rows; right = 2:2)...])
     end
+    print_lines(io, lines)
 end
 function Base.show(io::IO, s::OperSpec)
     print(io, "OperSpec(", length(s.states), " states, ",
@@ -255,22 +251,29 @@ function findop(m::Model, spec::OperSpec)
     v, problems = solve_point(c, time, free, wanted, start; steady, fixed, lower, upper)
     states, offsets = finish_point(c, time, free, v)
     after = next_sampled_states(c) .- sampled_states(c)
-    rate(i) = i <= nx ? "$(short(c.dx[i])) /s" : "$(short(after[i-nx])) /sample"
-    rows(list, value) = [[label, short(value(e, k)), limits_text(e, k)] for e in list
-                         for (k, label) in enumerate(labels(e))]
+    # Far smaller than what `solve_point` accepts, so only what rounding left.
+    function rate(i, value)
+        change, unit = i <= nx ? (c.dx[i], "/s") : (after[i - nx], "/sample")
+        iszero(change) && return "0"
+        return abs(change) < 1e-8 * max(1, abs(value)) ? "≈ 0" : "$(neat(change)) $unit"
+    end
     signal(e, port) = c.signals[find_signal(c, port === nothing ? e.name :
                                                "$(e.name).$port").range]
-    state_rows = [[label, short(v[places[e.name][k]]),
-                      limits_text(e, k), rate(places[e.name][k]),
-                      getfield(e, :steady)[k] ? "steady" : "free"]
-                  for e in spec.states for (k, label) in enumerate(labels(e))]
+    function rows(list, port)
+        [[label, found_value(signal(e, port)[k]), requirement(e, k)]
+         for e in list for (k, label) in enumerate(labels(e))]
+    end
+    state_rows = [[label, found_value(v[place]), requirement(e, k), rate(place, v[place])]
+                  for e in spec.states
+                  for (k, (label, place)) in enumerate(zip(labels(e), places[e.name]))]
     lines = [isempty(problems) ? "Every requirement is met." :
-             "NOT every requirement is met: $(join(problems, ", ")).";
-             text_table("States", [["", "x", "required", "change", ""]], state_rows);
-             text_table("Inputs", [["", "u", "required"]], rows(spec.inputs, (
-                 e, k) -> signal(e, "out")[k]));
-             text_table("Outputs", [["", "y", "required"]],
-                 rows(spec.outputs, (e, k) -> signal(e, nothing)[k]))]
+             "NOT every requirement is met: $(join(problems, ", ")).";]
+    for table in (
+        table_lines(["State", "x", "Required", "Change"], state_rows; right = [2, 4]),
+        table_lines(["Input", "u", "Required"], rows(spec.inputs, "out"); right = 2:2),
+        table_lines(["Output", "y", "Required"], rows(spec.outputs, nothing); right = 2:2))
+        isempty(table) || append!(lines, ["", table...])
+    end
     isempty(problems) ||
         @warn "findop could not meet every requirement: $(join(problems, ", "))"
     return make_point(c, time, states, first.(free), offsets;

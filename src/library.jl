@@ -86,6 +86,26 @@ function find_block_type(b::AbstractBlock)
     return LIBRARY[k]
 end
 
+# At the prompt, a block shows its settings under the names used in the editor and in files.
+function Base.show(io::IO, ::MIME"text/plain", b::AbstractBlock)
+    k = b isa Subsystem ? nothing : findfirst(t -> b isa t.type, LIBRARY)
+    k === nothing && return show(io, b)
+    type = LIBRARY[k]
+    text(v) = v isa Union{Real, AbstractArray{<:Real}} && !(v isa Bool) ? neat(v) :
+              v == "" ? "(none)" : v == () ? "scalar" : string(v)
+    rows = [[s.name, text(v)] for (s, v) in zip(type.settings, type.values(b))]
+    lines = ["$(type.name): $(lowercasefirst(type.summary))"]
+    isempty(rows) || append!(lines, ["", table_lines(["Setting", "Value"], rows)...])
+    print_lines(io, lines)
+end
+function Base.show(io::IO, ::MIME"text/plain", b::Subsystem)
+    print(
+        io, "Subsystem, ", b.runs == "always" ? "always running" :
+                           "running when: $(b.runs)",
+        ", of ")
+    show(io, MIME("text/plain"), b.model)
+end
+
 function size_setting(default = ())
     Setting("size", :size, default,
         "Blank for a scalar, 3 for a 3-vector, [3, 3] for a matrix"; label = "Signal size")

@@ -18,14 +18,17 @@ function roll_loop(gain)
     return connect!(m, "aircraft.out" => "roll.in")
 end
 
+println("Gain   Rise time (s)   Settling time (s)   Overshoot (%)")
+println("────   ─────────────   ─────────────────   ─────────────")
 for gain in (0.2, 0.5, 2.0)
     info = step_info(linearise(roll_loop(gain)))
-    println("Gain ", rpad(gain, 4), " rises in ",
-        round(info.rise_time; digits = 2), " s, settles in ",
-        round(info.settling_time; digits = 2), " s, overshoots ", round(info.overshoot; digits = 1), " %")
+    println(rpad(gain, 4), lpad(round(info.rise_time; digits = 2), 16),
+        lpad(round(info.settling_time; digits = 2), 20),
+        lpad(round(info.overshoot; digits = 1), 16))
 end
 
 # The curve itself, as numbers:
 s = step_response(linearise(roll_loop(0.5)); stop = 5)
-println("Highest point ", round(maximum(s.response); digits = 3), " at ",
+println(
+    "\nHighest point with gain 0.5:   ", round(maximum(s.response); digits = 3), " at ",
     round(s.time[argmax(s.response[:, 1, 1])]; digits = 2), " s")

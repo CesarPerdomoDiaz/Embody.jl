@@ -48,18 +48,38 @@ end
 
 Base.show(io::IO, l::LinearModel) = print(io, "LinearModel(", length(l.states), " states)")
 function Base.show(io::IO, ::MIME"text/plain", l::LinearModel)
-    print(io, "LinearModel, ", l.period == 0 ? "continuous" : "sampled every $(l.period) s")
-    print(io, "\n  states:  ", join(l.states, ", "), "\n  inputs:  ",
-        join(l.inputs, ", "), "\n  outputs: ", join(l.outputs, ", "))
-    for name in (:A, :B, :C, :D)
-        matrix = getfield(l, name)
+    kind = l.period == 0 ? "continuous" : "sampled every $(neat(l.period)) s"
+    lines = ["Linear model, $kind: " * join(
+        (counted(length(l.states), "state"), counted(length(l.inputs), "input"),
+            counted(length(l.outputs), "output")), ", ")]
+    for (name, rows, columns) in (("A", l.states, l.states), ("B", l.states, l.inputs),
+        ("C", l.outputs, l.states), ("D", l.outputs, l.inputs))
+        matrix = getfield(l, Symbol(name))
         isempty(matrix) && continue
-        print(io, "\n", name, " =\n")
-        Base.print_matrix(io, round.(matrix; sigdigits = 5), "  ")
+        if get(io, :limit, false) && maximum(size(matrix)) > 30
+            push!(lines, "", "  $name: $(size(matrix, 1)) × $(size(matrix, 2)) matrix")
+        else
+            append!(lines, matrix_lines(name, matrix, rows, columns; width = room(io)[2]))
+        end
     end
-    isempty(l.A) || print(io, "\npoles: ", join(round.(l.poles; sigdigits = 5), ", "),
-        is_stable(l) ? " (stable)" : " (not stable)")
-    foreach(note -> print(io, "\nnote: ", note), l.notes)
+    if !isempty(l.A)
+        append!(lines,
+            ["", pole_lines(l; most = most_rows(io))..., "",
+                is_stable(l) ? "  Stable" : "  Not stable"])
+    end
+    foreach(note -> push!(lines, "", "  Note: " * note), l.notes)
+    print_lines(io, lines)
+end
+
+# The poles with their damping and frequency, like `damp` in MATLAB. A pair is one row.
+function pole_lines(l::LinearModel; most)
+    rows = map(filter(p -> imag(p) >= 0, l.poles)) do p
+        s = l.period == 0 ? p : iszero(p) ? complex(-Inf) : log(p) / l.period
+        w = abs(s)
+        [iszero(imag(p)) ? neat(real(p)) : "$(neat(real(p))) ± $(neat(imag(p)))i",
+            w < 1e-9 ? "" : isfinite(w) ? neat(-real(s) / w) : "1", neat(w)]
+    end
+    return table_lines(["Poles", "Damping", "Frequency (rad/s)"], rows; right = 2:3, most)
 end
 
 """

@@ -110,7 +110,7 @@ They are over time, not over the recorded points: a solver takes many short step
 changes fast, and a plain average of the points would count those parts too much.
 """
 function signal_statistics(r::SimulationResult, name::AbstractString; from = nothing, to = nothing)
-    each_element(statistics_of, r, name; from, to)
+    Measurements("Statistics of $name", each_element(statistics_of, r, name; from, to))
 end
 
 function statistics_of(time, values)
@@ -148,10 +148,17 @@ for each input if there are several. The final value is exact.
 """
 function step_info(
         r::SimulationResult, name::AbstractString; from = nothing, to = nothing, options...)
-    each_element((time, values) -> step_info(time, values; options...), r, name; from, to)
+    found = each_element(
+        (time, values) -> step_numbers(time, values; options...), r, name; from, to)
+    return Measurements("Step response of $name", found; STEP_UNITS...)
 end
+function step_info(time::AbstractVector{<:Real}, values::AbstractVector{<:Real}; options...)
+    Measurements("Step response", step_numbers(time, values; options...); STEP_UNITS...)
+end
+const STEP_UNITS = (rise_time = "s", settling_time = "s", overshoot = "%",
+    undershoot = "%", peak_time = "s")
 
-function step_info(time::AbstractVector{<:Real}, values::AbstractVector{<:Real};
+function step_numbers(time::AbstractVector{<:Real}, values::AbstractVector{<:Real};
         initial::Real = first(values), final::Real = last(values), settling::Real = 0.02)
     length(time) == length(values) && !isempty(time) && issorted(time) ||
         throw(ArgumentError("give as many values as times, and the times in order"))
@@ -186,8 +193,10 @@ function step_info(l::LinearModel; stop = nothing, settling::Real = 0.02)
     final = unstable ? fill(NaN, size(l.D)) :
             isempty(l.A) ? l.D :
             l.period == 0 ? l.D - l.C * (l.A \ l.B) : l.D + l.C * ((I - l.A) \ l.B)
-    found = [step_info(
-                 s.time, s.response[:, i, j]; initial = 0.0, final = final[i, j], settling)
+    title(i, j) = "Step response from $(l.inputs[j]) to $(l.outputs[i])"
+    found = [Measurements(title(i, j),
+                 step_numbers(s.time, s.response[:, i, j];
+                     initial = 0.0, final = final[i, j], settling); STEP_UNITS...)
              for i in axes(l.D, 1), j in axes(l.D, 2)]
     return length(found) == 1 ? only(found) : found
 end
@@ -226,8 +235,9 @@ function spectrum(r::SimulationResult, name::AbstractString; from = nothing,
         amplitude[:, i] = 2 .* abs.(view(found, 1:half)) ./ sum(weights)
         amplitude[1, i] = abs(average)
     end
-    return (; frequency = collect((0:(half - 1)) ./ (b - a)),
+    values = (; frequency = collect((0:(half - 1)) ./ (b - a)),
         amplitude = reshape(amplitude, half, slot.size...))
+    return Measurements("Spectrum of $name", values; frequency = "Hz")
 end
 
 # The discrete Fourier transform of a list whose length is a power of 2.
@@ -260,9 +270,10 @@ function compare_results(a::SimulationResult, b::SimulationResult,
                   value_at(b.time, view(b.values, j, :), a.time[k]; after = !before_jump(k))
                   for k in keep, (i, j) in zip(one.range, two.range)]
     worst = argmax(abs.(difference))
-    return (;
+    values = (;
         time = a.time[keep], difference = reshape(difference, length(keep), one.size...),
         largest = abs(difference[worst]), at = a.time[keep[worst[1]]])
+    return Measurements("Difference of $name", values; time = "s", at = "s")
 end
 
 # ---- With Plots.jl, for those who have it: plot(out, "speed", "voltage") ----

@@ -122,7 +122,7 @@ function read_signals(s::EditorSession, action, body)
                 lines = [(; label, statistics = tidy(a), step = tidy(b),
                              at = [v === nothing ? nothing : finite(v[k]) for v in at])
                          for (k, (label, a, b)) in enumerate(zip(
-                labels(r), each(statistics_of), each(step_info)))])
+                labels(r), each(statistics_of), each(step_numbers)))])
         end
         something(range.from, first(r.time)) < something(range.to, last(r.time)) ||
             return (; frequency = Float64[], lines = [])

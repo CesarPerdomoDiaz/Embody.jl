@@ -33,7 +33,7 @@ connect!(m, "hold.y" => "total.in")
 connect!(m, "snapshot.y" => "last_start.in")
 
 out = simulate(m; stop = 4)
-println("After 4 s it was on for ", round(out["total"][end]; digits = 3), " s in total")
-println("It last switched on at ", round(out["last_start"][end]; digits = 3), " s")
+println("Time that it was on:   ", round(out["total"][end]; digits = 3), " s of 4 s")
+println("Last switched on at:   ", round(out["last_start"][end]; digits = 3), " s")
 
 isinteractive() && plot_signals(out, "on.out", "total", "last_start"; layout = "separate")

@@ -37,7 +37,7 @@ end
     @test_throws "no steady point" trim(pendulum(); targets = ["angle.out" => 0.5])
     @test_throws "u.out" trim(pendulum(); free = ["u.out"], targets = [
         "u.out" => 2, "rate.out" => 0])
-    @test occursin("u.out = 0.479426", sprint(show, MIME("text/plain"), p))
+    @test occursin(r"u.out +0.47943 +found by trim", sprint(show, MIME("text/plain"), p))
 end
 
 @testset "a moving state" begin

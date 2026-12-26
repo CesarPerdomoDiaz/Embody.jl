@@ -1,11 +1,18 @@
 # SimulationLink
 
+[![Tests](https://github.com/aryanptel/SimulationLink.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/aryanptel/SimulationLink.jl/actions/workflows/CI.yml)
+[![Documentation](https://img.shields.io/badge/docs-dev-blue.svg)](https://aryanptel.github.io/SimulationLink.jl/dev/)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-green.svg)](LICENSE)
+[![Aqua QA](https://raw.githubusercontent.com/JuliaTesting/Aqua.jl/master/badge.svg)](https://github.com/JuliaTesting/Aqua.jl)
+
 An open source block-diagram modelling and simulation tool in Julia, aimed at
 aerospace control systems and flight dynamics.
 
 **Status:** early development, and the interface may change. Models, continuous or sampled
 at fixed rates, can be built in the graphical editor or in Julia code, simulated, trimmed and
 linearised. A six degree of freedom aircraft is included as an example.
+
+![The editor, with a motor speed controller and a plot of its result](docs/images/editor.jpg)
 
 SimulationLink is an independent project, not connected with or endorsed by MathWorks.
 MATLAB and Simulink are trademarks of The MathWorks, Inc.
@@ -31,7 +38,8 @@ open_editor()
 
 This opens the editor in its own window, using Edge or Chrome if installed and
 your default browser otherwise. Pick **Examples → motor speed** and press **Run**.
-Use `open_editor("motor.toml")` to work on a particular file.
+Use `open_editor("motor.toml")` to work on a particular file, or `open_editor(m)` on a model
+made in code.
 The [user guide](docs/guide.md#your-first-model) builds a first model step by step.
 
 **Examples → digital motor control** is a fuller demo: a DC motor driven by a
@@ -133,6 +141,17 @@ The code is formatted with JuliaFormatter, whose settings are in `.JuliaFormatte
 
 SimulationLink is intended for research, education and early design. It is not
 certified or qualified for producing flight software.
+
+## Author
+
+Made by **Aryan Patel**: [aryanptel.github.io](https://aryanptel.github.io/)
+
+## Use of AI
+
+Much of the code, tests and documentation of this package was written with the help of an AI
+assistant, Claude by Anthropic. Aryan Patel decided what to build and directed the work. The
+results are checked by automatic tests, many of them against known solutions. If you find a mistake,
+please [open an issue](https://github.com/aryanptel/SimulationLink.jl/issues).
 
 ## Licence
 

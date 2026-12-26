@@ -49,6 +49,8 @@ function website_link(target, file)
            replace(normpath(joinpath(dirname(file), path)), '\\' => '/')
     ispath(joinpath(ROOT, full)) || error("$file links to $target, which does not exist")
     page = findfirst(p -> p.first == full, PAGES)
+    # Pictures are copied to the website.
+    startswith(full, "docs/images/") && return replace(full, "docs/" => "")
     page === nothing && return "https://$REPOSITORY/blob/main/$full"
     here = PAGES[findfirst(p -> p.first == file, PAGES)].second
     there = PAGES[page].second
@@ -74,6 +76,7 @@ function copy_page(file, page)
     write(path, "```@meta\nEditURL = \"https://$REPOSITORY/blob/main/$file\"\n```\n\n", join(lines, '\n'))
 end
 
+cp(joinpath(@__DIR__, "images"), joinpath(mkpath(SOURCE), "images"); force = true)
 foreach(p -> copy_page(p...), PAGES)
 write(
     joinpath(SOURCE, "reference.md"), """

@@ -57,26 +57,30 @@ println("\nIn the turn, the heading changes by ", round(rad2deg(turning); digits
 # ---- Linearise, and look at the stability ----
 
 function modes(sys)
+    println("Pole                  Time constant (s)   Period (s)   Damping")
+    println("───────────────────   ─────────────────   ──────────   ───────")
     for p in sort(sys.poles; by = abs)
         imag(p) < 0 && continue                             # one of each pair
-        println("  ",
-            rpad(round(p; digits = 4), 22),
-            imag(p) == 0 ? "time constant $(round(-1 / real(p); sigdigits = 3)) s" :
-            "period $(round(2pi / imag(p); sigdigits = 3)) s, damping ratio $(round(-real(p) / abs(p); sigdigits = 3))")
+        short(v) = string(round(v; sigdigits = 3))
+        single = imag(p) == 0
+        pole = single ? short(real(p)) : "$(short(real(p))) ± $(short(imag(p)))i"
+        println(rpad(pole, 19), lpad(single ? short(-1 / real(p)) : "", 20),
+            lpad(single ? "" : short(2pi / imag(p)), 13),
+            lpad(single ? "" : short(-real(p) / abs(p)), 10))
     end
 end
 
 sys = linearise(file, level)                                # between the points marked in the model
-println("\nStraight and level: spiral, phugoid, Dutch roll, short period and roll")
+println("\nStraight and level: spiral, phugoid, Dutch roll, short period and roll\n")
 modes(sys)
-println("In the turn:")
+println("\nIn the turn\n")
 modes(linearise(file, turn))
 
 bode = frequency_response(sys)
 elevator, pitch = findfirst(==("elevator.out"), sys.inputs),
 findfirst(==("aircraft.pitch"), sys.outputs)
 peak = argmax(bode.magnitude[:, pitch, elevator])
-println("The pitch angle reacts most to the elevator at ",
+println("\nThe pitch angle reacts most to the elevator at ",
     round(bode.frequency[peak]; digits = 3), " rad/s, the phugoid")
 
 # ---- Fly it: aileron one way and back, from level flight ----

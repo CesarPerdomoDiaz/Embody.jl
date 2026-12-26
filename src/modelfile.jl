@@ -40,19 +40,33 @@ everything that is wrong with it. Unconnected inputs are allowed, since a file m
 hold unfinished work; `simulate` reports those.
 """
 function load_model(path::AbstractString, workspace::Union{Nothing, Module} = Main; variables...)
-    model, problems = build_file(path; variables, workspace)
+    text = read(path, String)
+    doc = parse_document(text)
+    model, problems = build_model(doc; place = place_of_file(path), variables, workspace)
     isempty(problems) || throw(ArgumentError(
         "cannot load $(repr(path)):" * join("\n  - " * describe(p) for p in problems)))
-    return model
+    return keep_drawing!(model, doc, path, text; variables)
 end
 
 """
     save_model(path, model)
 
 Write a model to a TOML file, replacing any file already there.
+
+A model that was opened in the editor or loaded from a file keeps the positions of its blocks, its
+variables, and settings that use a variable, such as `Kp`. A setting changed in Julia since then is
+written as its value.
 """
 function save_model(path::AbstractString, m::Model)
-    (write(path, format_document(document(m; folder = dirname(abspath(path))))); nothing)
+    doc = drawn_document(m; folder = dirname(abspath(path)))
+    text = format_document(doc)
+    write(path, text)
+    current_drawing!(m)
+    remember_file!(m, path, text)
+    # Files that the model uses are now named from the folder of this one.
+    isequal(m.drawing.document, doc) ||
+        (m.drawing = with_document(m.drawing, doc, m.drawing.known))
+    return nothing
 end
 
 describe(p::Problem) = p.block === nothing ? p.message : "block `$(p.block)`: $(p.message)"

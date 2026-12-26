@@ -1,8 +1,8 @@
 import { call, sayGoodbye } from "./api.js";
 import { byId, html, toast } from "./dom.js";
-import { allBlocks, app, ask, canRedo, canUndo, check, copySelection, deleteSelection, edit, emptyDocument, enter, flipSelection,
-  fullName, groupSelection, isDirty, isReference, isSubsystem, markSaved, paste, redo, replaceDocument, setRunProblems, settled, snapshot, undo, usedFromWorkspace } from "./model.js";
-import { addInMiddle, cancelGesture, draw, fit, onOpenBlock, zoom } from "./canvas.js";
+import { allBlocks, app, ask, canRedo, canUndo, check, copySelection, deleteSelection, edit, emptyDocument, enter, fetchChanges, flipSelection,
+  fullName, groupSelection, isDirty, isReference, isSubsystem, markSaved, paste, redo, replaceDocument, setRunProblems, settled, snapshot, undo, usedFromWorkspace, wouldLose } from "./model.js";
+import { addInMiddle, busyWithMouse, cancelGesture, draw, fit, onOpenBlock, zoom } from "./canvas.js";
 import { openAnalysis } from "./analysis.js";
 import { openCode } from "./code.js";
 import { openDialog } from "./dialog.js";
@@ -42,12 +42,12 @@ app.onChange = () => {
   byId("step-size").hidden = !fixed;
   byId("solver-name").textContent = (fixed ? `Fixed step of ${step} s, ${byId("solver").selectedOptions[0]?.text.slice(7) ?? solver}` : `Variable step, ${solver === "stiff" ? "Rodas5P" : "Tsit5"}`)
     + (from === "trim" ? ", from the trimmed point" : "");
-  const name = file?.path?.split(/[\\/]/).at(-1) ?? file?.name ?? "Not saved to a file";
+  const name = file?.path?.split(/[\\/]/).at(-1) ?? file?.name ?? (app.linked ? "In the Julia workspace, not saved to a file" : "Not saved to a file");
   byId("file-name").textContent = (isDirty() ? "● " : "") + name;
   byId("file-name").title = isDirty() ? "There are unsaved changes" : "";
   byId("path-bar").replaceChildren(...[app.root.name, ...app.path].flatMap((name, k) => ["▸ ",
     k === app.path.length ? html("strong", {}, name) : html("button", { class: "link", onclick: () => goTo(app.path.slice(0, k)) }, name), " "]));
-  byId("state").textContent = running ? "Running…" : app.problems.length ? `${app.problems.length} problem(s)` : "Ready";
+  byId("state").textContent = running ? "Running…" : app.linked && app.behind ? "The model in the workspace waits until this is put right" : app.problems.length ? `${app.problems.length} problem(s)` : "Ready";
   byId("run").disabled = running;
   byId("stop").disabled = !running;
   keepScopes(new Set([...allBlocks()].filter(({ block }) => block.type === "Scope").map(({ name }) => name)));
@@ -147,9 +147,12 @@ function group() {
 
 const pickers = "showOpenFilePicker" in window;     // Edge and Chrome
 const fileTypes = { types: [{ description: "SimulationLink model", accept: { "application/toml": [".toml"] } }] };
-const mayDiscard = () => !isDirty() || confirm("Discard the unsaved changes to this model?");
+const mayDiscard = () => !wouldLose() || confirm("Discard the unsaved changes to this model?");
 
-function show(doc, newFile, place = newFile?.path ? "file" : "unknown") {
+function show(doc, newFile, place = newFile?.path ? "file" : "unknown", linked = false) {
+  if (app.linked && !linked) toast("This window no longer shows the model of the workspace. That model stays as it was.", 6);
+  app.linked = linked;
+  app.behind = false;
   file = newFile;
   app.place = place;
   modelOfRun = null;
@@ -309,9 +312,18 @@ document.addEventListener("keydown", event => {
   }));
 });
 
-window.addEventListener("beforeunload", event => { if (isDirty()) event.preventDefault(); });
+window.addEventListener("beforeunload", event => { if (!plotsOnly && wouldLose()) event.preventDefault(); });
 window.addEventListener("pagehide", sayGoodbye);
 window.addEventListener("focus", () => { if (!running && !plotsOnly) check(); });     // back from the Julia prompt
+
+// A model of the workspace may be changed at the Julia prompt at any time.
+async function watchWorkspace() {
+  const busy = running || document.hidden || busyWithMouse() || document.querySelector("dialog[open]") || (document.hasFocus() && document.activeElement?.matches("input, textarea"));
+  if (app.linked && !busy) {
+    try { await fetchChanges(); } catch { /* the next check reports it */ }
+  }
+  setTimeout(watchWorkspace, 1000);
+}
 
 // ---- Start ----
 
@@ -337,7 +349,11 @@ try {
     for (const type of start.library) app.library.set(type.name, type);
     for (const name of start.examples) byId("examples").append(html("option", { value: name }, name.replaceAll("_", " ")));
     drawLibrary();
-    show(start.document ?? emptyDocument(), start.path ? { path: start.path } : null);
+    const linked = start.in_workspace;
+    if (linked) app.drawing = start.drawing;
+    show(start.document ?? emptyDocument(), start.path ? { path: start.path } : null, undefined, linked);
+    if (start.unsaved) markSaved("");
+    if (linked) watchWorkspace();
   }
 } catch (error) {
   toast(error.message, 60);

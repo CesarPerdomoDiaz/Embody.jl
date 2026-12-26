@@ -27,11 +27,11 @@ op = findop(m, spec)
 display(op)
 
 by_hand = 0.5 * 1.225 * 60^2 * 16 * 0.03
-println("\nThrust ", round(op["thrust"]; digits = 1),
-    " N; by hand ", round(by_hand; digits = 1), " N")
+println("\nThrust found:       ", round(op["thrust"]; digits = 1), " N")
+println("Thrust by hand:     ", round(by_hand; digits = 1), " N")
 
 # Start a run there: the speed does not change.
 out = simulate(m; stop = 60, from = op)
-println("Speed after 60 s: ", round(out["speed"][end]; digits = 6), " m/s")
+println("Speed after 60 s:   ", round(out["speed"][end]; digits = 6), " m/s")
 
 # For a whole aircraft, see ../aircraft_trim.jl and ../six_dof_aircraft.jl

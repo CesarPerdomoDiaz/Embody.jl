@@ -26,7 +26,8 @@ connect!(m, "plant.out" => "send.in")
 connect!(m, "plant.out" => "y.in")
 
 out = simulate(m; stop = 10)
-println("Final value ", round(out["y"][end]; digits = 3), " (target 1)")
-println("A signal inside the subsystem: controller/pi.out ends at ",
+display(m)
+println("\nFinal value:         ", round(out["y"][end]; digits = 3), "   (target: 1)")
+println("controller/pi.out:   ",
     round(out["controller/pi.out"][end]; digits = 3))
-println("Blocks run in the order: ", join(execution_order(m), ", "))
+println("Order of the run:    ", join(execution_order(m), ", "))

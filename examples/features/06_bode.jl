@@ -31,14 +31,16 @@ phase_margin = 180 + phase_there
 phase_crossover, magnitude_there = crossing(phase, -180, magnitude)
 gain_margin = -magnitude_there
 
-println("  rad/s        dB   degrees")
+println("Frequency (rad/s)   Magnitude (dB)   Phase (degrees)")
+println("─────────────────   ──────────────   ───────────────")
 for k in round.(Int, range(1, length(w); length = 9))
-    println(lpad(round(w[k]; sigdigits = 3), 7), lpad(round(magnitude[k]; digits = 1), 10),
-        lpad(round(phase[k]; digits = 1), 10))
+    println(
+        lpad(round(w[k]; sigdigits = 3), 17), lpad(round(magnitude[k]; digits = 1), 17),
+        lpad(round(phase[k]; digits = 1), 18))
 end
-println("Phase margin ", round(phase_margin; digits = 1),
+println("\nPhase margin:   ", round(phase_margin; digits = 1),
     " degrees at ", round(gain_crossover; digits = 2), " rad/s")
-println("Gain margin  ",
+println("Gain margin:    ",
     isnan(gain_margin) ? "without limit: the phase never reaches -180 degrees" :
     "$(round(gain_margin; digits = 1)) dB")
 

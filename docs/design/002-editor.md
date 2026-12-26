@@ -86,6 +86,25 @@ workspace as `op` and `lin`. Bode and step plots are drawn by
 Linear analysis points are marked by right-clicking a wire, or in the panel when a wire is
 selected. They follow names in the same way, and go when their signal does.
 
+## Models of the workspace
+
+`open_editor(m)` shows a `Model` of the workspace, and both sides can change it. A model remembers how the
+editor shows it: a `Drawing` (`src/drawing.jl`) holds the document of the page and `document(m)` at that
+time. When these no longer agree, the model was changed in Julia. The new document then keeps the
+positions, variables and expressions of blocks whose settings are the same as before. Files keep a drawing
+too, so `load_model`, a change and `save_model` do not lose it.
+
+Every drawing has a number, and the page sends the number that it has:
+
+- After each change on the page, `check` builds the model. If nothing is wrong, the contents of the `Model`
+  are replaced, so every variable that holds it sees the change. If the number is old, the page gets the
+  newer document instead.
+- Once a second, and only while it is visible and the user is not in the middle of something, the page asks
+  for `changes`. This never changes the model, so it does not disturb a script that is running.
+- The page sends one of these requests at a time, so it always knows the latest number.
+
+Several windows can show the same model.
+
 ## Safety
 
 - The server only accepts connections from this computer.

@@ -13,11 +13,17 @@ export const app = {
   selection: new Set(),     // block names
   wire: null,               // selected wire, named by the input it feeds
   place: "unknown",         // where files the model uses are: "file" (beside it), "example" or "unknown"
+  linked: false,            // whether this is a model of the Julia workspace, which changes along
+  drawing: 0,               // the number of its latest version that this page has
+  behind: false,            // whether that model could not follow the latest change here
   onChange: () => {},       // redraw everything
 };
 
 // Ask Julia something about the model.
 export const ask = (action, more = {}) => call(action, { document: app.root, is_example: app.place === "example", ...more });
+
+// Whether closing this model would lose something. One of the workspace stays there.
+export const wouldLose = () => isDirty() && !(app.linked && !app.behind);
 
 export function emptyDocument() {
   return { name: "untitled", simulation: { stop: 10 }, variables: {}, blocks: [], connections: [], layout: {} };
@@ -134,6 +140,24 @@ export function replaceDocument(doc) {
   return lost;
 }
 
+// Show the model as it was changed in Julia. It can be undone, like a change made here.
+function adopt({ document, drawing }) {
+  app.drawing = drawing;
+  past.push({ text: snapshot(), path: app.path });
+  future = [];
+  app.root = { ...emptyDocument(), ...document };
+  tidyDocument(app.root);
+  app.behind = false;
+  changed();
+}
+
+// Look for changes made in Julia, unless the user is in the middle of something here.
+export async function fetchChanges() {
+  const number = checkNumber;
+  const answer = await inTurn(() => call("changes", { drawing: app.drawing }));
+  if (answer.document && app.linked && number === checkNumber) adopt(answer);
+}
+
 // Leave out entries the editor cannot show, and place blocks without a position.
 // Returns how many were left out.
 function tidyDocument(doc) {
@@ -184,17 +208,30 @@ function scheduleCheck() {
   checkTimer = setTimeout(check, 60);
 }
 
+// One at a time, so that each request knows what the one before it did to the model in Julia.
+let lastTurn = Promise.resolve();
+function inTurn(action) {
+  const turn = lastTurn.then(action);
+  lastTurn = turn.catch(() => {});
+  return turn;
+}
+
 // Also called when only the Julia workspace may have changed.
-export async function check() {
+export const check = () => inTurn(checkNow);
+async function checkNow() {
   const number = checkNumber;
   try {
-    const answer = await ask("check");
+    const answer = await ask("check", app.linked ? { drawing: app.drawing } : {});
+    if (answer.document) { if (app.linked) adopt(answer); return; }
+    if (app.linked && answer.drawing) { app.drawing = answer.drawing; app.behind = answer.behind; }
     if (number !== checkNumber) return;     // the model has changed since
     Object.assign(app.ports, answer.blocks);
     if (JSON.stringify(answer.workspace) !== JSON.stringify(app.workspace)) lastRun.number = -1;
     app.workspace = answer.workspace;
     app.sharesWorkspace = answer.shares_workspace;
     app.problems = lastRun.number === number ? lastRun.problems : answer.problems.filter(p => p.level === "error");
+    if (app.linked && answer.trouble) app.behind = true;
+    if (answer.trouble) app.problems = [{ level: "error", message: answer.trouble, blocks: [], connection: null, at: "" }, ...app.problems];
   } catch (error) {
     app.problems = [{ level: "error", message: error.message, blocks: [], connection: null, at: "" }];
   }

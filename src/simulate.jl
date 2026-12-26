@@ -24,6 +24,33 @@ function Base.show(io::IO, r::SimulationResult)
     print(io, "SimulationResult with ",
         length(r.time), " time points from ", first(r.time), " to ", last(r.time), " s")
 end
+function Base.show(io::IO, ::MIME"text/plain", r::SimulationResult)
+    title = "Simulation result: $(counted(length(r.time), "time point")) from " *
+            "$(neat(first(r.time))) to $(neat(last(r.time))) s"
+    # An input has the same values as the output it is connected to, so list them together.
+    groups = Dict{UnitRange{Int}, Vector{String}}()
+    foreach(name -> push!(get!(groups, r.slots[name].range, String[]), name), keys(r))
+    for (name, key) in r.names
+        # With `save`, the signal it names may not have been kept.
+        haskey(r.slots, key) && push!(groups[r.slots[key].range], name)
+    end
+    function row(range, names)
+        k = something(findfirst(endswith(".out"), names), 1)
+        size, values = r.slots[names[k]].size, view(r.values, range, :)
+        others = filter(!=(names[k]), unique(names))
+        sort!(others; by = name -> !haskey(r.names, name))      # names given by the user first
+        return [
+            names[k], join(first(others, 3), ", ") * (length(others) > 3 ? ", ..." : ""),
+            size == () ? "" : describe_size(size), neat(minimum(values)),
+            neat(maximum(values)), size == () ? neat(values[end]) : ""]
+    end
+    rows = sort!([row(range, names) for (range, names) in groups]; by = first)
+    lines = table_lines(["Signal", "Also called", "Size", "Smallest", "Largest", "Final"],
+        rows; right = 4:6, most = most_rows(io))
+    isempty(rows) || push!(lines, "",
+        "  Get the values with result[$(repr(rows[1][1]))], and the times with result.time")
+    print_lines(io, [title; ""; lines])
+end
 
 function Base.getindex(r::SimulationResult, name::AbstractString)
     slot = signal_slot(r, name)

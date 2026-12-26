@@ -7,8 +7,8 @@ using SimulationLink
 m = load_model(joinpath(@__DIR__, "..", "digital_motor_control.toml"))
 r = sil_test(m, "controller"; stop = 2)
 display(r)
+println("\nPassed: ", r.passed)
 
-println("\n\nPassed: ", r.passed)
 # Coverage lists code that this run did not test. Here the lower voltage limit is never reached.
 # A target that goes down again quickly would reach it.
 

@@ -104,20 +104,30 @@ struct SILResult
 end
 
 function Base.show(io::IO, ::MIME"text/plain", r::SILResult)
-    short(v) = string(round(v; sigdigits = 3))
-    println(io, "SIL test ", r.passed ? "passed" : "FAILED",
-        ": the C code ran $(r.steps) steps of $(r.period) s")
-    for s in r.signals
-        println(io, s.largest <= s.allowed ? "  same    " : "  DIFFERS ",
-            s.name, ": largest difference ", short(s.largest),
-            s.largest > 0 ? " at $(short(s.at)) s" : "", ", allowed ", short(s.allowed))
-    end
+    lines = ["SIL test $(r.passed ? "passed" : "FAILED"): " *
+             "the C code ran $(r.steps) steps of $(neat(r.period)) s"]
+    rows = [[s.name, s.largest <= s.allowed ? "same" : "DIFFERS", neat(s.largest),
+                s.largest > 0 ? "$(neat(s.at)) s" : "", neat(s.allowed)] for s in r.signals]
+    append!(lines,
+        ["",
+            table_lines(
+                ["Signal", "Result", "Largest difference", "At", "Allowed"], rows; right = 3:5)...])
     c = r.coverage
-    c === nothing && return print(io, "  Coverage was not measured")
-    print(io, "  Coverage: $(c.lines_run) of $(c.lines) lines, $(c.branches_taken) of $(c.branches) branches")
-    foreach(v -> print(io, "\n    line $(v.line), $(v.reason): $(v.text)"), Iterators.take(c.missed, 20))
-    length(c.missed) > 20 &&
-        print(io, "\n    and $(length(c.missed) - 20) more in `coverage.missed`")
+    if c === nothing
+        push!(lines, "", "  Coverage was not measured")
+    else
+        push!(lines,
+            "",
+            "  Coverage: $(c.lines_run) of $(c.lines) lines, " *
+            "$(c.branches_taken) of $(c.branches) branches")
+        missed = [[string(v.line), v.reason, v.text] for v in c.missed]
+        isempty(missed) || append!(lines,
+            ["",
+                table_lines(
+                    ["Line", "Not tested fully", "Code"], missed; right = 1:1, most = 20)...])
+        length(missed) > 20 && push!(lines, "  `coverage.missed` has them all")
+    end
+    print_lines(io, lines)
 end
 function Base.show(io::IO, r::SILResult)
     print(io, "SILResult(", r.passed ? "passed" : "failed", ")")

@@ -22,8 +22,8 @@ connect!(m, "motor.out" => "speed.in")
 
 out = simulate(m; stop = 2)
 changes(name) = count(!iszero, diff(out[name]))
-println("Final speed ", round(out["speed"][end]; digits = 2), " (target 100)")
-println("In 2 s the controller output changed ", changes("pid.out"),
-    " times, and the slower filter ", changes("smooth.out"), " times")
+println("Final speed:                ", round(out["speed"][end]; digits = 2), "   (target: 100)")
+println("Changes of the PID output:  ", changes("pid.out"), " in 2 s")
+println("Changes of the filter:      ", changes("smooth.out"), " in 2 s")
 
 isinteractive() && plot_signals(out, "speed", "smooth.out", "pid.out"; layout = "separate")

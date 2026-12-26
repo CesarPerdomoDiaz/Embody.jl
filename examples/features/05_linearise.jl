@@ -25,10 +25,11 @@ function at_angle(angle)
 end
 
 down, up = at_angle(0), at_angle(pi)
+println("The pendulum hanging down\n")
 display(down)
-println("\n\nHanging down it is stable, with poles ", round.(down.poles; digits = 3))
-println("Standing up it is not:             ", round.(up.poles; digits = 3))
+println("\nThe pendulum standing up\n")
+display(up)
 
 # Choose other points with linear analysis points, here from the torque to the rate:
 to_rate = linearise(m, [linio("torque", "input"), linio("rate", "output")])
-println("From torque to rate: C = ", to_rate.C)
+println("\nFrom the torque to the rate, C = ", to_rate.C)

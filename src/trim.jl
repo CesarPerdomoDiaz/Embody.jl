@@ -32,18 +32,22 @@ end
 Base.keys(p::OperatingPoint) = sort!(collect(keys(p.signals)))
 
 function Base.show(io::IO, ::MIME"text/plain", p::OperatingPoint)
-    print(io, "OperatingPoint at ", p.time, " s")
-    isempty(p.report) || return print(io, "\n", p.report)
-    for name in p.free
-        print(io, "\n  ", name, " = ", short(p[name]), "  (found by trim)")
-    end
+    title = "Operating point at $(neat(p.time)) s"
+    isempty(p.report) || return print_lines(io, [title; split(p.report, '\n')])
+    rows = [[name, found_value(p[name]), "found by trim"] for name in p.free]
     for name in sort!(collect(keys(p.states)))
         x, z = p.states[name]
-        isempty(x) || print(io, "\n  state of ", name, " = ", short(x))
-        isempty(z) || print(io, "\n  sampled state of ", name, " = ", short(z))
+        isempty(x) || push!(rows, [name, found_value(x), "state"])
+        isempty(z) || push!(rows, [name, found_value(z), "sampled state"])
     end
+    print_lines(io,
+        [title; ""; table_lines(["Name", "Value", "Kind"], rows; most = most_rows(io))])
 end
 Base.show(io::IO, p::OperatingPoint) = print(io, "OperatingPoint(", p.time, " s)")
+
+# A value that was found, where rounding can leave a tiny number in place of a 0.
+found_value(v::Real) = 0 < abs(v) < 1e-10 ? "≈ 0" : neat(v)
+found_value(v::AbstractArray) = neat([abs(x) < 1e-10 ? 0.0 : x for x in v])
 
 rounded(v) = abs(v) < 1e-12 ? 0.0 : round(v; sigdigits = 6)
 short(v::Real) = string(rounded(v))

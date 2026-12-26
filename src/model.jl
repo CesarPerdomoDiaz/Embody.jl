@@ -1,6 +1,15 @@
 # Position of a port: block number, then port number among its inputs or outputs.
 const PortIndex = Tuple{Int, Int}
 
+# How the editor shows a model; see `drawing.jl`. A new one is made for every change.
+struct Drawing
+    document::Dict{String, Any}         # as in a model file
+    known::Dict{String, Any}            # `document(model)` at that time
+    path::Union{Nothing, String}        # the file the model was read from or saved to
+    text::Union{Nothing, String}        # what was in that file
+    number::Int
+end
+
 """
     Model(name)
 
@@ -14,8 +23,10 @@ add!(m, "speed", Integrator())
 connect!(m, "source.out" => "speed.in")
 check_model(m)
 ```
+
+Use [`open_editor`](@ref)`(m)` to see it as a diagram.
 """
-struct Model
+mutable struct Model
     name::String
     names::Vector{String}               # in the order the blocks were added
     blocks::Vector{AbstractBlock}
@@ -25,17 +36,20 @@ struct Model
     # In a flat model: a block inside an enabled or triggered subsystem => its `GateControl`.
     gates::Dict{Int, Int}
     signals::Dict{PortIndex, String}     # output => the name given to its signal
+    drawing::Union{Nothing, Drawing}
 end
 
 function Model(name::AbstractString)
     Model(name, String[], AbstractBlock[], Dict{String, Int}(),
         Dict{PortIndex, PortIndex}(), LinearPoint[], Dict{Int, Int}(),
-        Dict{PortIndex, String}())
+        Dict{PortIndex, String}(), nothing)
 end
 
 function Base.copy(m::Model)
     Model(m.name, copy(m.names), copy(m.blocks), copy(m.numbers),
-        copy(m.sources), copy(m.points), copy(m.gates), copy(m.signals))
+        copy(m.sources), copy(m.points), copy(m.gates), copy(m.signals),
+        # A copy looks the same, but does not belong to the file.
+        m.drawing === nothing ? nothing : Drawing(m.drawing.document, m.drawing.known))
 end
 
 """
@@ -56,6 +70,21 @@ getlinio(m::Model) = copy(m.points)
 function Base.show(io::IO, m::Model)
     print(io, "Model(", repr(m.name), ") with ",
         length(m.blocks), " block(s) and ", length(m.sources), " connection(s)")
+end
+function Base.show(io::IO, ::MIME"text/plain", m::Model)
+    title = "Model \"$(m.name)\": $(counted(length(m.blocks), "block")), " *
+            counted(length(m.sources), "connection")
+    function wires(i, b)
+        join(
+            (haskey(m.sources, (i, j)) ? output_name(m, m.sources[(i, j)]) :
+             "(not connected)" for j in eachindex(inports(b))),
+            ", ")
+    end
+    rows = [[m.names[i], string(nameof(typeof(b))), wires(i, b)]
+            for (i, b) in enumerate(m.blocks)]
+    print_lines(
+        io, [title; "";
+             table_lines(["Block", "Type", "Inputs from"], rows; most = most_rows(io))])
 end
 
 """

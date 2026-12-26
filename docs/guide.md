@@ -106,6 +106,28 @@ result["scope.in"][end]                 # 4.0
 save_model("ramp.toml", m)
 ```
 
+### A model of the workspace in the editor
+
+`open_editor(m)` shows a model that you made in code. There is no need to save it first:
+
+```julia
+open_editor(m)
+```
+
+As in Simulink, the window shows the model itself, not a copy:
+
+- A change in the window changes `m`, so `simulate(m; stop = 5)` at the prompt uses it straight away.
+- A change to `m` at the prompt, such as `add!(m, "k", Gain(2))`, appears in the window within about a second. **Undo** takes it back.
+- While something in the window is wrong, such as a variable that does not exist, `m` stays as it was before. The bar at the bottom says so.
+- Closing the window keeps `m`, with the positions of the blocks. To keep it after closing Julia, press **Ctrl+S** or use `save_model`.
+- If `m` was loaded from a file or saved to one, **Ctrl+S** writes to that file. Otherwise it asks where to save.
+- A block that uses a variable, such as `Kp`, takes a new value of it when you go back to the window, or change or run the model there.
+- **New**, **Open** and **Examples** show another model in the window. `m` then stays as it was.
+
+A block of [your own type](#your-own-calculations) must be registered with `register_block!` to be shown.
+
+### Files
+
 A file can be loaded, or simulated directly with other values for its variables:
 
 ```julia
@@ -254,6 +276,25 @@ out["height"][end]
 
 ### In Julia
 
+Leave out the `;` to see a result as a table. A `SimulationResult` lists its signals, a model its blocks and connections,
+and an operating point or a linear model its values with the names they belong to:
+
+```
+julia> step_info(out, "motor"; from = 0.5)
+Step response of motor
+
+      rise_time:  0.266 s
+  settling_time:  1.3693 s
+      overshoot:  18.088 %
+     undershoot:  0 %
+           peak:  11.809
+      peak_time:  0.55409 s
+        initial:  0
+          final:  10
+```
+
+Numbers are shown with 5 digits. The values themselves, such as `s.rise_time` or `sys.A`, have them all.
+
 These work on any result, whether from `simulate` or `out` from the editor:
 
 ```julia
@@ -380,6 +421,7 @@ published values within 1%. The effects of the controls are typical values, not 
 
 | MATLAB | SimulationLink |
 |---|---|
+| `open_system(mdl)` | `open_editor(m)` |
 | `opspec = operspec(mdl)` | `spec = operspec(mdl)` |
 | `opspec.States(1).SteadyState = false` | `spec.states["block"].steady = false` |
 | `opspec.Inputs(1).Known = true` | `spec.inputs["throttle"].known = true` |

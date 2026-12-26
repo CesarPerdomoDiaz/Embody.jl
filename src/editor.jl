@@ -18,6 +18,8 @@ A running editor, returned by [`open_editor`](@ref). `close(session)` stops it.
 """
 mutable struct EditorSession
     token::String                     # proves a request comes from our own page
+    model::Union{Nothing, Model}       # the one in the workspace that the page shows, if any
+    lock::ReentrantLock                # held while that model is read or changed
     path::Union{Nothing, String}       # the only file the editor may write
     saved_text::Union{Nothing, String} # what we last read from or wrote to `path`
     workspace::Union{Nothing, Module}  # where variables are read and `out` is set
@@ -29,8 +31,10 @@ mutable struct EditorSession
     runs::Vector{Run}                  # the latest ones, oldest first
     plots::Any                         # what to show instead of a model, for `plot_signals`
 end
-function EditorSession(token, path = nothing, saved_text = nothing, workspace = nothing)
-    EditorSession(token, path, saved_text, workspace, nothing, false,
+function EditorSession(
+        token, path = nothing, saved_text = nothing, workspace = nothing, model = nothing)
+    EditorSession(
+        token, model, ReentrantLock(), path, saved_text, workspace, nothing, false,
         0, Base.Event(), EditorSession[], Run[], nothing)
 end
 
@@ -39,6 +43,10 @@ Base.isopen(s::EditorSession) = !s.closed.set
 Base.wait(s::EditorSession) = (wait(s.closed); foreach(wait, s.opened))
 function Base.show(io::IO, s::EditorSession)
     print(io, "EditorSession(", isopen(s) ? "open" : "closed", ")")
+end
+function Base.show(io::IO, ::MIME"text/plain", s::EditorSession)
+    print(io, s.plots === nothing ? "Editor" : "Plot window", ": ",
+        isopen(s) ? "open" : "closed")
 end
 
 function Base.close(s::EditorSession)
@@ -51,9 +59,16 @@ end
 
 """
     open_editor(path = nothing; workspace = Main, window = true, wait = !isinteractive())
+    open_editor(model; ...)
 
 Open the graphical editor, on the model file at `path` if given. A file that does
 not exist yet is created when you save.
+
+With a [`Model`](@ref), the window shows that model itself, like `open_system` in MATLAB. A change in the
+window changes the model, so `simulate(m; stop = 5)` uses it straight away. A change made in Julia, such as
+`add!(m, ...)`, appears in the window within about a second. While something in the window is wrong, the model
+stays as it was before the mistake. Closing the window keeps the model. If the model was loaded from a file
+or saved to one, Save writes to that file.
 
 The editor shares the Julia workspace, like Simulink and MATLAB. A block can use any
 global variable you define at the prompt, such as `Kp = 3`, unless the model has its
@@ -65,7 +80,7 @@ The editor runs on this computer only and stops when its window is closed. In a
 script, `open_editor` waits for that; at the Julia prompt it returns straight away. Use
 `window = false` to start it without opening a window.
 """
-function open_editor(path::Union{Nothing, AbstractString} = nothing;
+function open_editor(path::Union{Nothing, AbstractString, Model} = nothing;
         workspace::Union{Nothing, Module} = Main,
         window::Bool = true, wait::Bool = !isinteractive())
     session = start_editor(path; workspace)
@@ -83,7 +98,12 @@ function open_editor(path::Union{Nothing, AbstractString} = nothing;
     return session
 end
 
-function start_editor(path = nothing; workspace = nothing)
+start_editor(; options...) = start_editor(nothing; options...)
+function start_editor(m::Model; workspace = nothing)
+    d = current_drawing!(m)             # fails now if it has a block that the editor cannot show
+    return start_server(EditorSession(new_token(), d.path, d.text, workspace, m))
+end
+function start_editor(path; workspace = nothing)
     text = nothing
     if path !== nothing
         path = abspath(path)
@@ -94,8 +114,11 @@ function start_editor(path = nothing; workspace = nothing)
             parse_document(text)  # fail now rather than in the window
         end
     end
-    token = bytes2hex(rand(Random.RandomDevice(), UInt8, 16))
-    session = EditorSession(token, path, text, workspace)
+    return start_server(EditorSession(new_token(), path, text, workspace))
+end
+
+new_token() = bytes2hex(rand(Random.RandomDevice(), UInt8, 16))
+function start_server(session)
     session.server = HTTP.serve!(request -> respond(session, request), "127.0.0.1", 0)
     return session
 end
@@ -182,13 +205,25 @@ end
 
 function respond_api(s::EditorSession, action, body)
     if action == "start"
-        doc = s.saved_text === nothing ? nothing : to_json(parse_document(s.saved_text))
+        saved = s.saved_text === nothing ? nothing : parse_document(s.saved_text)
+        drawing = s.model === nothing ? nothing : current_drawing(s)
+        doc = drawing === nothing ? saved : drawing.document
         return reply_json((;
-            library = library_description(), document = doc, path = s.path,
+            library = library_description(), document = to_json(doc), path = s.path,
+            in_workspace = drawing !== nothing,
+            drawing = drawing === nothing ? 0 : drawing.number,
+            unsaved = saved !== nothing && format_document(saved) != format_document(doc),
             examples = example_names(), s.plots, runs = describe_runs(s)))
+    elseif action == "changes"
+        return reply_json(changes_in_julia(s, get(body, "drawing", 0)))
     elseif action == "check"
-        return reply_json((;
-            check_document(get_document(body), s.workspace, get_place(s, body))...,
+        doc = get_document(body)
+        linked = haskey(body, "drawing") ?
+                 Base.invokelatest(
+            update_model!, s, doc, body["drawing"], get_place(s, body)) : (;)
+        haskey(linked, :document) && return reply_json(linked)
+        return reply_json((; linked...,
+            check_document(doc, s.workspace, get_place(s, body))...,
             workspace = workspace_variables(s.workspace), shares_workspace = s.workspace !==
                                                                              nothing))
     elseif action == "simulate"
@@ -230,6 +265,44 @@ function respond_api(s::EditorSession, action, body)
     return reply_json((; error = "unknown action"); status = 404)
 end
 
+# ---- A model of the workspace in the window ----
+
+current_drawing(s) = lock(() -> Base.invokelatest(current_drawing!, s.model), s.lock)
+
+# The model as a new document for the page, if it is no longer the drawing that the page has.
+function changes_in_julia(s::EditorSession, number)
+    s.model === nothing && return (;)
+    d = try
+        current_drawing(s)
+    catch e
+        e isa ArgumentError || rethrow()
+        return (; trouble = "the model in the workspace cannot be shown: $(e.msg)")
+    end
+    return d.number == number ? (;) : (; document = to_json(d.document), drawing = d.number)
+end
+
+# Take the page's document into the model. If the model was changed in Julia in the meantime, that
+# change comes first. `behind` says that the model could not follow, because something is wrong.
+function update_model!(s::EditorSession, doc, number, place)
+    s.model === nothing && return (;)
+    return lock(s.lock) do
+        answer = changes_in_julia(s, number)
+        isempty(answer) || return answer
+        d = s.model.drawing
+        new, problems = build_model(doc; s.workspace, place)
+        isempty(problems) || return (; drawing = d.number, behind = true)
+        known = try
+            document(new)
+        catch e
+            e isa ArgumentError || rethrow()
+            return (; drawing = d.number, behind = true)
+        end
+        isequal(doc, d.document) && isequal(known, d.known) ||
+            (d = replace_model!(s.model, new, doc))
+        return (; drawing = d.number, behind = false)
+    end
+end
+
 function save_document(s::EditorSession, text, overwrite)
     s.path === nothing && throw(ArgumentError("this model has no file yet"))
     current = isfile(s.path) ? read(s.path, String) : nothing
@@ -241,6 +314,7 @@ function save_document(s::EditorSession, text, overwrite)
     write(temporary, text)
     mv(temporary, s.path; force = true)
     s.saved_text = text
+    s.model === nothing || lock(() -> remember_file!(s.model, s.path, text), s.lock)
     return reply_json((; path = s.path))
 end
 

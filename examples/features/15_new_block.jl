@@ -34,7 +34,7 @@ out = simulate(m; stop = 10, maxstep = 0.02)
 angle = out["angle"]
 downward = [out.time[k] for k in 2:length(angle) if angle[k - 1] > 0 >= angle[k]]
 period = (downward[end] - downward[1]) / (length(downward) - 1)
-println("One swing takes ", round(period; digits = 3), " s (small swings: ",
+println("Time of one swing:   ", round(period; digits = 3), " s   (in theory: ",
     round(2pi * sqrt(1 / 9.81); digits = 3), " s)")
 
 # To use it in the editor and in model files too, see the help of register_block!
