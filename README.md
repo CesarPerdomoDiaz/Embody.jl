@@ -246,7 +246,8 @@ Design notes: [the engine](docs/design/001-engine.md) and [the editor](docs/desi
 
 ## Development
 
-Download the repository with git. From its folder, open the editor with
+Download the repository with git. From its folder, set up its packages once with
+`julia --project=. -e "using Pkg; Pkg.instantiate()"`. Then open the editor with
 `julia --project=. -i -e "using SimulationLink; open_editor()"`, and run the tests with:
 
 ```

@@ -156,7 +156,7 @@ function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 
             k = searchsortedfirst(jumps, nextfloat(t))
             jumping = k <= length(jumps) && jumps[k] <= next
             limit = max(t, prevfloat(jumping ? jumps[k] : next))
-            advance!((dx, x, t) -> evaluate_derivatives!(dx, c, x, min(t, limit)), x_start, t, next - t)
+            advance!((dx, x, t) -> evaluate_derivatives!(dx, c, x, min(t, limit); trying = true), x_start, t, next - t)
             all(isfinite, x_start) || error("simulation failed at t = $next s. A signal may be growing " *
                 "without limit, or the step may be too long; try a shorter one")
             if jumping || conditions_changed!(c, x_start, next)
@@ -174,7 +174,7 @@ function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 
     # Otherwise the solver would use values from after the jump too early.
     since, limit = Ref(t0), Ref(prevfloat(first(ends)))
     seen(t) = clamp(t, since[], limit[])
-    rhs!(dx, x, p, t) = evaluate_derivatives!(dx, c, x, seen(t))
+    rhs!(dx, x, p, t) = evaluate_derivatives!(dx, c, x, seen(t); trying = true)
 
     # Times that differ only by rounding, such as 0.3 and 0.1 + 0.2, are too close for
     # the solver, so it stops at the first and nothing changes until the second.

@@ -190,5 +190,9 @@ main_states(b::AbstractBlock) = length(initial_discrete(b))
 "Move states to the nearest ones allowed, such as within the limits of an integrator."
 limit_state!(x, ::AbstractBlock) = nothing
 
+# Change a state that the solver is only trying, where it would look like an event that
+# has not been handled yet. `was_on` has the block's conditions after the last event.
+trial_state!(x, ::AbstractBlock, was_on) = nothing
+
 "The longest step, in seconds, the solver may take because of this block."
 largest_step(::AbstractBlock) = Inf

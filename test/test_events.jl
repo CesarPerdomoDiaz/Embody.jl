@@ -43,6 +43,18 @@ end
     @test any(≈(0.5; atol = 1e-12), r.time) && any(≈(2.5; atol = 1e-12), r.time)
     @test extrema(r["x.out"]) == (-0.5, 1.0)
 
+    # A trial step that lands exactly on the limit must not look like being held there.
+    @test length(r.time) < 80
+    m = build(["u" => Constant(2), "x" => Integrator(; upper = 1), "y" => Integrator(; lower = -1), "minus" => Gain(-1)],
+        ["u.out" => "x.in", "u.out" => "minus.in", "minus.out" => "y.in"])
+    for method in ("euler", "heun", "rk4")
+        r = simulate(m; stop = 1.5, step = 0.25, method)
+        @test r["x.out"] ≈ min.(2 .* r.time, 1) && r["y.out"] ≈ max.(-2 .* r.time, -1)
+    end
+    # It is held from the start if it starts there.
+    m = build(["u" => Constant(2), "x" => Integrator(1; upper = 1)], ["u.out" => "x.in"])
+    @test all(==(1), simulate(m; stop = 1)["x.out"]) && all(==(1), simulate(m; stop = 1, step = 0.25)["x.out"])
+
     # Each element has its own limits, and coarse tolerances change nothing.
     m = build(["u" => Constant([1, -2]), "x" => Integrator([0, 0]; lower = -1, upper = 1)], ["u.out" => "x.in"])
     r = simulate(m; stop = 2, maxstep = 2)

@@ -160,6 +160,9 @@ nothing changes.
   After 60 crossings very close together, the engine takes steps of `maxstep / 20` and
   accepts their error, until the switching stops.
 
+**Trial steps.** The solver tries states that are not reached yet. If one lands exactly on a limit,
+`trial_state!` moves it just past, so that the block does not act as if it were already held there.
+
 **Memory of the past.** A time delay or rate limiter needs earlier signals. `accept!`
 is called only for steps that are kept, so a step that is repeated leaves no trace.
 

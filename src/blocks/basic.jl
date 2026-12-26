@@ -134,6 +134,17 @@ end
 # find when the limit was reached.
 held(b::Integrator, x, rate) = x == b.upper && rate > 0 || x == b.lower && rate < 0
 
+# So a step that is being tried and happens to land exactly on a limit must go just past it.
+# Otherwise the motion would seem to stop suddenly, and the solver would creep up to the limit.
+function trial_state!(x, b::Integrator, was_on)
+    has_limits(b) || return nothing
+    for k in eachindex(x)
+        x[k] == b.lower && !was_on[3k-2] && (x[k] = prevfloat(b.lower))
+        x[k] == b.upper && !was_on[3k-1] && (x[k] = nextfloat(b.upper))
+    end
+    return nothing
+end
+
 # Conditions for each element: at its lower limit, at its upper limit, and held there.
 # Then the reset signal.
 limit_conditions(b::Integrator) = has_limits(b) ? 3 * length(b.x0) : 0

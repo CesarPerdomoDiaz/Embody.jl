@@ -42,6 +42,7 @@ run_conditions!(r::BlockRunner) =
     (conditions!(r.on, r.block, r.x, r.z, r.u, r.clock[]); nothing)
 run_event!(r::BlockRunner, k) =
     (event!(r.x, r.block, k, r.on[k], r.z, r.u, r.clock[]); nothing)
+run_trial!(r::BlockRunner, was_on) = (trial_state!(r.x, r.block, was_on); nothing)
 run_accept!(r::BlockRunner, t) =
     (r.every == 0 && accept!(r.z, r.block, r.x, r.u, t); nothing)
 run_start!(r::BlockRunner) = (start!(r.x, r.z, r.block, r.u, r.clock[]); nothing)
@@ -163,8 +164,14 @@ function evaluate_outputs!(c::CompiledModel, x, t)
     return nothing
 end
 
-function evaluate_derivatives!(dx, c::CompiledModel, x, t)
+# With `trying`, `x` is only a guess inside a step, made before any event is handled.
+function evaluate_derivatives!(dx, c::CompiledModel, x, t; trying = false)
     evaluate_outputs!(c, x, t)
+    if trying
+        for (r, range) in c.watchers
+            run_trial!(r, view(c.was_on, range))
+        end
+    end
     fill!(c.dx, 0)
     foreach(run_derivatives!, c.runners)
     copyto!(dx, c.dx)
