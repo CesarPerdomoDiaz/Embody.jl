@@ -3,7 +3,7 @@ using Test
 
 # Runs every file, or only those named: Pkg.test(test_args = ["model", "order"])
 const FILES = ["interface", "basic_blocks", "model", "order", "simulate", "signals", "more_blocks",
-    "linear", "sampled", "events", "functions", "subsystem", "pid", "motor_demo", "fixed_step", "stiff", "trim", "linearise", "responses", "harness", "six_dof", "modelfile", "editor"]
+    "linear", "sampled", "events", "functions", "subsystem", "conditional", "reference", "pid", "motor_demo", "fixed_step", "stiff", "trim", "linearise", "responses", "harness", "six_dof", "modelfile", "editor"]
 
 @testset "SimulationLink" begin
     @testset "$name" for name in (isempty(ARGS) ? FILES : ARGS)

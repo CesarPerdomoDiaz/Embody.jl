@@ -2,9 +2,9 @@
 
 # The file is read again on every call, so it always has the latest values.
 function read_model(path, parameters, workspace)
-    doc = read_document(path)
+    doc, place = read_document(path), place_of_file(path)
     variables = (; (Symbol(name) => value for (name, value) in pairs(parameters))...)
-    m, problems = build_model(doc; variables, workspace)
+    m, problems = build_model(doc; variables, workspace, place)
     isempty(problems) || throw(ArgumentError(
         "cannot use $(repr(path)):" * join("\n  - " * describe(p) for p in problems)))
     for (name, value) in pairs(variables)

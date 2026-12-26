@@ -8,8 +8,8 @@ Supertype of all blocks. A block is an immutable struct holding its parameters.
 To write a block, extend the functions it needs: `inports`, `outports`,
 `feedthrough`, `sample_time`, `initial_continuous`, `initial_discrete`,
 `switch_times`, `outputs!`, `derivatives!` and `update!`. Blocks that switch or need
-the past can also use `condition_count`, `conditions!`, `event!`, `start!`, `accept!`
-and `largest_step`. They are not exported, so extend them
+the past can also use `condition_count`, `conditions!`, `event!`, `start!`, `accept!`,
+`resume!` and `largest_step`. They are not exported, so extend them
 as `SimulationLink.outputs!(...) = ...`. Use [`check_block`](@ref) to test the result.
 """
 abstract type AbstractBlock end
@@ -64,6 +64,18 @@ struct Periodic <: SampleTime
     end
 end
 
+"""
+    Triggered()
+
+Sample time of a block that runs once each time the triggered [`Subsystem`](@ref) around it does.
+"""
+struct Triggered <: SampleTime end
+
+# As in the settings of a block, where 0 means at each trigger.
+periodic_or_triggered(period::Real) = iszero(period) ? Triggered() : Periodic(period)
+period_of(rate::Periodic) = Float64(rate.period)
+period_of(::SampleTime) = 0.0
+
 "Input ports of a block, as a tuple of [`Port`](@ref)."
 inports(::AbstractBlock) = ()
 
@@ -76,7 +88,7 @@ read an input marked `false`. The default, `true` for all, is always safe.
 """
 feedthrough(b::AbstractBlock) = map(_ -> true, inports(b))
 
-"When a block runs: [`Continuous`](@ref) or [`Periodic`](@ref)."
+"When a block runs: [`Continuous`](@ref), [`Periodic`](@ref) or [`Triggered`](@ref)."
 sample_time(::AbstractBlock) = Continuous()
 
 "Starting continuous state, as a vector."
@@ -143,7 +155,8 @@ event!(x, ::AbstractBlock, k, on, z, u, t) = nothing
     start!(x, z, block, u, t)
 
 Called once when the run starts, to set states that depend on the first inputs. Only
-feedthrough inputs may be read.
+feedthrough inputs may be read. In an enabled or triggered [`Subsystem`](@ref) it is called when
+that first runs, and again whenever its states are reset.
 """
 start!(x, z, ::AbstractBlock, u, t) = nothing
 
@@ -154,6 +167,14 @@ Called for a continuous block after every step the solver has completed, and on 
 sides of every jump. It may change `z`, and even its length, to remember the past.
 """
 accept!(z, ::AbstractBlock, x, u, t) = nothing
+
+"""
+    resume!(z, block, time_off)
+
+Called when the enabled [`Subsystem`](@ref) around a block runs again, after `time_off` seconds. A
+block that remembers times must move them on by that much, as if no time had passed.
+"""
+resume!(z, ::AbstractBlock, time_off) = nothing
 
 """
     linear_form(block)

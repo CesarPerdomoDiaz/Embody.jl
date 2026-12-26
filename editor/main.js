@@ -1,11 +1,11 @@
 import { call, sayGoodbye } from "./api.js";
 import { byId, html, toast } from "./dom.js";
-import { allBlocks, app, canRedo, canUndo, check, copySelection, deleteSelection, edit, emptyDocument, enter, flipSelection,
-  fullName, groupSelection, isDirty, isSubsystem, markSaved, paste, redo, replaceDocument, setRunProblems, settled, snapshot, undo, usedFromWorkspace } from "./model.js";
+import { allBlocks, app, ask, canRedo, canUndo, check, copySelection, deleteSelection, edit, emptyDocument, enter, flipSelection,
+  fullName, groupSelection, isDirty, isReference, isSubsystem, markSaved, paste, redo, replaceDocument, setRunProblems, settled, snapshot, undo, usedFromWorkspace } from "./model.js";
 import { addInMiddle, cancelGesture, draw, fit, onOpenBlock, zoom } from "./canvas.js";
 import { openAnalysis } from "./analysis.js";
 import { openDialog } from "./dialog.js";
-import { drawInspector } from "./inspector.js";
+import { drawInspector, onOpenReference } from "./inspector.js";
 import { anyOpen, keepScopes, openScope, setResults, setStale } from "./plot.js";
 import { thumbnail } from "./shapes.js";
 
@@ -106,7 +106,7 @@ async function run() {
   app.onChange();
   const model = essentials();
   try {
-    const answer = await call("simulate", { document: app.root });
+    const answer = await ask("simulate");
     if (answer.stopped) toast("Stopped.");
     else if (answer.problems) setRunProblems(answer.problems);
     else {
@@ -128,8 +128,13 @@ async function run() {
 onOpenBlock(block => {
   if (block.type === "Scope") openScope(fullName(block.name));
   else if (isSubsystem(block)) goTo([...app.path, block.name]);
+  else if (isReference(block) && block.file) openReference(block);
   else openDialog(block);
 });
+
+// Another model that this one uses. Its changes count here once it is saved.
+const openReference = guard(async block => { await ask("open_file", { file: block.file }); toast(`Opening ${block.file}…`); });
+onOpenReference(openReference);
 
 function group() {
   const { problem } = groupSelection();
@@ -142,8 +147,9 @@ const pickers = "showOpenFilePicker" in window;     // Edge and Chrome
 const fileTypes = { types: [{ description: "SimulationLink model", accept: { "application/toml": [".toml"] } }] };
 const mayDiscard = () => !isDirty() || confirm("Discard the unsaved changes to this model?");
 
-function show(doc, newFile) {
+function show(doc, newFile, place = newFile?.path ? "file" : "unknown") {
   file = newFile;
+  app.place = place;
   modelOfRun = null;
   setResults([]);
   keepScopes(new Set());
@@ -207,6 +213,7 @@ async function saveAs() {
     const state = snapshot();
     await writeTo(handle);
     file = { handle, name: handle.name };
+    app.place = "unknown";
     markSaved(state);
     toast("Saved.", 1.5);
   } else {
@@ -239,7 +246,7 @@ for (const [id, action] of Object.entries(actions)) byId(id).addEventListener("c
 byId("examples").addEventListener("change", guard(async event => {
   const name = event.target.value;
   event.target.value = "";
-  if (name && mayDiscard()) show((await call("example", { name })).document, null);
+  if (name && mayDiscard()) show((await call("example", { name })).document, null, "example");
 }));
 
 byId("stop-time").addEventListener("change", event => {

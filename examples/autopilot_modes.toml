@@ -1,0 +1,252 @@
+format_version = 1
+name = "autopilot_modes"
+
+[simulation]
+stop = 20.0
+
+[variables]
+elevator_effect = 3.0
+
+[[blocks]]
+name = "engage"
+type = "Step"
+time = 3.0
+
+[[blocks]]
+name = "pull"
+type = "Step"
+time = 0.5
+after = 2.0
+
+[[blocks]]
+name = "release"
+type = "Step"
+time = 1.5
+after = -2.0
+
+[[blocks]]
+name = "stick"
+type = "Sum"
+signs = "++"
+
+[[blocks]]
+name = "capture"
+type = "Subsystem"
+runs = "rising"
+
+[[blocks.blocks]]
+name = "pitch"
+type = "Inport"
+
+[[blocks.blocks]]
+name = "target"
+type = "Outport"
+
+[[blocks.connections]]
+from = "pitch.out"
+to = "target.in"
+
+[blocks.layout.pitch]
+x = 60
+y = 100
+
+[blocks.layout.target]
+x = 240
+y = 100
+
+[[blocks]]
+name = "error"
+type = "Sum"
+signs = "+-"
+
+[[blocks]]
+name = "hold"
+type = "Subsystem"
+runs = "enabled"
+states = "reset"
+outputs = "reset"
+
+[[blocks.blocks]]
+name = "error"
+type = "Inport"
+
+[[blocks.blocks]]
+name = "pid"
+type = "PID"
+Kp = 3.0
+Ki = 1.5
+Kd = 2.0
+filter = 50.0
+lower = -10.0
+upper = 10.0
+
+[[blocks.blocks]]
+name = "elevator"
+type = "Outport"
+
+[[blocks.connections]]
+from = "error.out"
+to = "pid.in"
+
+[[blocks.connections]]
+from = "pid.out"
+to = "elevator.in"
+
+[blocks.layout.error]
+x = 60
+y = 100
+
+[blocks.layout.pid]
+x = 170
+y = 90
+
+[blocks.layout.elevator]
+x = 300
+y = 100
+
+[[blocks]]
+name = "elevator"
+type = "Sum"
+signs = "++"
+
+[[blocks]]
+name = "gust"
+type = "Step"
+time = 8.0
+after = 1.0
+
+[[blocks]]
+name = "aircraft"
+type = "ModelReference"
+file = "parts/pitch_dynamics.toml"
+variables = { elevator_effect = { param = "elevator_effect" } }
+
+[[blocks]]
+name = "both"
+type = "Mux"
+inputs = 2
+
+[[blocks]]
+name = "pitch_and_target"
+type = "Scope"
+size = [2]
+
+[[blocks]]
+name = "elevator_view"
+type = "Scope"
+
+[[connections]]
+from = "engage.out"
+to = "capture.trigger"
+
+[[connections]]
+from = "engage.out"
+to = "hold.enable"
+
+[[connections]]
+from = "aircraft.theta"
+to = "capture.pitch"
+
+[[connections]]
+from = "capture.target"
+to = "error.in1"
+
+[[connections]]
+from = "aircraft.theta"
+to = "error.in2"
+
+[[connections]]
+from = "error.out"
+to = "hold.error"
+
+[[connections]]
+from = "pull.out"
+to = "stick.in1"
+
+[[connections]]
+from = "release.out"
+to = "stick.in2"
+
+[[connections]]
+from = "stick.out"
+to = "elevator.in1"
+
+[[connections]]
+from = "hold.elevator"
+to = "elevator.in2"
+
+[[connections]]
+from = "elevator.out"
+to = "aircraft.elevator"
+
+[[connections]]
+from = "gust.out"
+to = "aircraft.gust"
+
+[[connections]]
+from = "capture.target"
+to = "both.in1"
+
+[[connections]]
+from = "aircraft.theta"
+to = "both.in2"
+
+[[connections]]
+from = "both.out"
+to = "pitch_and_target.in"
+
+[[connections]]
+from = "elevator.out"
+to = "elevator_view.in"
+
+[layout.engage]
+x = 60
+y = 40
+
+[layout.pull]
+x = 60
+y = 330
+
+[layout.release]
+x = 60
+y = 410
+
+[layout.stick]
+x = 190
+y = 330
+
+[layout.capture]
+x = 190
+y = 150
+
+[layout.error]
+x = 340
+y = 160
+
+[layout.hold]
+x = 430
+y = 150
+
+[layout.elevator]
+x = 610
+y = 160
+
+[layout.gust]
+x = 610
+y = 300
+
+[layout.aircraft]
+x = 740
+y = 160
+
+[layout.both]
+x = 1010
+y = 60
+
+[layout.pitch_and_target]
+x = 1100
+y = 60
+
+[layout.elevator_view]
+x = 740
+y = 40

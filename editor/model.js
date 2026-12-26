@@ -12,8 +12,12 @@ export const app = {
   sharesWorkspace: false,
   selection: new Set(),     // block names
   wire: null,               // selected wire, named by the input it feeds
+  place: "unknown",         // where files the model uses are: "file" (beside it), "example" or "unknown"
   onChange: () => {},       // redraw everything
 };
+
+// Ask Julia something about the model.
+export const ask = (action, more = {}) => call(action, { document: app.root, is_example: app.place === "example", ...more });
 
 export function emptyDocument() {
   return { name: "untitled", simulation: { stop: 10 }, variables: {}, blocks: [], connections: [], layout: {} };
@@ -29,6 +33,11 @@ function levelAt(path) {
 export const prefixOf = path => path.map(name => name + "/").join("");
 export const fullName = name => prefixOf(app.path) + name;
 export const isSubsystem = block => block.type === "Subsystem";
+export const isReference = block => block.type === "ModelReference";      // a model in another file
+
+// The extra input that makes a subsystem run, or null if it always does.
+export const controlPort = block => !(isSubsystem(block) || isReference(block)) || (block.runs ?? "always") === "always" ? null
+  : block.runs === "enabled" ? "enable" : "trigger";
 
 export function* allBlocks(level = app.root, prefix = "") {
   for (const block of level.blocks) {
@@ -65,7 +74,8 @@ export const place = name => app.doc.layout[name] ??= { x: 0, y: 0 };
 export function portsOf(block) {
   if (isSubsystem(block)) {
     const inner = type => block.blocks.filter(b => b.type === type).map(b => ({ name: b.name, size: Array.isArray(b.size) ? b.size : [] }));
-    return { inputs: inner("Inport"), outputs: inner("Outport") };
+    const control = controlPort(block);
+    return { inputs: [...inner("Inport"), ...(control ? [{ name: control, size: [] }] : [])], outputs: inner("Outport") };
   }
   return app.ports[fullName(block.name)] ?? typeOf(block)?.ports ?? { inputs: [], outputs: [] };
 }
@@ -178,7 +188,7 @@ function scheduleCheck() {
 export async function check() {
   const number = checkNumber;
   try {
-    const answer = await call("check", { document: app.root });
+    const answer = await ask("check");
     if (number !== checkNumber) return;     // the model has changed since
     Object.assign(app.ports, answer.blocks);
     if (JSON.stringify(answer.workspace) !== JSON.stringify(app.workspace)) lastRun.number = -1;
@@ -191,9 +201,14 @@ export async function check() {
   app.onChange();
 }
 
+// Every { param } in the settings of a block, also among the values given to another model.
+export const usesOfVariables = block => Object.entries(block)
+  .flatMap(([key, value]) => key === "variables" && isReference(block) ? Object.values(value ?? {}) : [value])
+  .filter(value => typeof value?.param === "string");
+
 // The workspace variables this model uses. Its own variables come first.
 export function usedFromWorkspace() {
-  const wanted = new Set([...allBlocks()].flatMap(({ block }) => Object.values(block).map(v => v?.param)));
+  const wanted = new Set([...allBlocks()].flatMap(({ block }) => usesOfVariables(block).map(v => v.param)));
   return app.workspace.filter(v => wanted.has(v.name) && !(v.name in app.root.variables));
 }
 
@@ -314,7 +329,7 @@ async function applySettings(name, values) {
   Object.assign(block, JSON.parse(before));
   let ports, problems = [];
   try {
-    const answer = await call("check", { document: trial });
+    const answer = await ask("check", { document: trial });
     ports = answer.blocks[full];
     problems = answer.problems.filter(p => p.level === "error" && p.blocks.includes(full)).map(p => p.message);
   } catch { /* the normal check after the edit reports this */ }

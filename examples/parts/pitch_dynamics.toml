@@ -1,0 +1,118 @@
+format_version = 1
+name = "pitch_dynamics"
+
+[variables]
+elevator_effect = 2.0
+pitch_damping = 1.0
+
+[[blocks]]
+name = "elevator"
+type = "Inport"
+
+[[blocks]]
+name = "gust"
+type = "Inport"
+
+[[blocks]]
+name = "effect"
+type = "Gain"
+k = { param = "elevator_effect" }
+
+[[blocks]]
+name = "moment"
+type = "Sum"
+signs = "++-"
+
+[[blocks]]
+name = "rate"
+type = "Integrator"
+
+[[blocks]]
+name = "damping"
+type = "Gain"
+k = { param = "pitch_damping" }
+
+[[blocks]]
+name = "pitch"
+type = "Integrator"
+
+[[blocks]]
+name = "theta"
+type = "Outport"
+
+[[blocks]]
+name = "q"
+type = "Outport"
+
+[[connections]]
+from = "elevator.out"
+to = "effect.in"
+
+[[connections]]
+from = "gust.out"
+to = "moment.in1"
+
+[[connections]]
+from = "effect.out"
+to = "moment.in2"
+
+[[connections]]
+from = "damping.out"
+to = "moment.in3"
+
+[[connections]]
+from = "moment.out"
+to = "rate.in"
+
+[[connections]]
+from = "rate.out"
+to = "damping.in"
+
+[[connections]]
+from = "rate.out"
+to = "pitch.in"
+
+[[connections]]
+from = "pitch.out"
+to = "theta.in"
+
+[[connections]]
+from = "rate.out"
+to = "q.in"
+
+[layout.elevator]
+x = 40
+y = 110
+
+[layout.gust]
+x = 40
+y = 40
+
+[layout.effect]
+x = 130
+y = 100
+
+[layout.moment]
+x = 240
+y = 100
+
+[layout.rate]
+x = 330
+y = 100
+
+[layout.damping]
+x = 320
+y = 190
+flipped = true
+
+[layout.pitch]
+x = 440
+y = 100
+
+[layout.theta]
+x = 550
+y = 110
+
+[layout.q]
+x = 550
+y = 200

@@ -46,8 +46,9 @@ end
 # Numbers of the blocks whose outputs block `i` needs before it can run.
 function feedthrough_sources(m::Model, i)
     ft = feedthrough(m.blocks[i])
-    return unique(m.sources[(i, p)][1] for p in eachindex(ft)
-        if ft[p] && haskey(m.sources, (i, p)))
+    found = Int[m.sources[(i, p)][1] for p in eachindex(ft) if ft[p] && haskey(m.sources, (i, p))]
+    haskey(m.gates, i) && push!(found, m.gates[i])      # whether it runs at all
+    return unique!(found)
 end
 
 # Every block still waiting needs another waiting block, so following those

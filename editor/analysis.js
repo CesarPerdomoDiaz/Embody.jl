@@ -1,7 +1,7 @@
 // The "Trim and linearise" window. Its choices are part of the model, as `analysis`.
 import { call } from "./api.js";
 import { byId, html, toast } from "./dom.js";
-import { allBlocks, app, edit, settled } from "./model.js";
+import { allBlocks, app, ask, edit, settled } from "./model.js";
 import { responsePlots } from "./responses.js";
 import { formatValue, parseValue } from "./values.js";
 
@@ -100,7 +100,7 @@ export function openAnalysis(onProblems) {
     say(html("p", {}, "Working…"));
     try {
       await settled();
-      const answer = await call(action, { document: app.root });
+      const answer = await ask(action);
       if (answer.problems) {
         onProblems(answer.problems);
         complain(answer.problems.map(p => (p.blocks.length === 1 ? p.blocks[0] + ": " : "") + p.message).join(". "));

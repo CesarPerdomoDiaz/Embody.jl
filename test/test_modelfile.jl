@@ -241,4 +241,12 @@ struct Unregistered <: AbstractBlock end
     @test_throws "cannot be called `type`" Setting("type", :number, 1, "")
 end
 
+@testset "the block reference is current" begin
+    docs = joinpath(pkgdir(SimulationLink), "docs")
+    include(joinpath(docs, "make_blocks.jl"))
+    # Git may have changed the line endings.
+    @test replace(read(joinpath(docs, "blocks.md"), String), "\r\n" => "\n") ==
+        Base.invokelatest(Base.invokelatest(getglobal, @__MODULE__, :block_reference))
+end
+
 end

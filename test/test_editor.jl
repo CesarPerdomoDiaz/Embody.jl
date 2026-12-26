@@ -212,13 +212,17 @@ end
 @testset "examples run" begin
     for name in example_names()
         _, r = call(session, "example", Dict("name" => name))
-        _, r = call(session, "simulate", r)
+        _, r = call(session, "simulate", merge(r, Dict("is_example" => true)))
         @test !isempty(r["scopes"])
         # Every example settles on its target.
         lines = r["scopes"][1]["lines"]
-        @test lines[end]["values"][end] ≈ Dict("feedback_loop" => 1, "motor_speed" => 10, "digital_motor_control" => 100, "aircraft_trim_harness" => 60, "six_dof_aircraft" => 53.64)[name] rtol = 0.02
+        @test lines[end]["values"][end] ≈ Dict("feedback_loop" => 1, "motor_speed" => 10, "digital_motor_control" => 100, "aircraft_trim_harness" => 60, "autopilot_modes" => 5.154, "six_dof_aircraft" => 53.64)[name] rtol = 0.02
     end
     @test call(session, "example", Dict("name" => "../Project"))[1] == 400
+    # Another model can be opened from this one, but not just any file.
+    status, r = call(session, "open_file", Dict("file" => "none.toml", "is_example" => true))
+    @test status == 400 && occursin("no file `none.toml`", r["error"])
+    @test call(session, "open_file", Dict("file" => "autopilot_modes.jl", "is_example" => true))[1] == 400
 end
 
 finally

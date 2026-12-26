@@ -84,6 +84,8 @@ function outputs!(y, b::RateLimiter, x, z, u, t)
     return nothing
 end
 
+resume!(z, ::RateLimiter, time_off) = (z[1] += time_off; nothing)
+
 condition_count(b::RateLimiter) = prod(b.size)
 function limited(b::RateLimiter, z, k, u, t)
     t > z[1] || return z[2k+1] > 0      # no time has passed, so nothing has changed
@@ -146,6 +148,12 @@ function accept!(z, b::TimeDelay, x, u, t)
     push!(z, t, jumps)
     append!(z, vec(u[1]))
     return nothing
+end
+
+function resume!(z, b::TimeDelay, time_off)
+    for k in 1:entry_length(b):length(z)
+        z[k] += time_off
+    end
 end
 
 # The last entry at or before time t, or 0.

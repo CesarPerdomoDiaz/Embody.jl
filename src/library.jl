@@ -12,6 +12,7 @@ editor. `kind` says how the value is written:
 - `:text`: text
 - `:choice`: one of `options`
 - `:function`: the name of a function in the Julia workspace
+- `:variables`: a table of names and their values, each a number, vector, matrix or variable
 
 A `default` of `nothing` means the block works the value out by itself.
 """
@@ -24,7 +25,7 @@ struct Setting
     options::Vector{String}
 
     function Setting(name, kind, default, help; label = name, options = String[])
-        kind in (:number, :size, :parts, :text, :choice, :function) || throw(ArgumentError("unknown setting kind `$kind`"))
+        kind in (:number, :size, :parts, :text, :choice, :function, :variables) || throw(ArgumentError("unknown setting kind `$kind`"))
         name in ("name", "type") && throw(ArgumentError("a setting cannot be called `$name`"))
         return new(name, kind, default, help, label, options)
     end
@@ -71,6 +72,7 @@ function find_block_type(name)
     return LIBRARY[k]
 end
 
+find_block_type(b::Subsystem) = find_block_type(isempty(b.file) ? "Subsystem" : "ModelReference")
 function find_block_type(b::AbstractBlock)
     k = findfirst(t -> b isa t.type, LIBRARY)
     k === nothing && throw(ArgumentError("blocks of type `$(nameof(typeof(b)))` cannot be " *
@@ -146,11 +148,12 @@ register_block!(ZeroOrderHold; category = "Sampled", summary = "Samples its inpu
     build = (period, size) -> ZeroOrderHold(period; size),
     values = b -> (Float64(b.rate.period), b.size))
 
+trigger_period_setting() = Setting("period", :number, 0.1, "Seconds between samples, or 0 inside a triggered subsystem, to run at each trigger"; label = "Sample time (s)")
 register_block!(UnitDelay; category = "Sampled", summary = "Outputs its input from one sample earlier",
-    settings = [period_setting(),
+    settings = [trigger_period_setting(),
         Setting("x0", :number, 0.0, "First output, which also sets the signal size"; label = "Initial condition")],
     build = (period, x0) -> UnitDelay(period; x0),
-    values = b -> (Float64(b.rate.period), b.x0))
+    values = b -> (period_of(b.rate), b.x0))
 
 # Short forms that `StateSpace` reads back as the same matrix.
 one_number(v) = length(v) == 1 ? only(v) : v
@@ -266,14 +269,14 @@ register_block!(DiscreteIntegrator; category = "Sampled", summary = "Adds up its
 
 register_block!(DiscreteTransferFunction; category = "Sampled", summary = "A sampled linear system in powers of z",
     settings = [Setting("num", :number, [1.0], "Highest power of z first"; label = "Numerator coefficients"),
-        Setting("den", :number, [1.0, -0.5], "Highest power of z first"; label = "Denominator coefficients"), period_setting()],
-    build = DiscreteTransferFunction, values = b -> (b.system.num, b.system.den, Float64(b.rate.period)))
+        Setting("den", :number, [1.0, -0.5], "Highest power of z first"; label = "Denominator coefficients"), trigger_period_setting()],
+    build = DiscreteTransferFunction, values = b -> (b.system.num, b.system.den, period_of(b.rate)))
 
 state_space = find_block_type("StateSpace")
 register_block!(DiscreteStateSpace; category = "Sampled", summary = "A sampled linear system given by A, B, C and D",
-    settings = [Setting("A", :number, 0.5, state_space.settings[1].help); state_space.settings[2:end]; period_setting()],
+    settings = [Setting("A", :number, 0.5, state_space.settings[1].help); state_space.settings[2:end]; trigger_period_setting()],
     build = (A, B, C, D, x0, period) -> DiscreteStateSpace(A, B, C, D, period; x0),
-    values = b -> (state_space.values(b.system)..., Float64(b.rate.period)))
+    values = b -> (state_space.values(b.system)..., period_of(b.rate)))
 
 # ---- Limits, logic and tables ----
 
@@ -337,14 +340,24 @@ sized_block(Inport; category = "Subsystems", summary = "An input of a subsystem,
 sized_block(Outport; category = "Subsystems", summary = "An output of a subsystem, or of the whole model")
 
 # The contents of a subsystem are not settings; model files treat them separately.
-function example_subsystem()
+running_settings() = (choice("runs", "always", RUNS, "enabled: while the enable input is above 0. rising, falling, either: once each time the trigger input crosses 0 that way", "Runs"),
+    choice("states", "held", HELD, "If enabled: whether states are held or start afresh when it is enabled again", "States when enabled again"),
+    choice("outputs", "held", HELD, "If enabled: whether outputs are held or become 0 while it is off", "Outputs while off"))
+function example_subsystem(runs, states, outputs)
     m = Model("subsystem")
     add!(m, "in1", Inport())
     add!(m, "out1", Outport())
-    return Subsystem(connect!(m, "in1.out" => "out1.in"))
+    return Subsystem(connect!(m, "in1.out" => "out1.in"); runs, states, outputs)
 end
 register_block!(Subsystem; category = "Subsystems", summary = "A diagram inside a block",
-    build = example_subsystem, values = b -> ())
+    settings = [running_settings()...], build = example_subsystem, values = b -> (b.runs, b.states, b.outputs))
+# Building it needs to know where the file is, so model files treat that separately too.
+register_block!(Subsystem; name = "ModelReference", category = "Subsystems", summary = "A model from a file of its own, which many models can use",
+    settings = [Setting("file", :text, "", "Such as engine.toml, in the same folder as this model"; label = "Model file"),
+        Setting("variables", :variables, Dict{String,Any}(), "New values for variables of that model, such as mass = 5, K = Kp"; label = "Variables"),
+        running_settings()...],
+    build = (file, variables, runs, states, outputs) -> Subsystem(Model("model"); runs, states, outputs, file, variables),
+    values = b -> (b.file, b.variables, b.runs, b.states, b.outputs))
 
 register_block!(ToWorkspace; category = "Viewing", summary = "Stores a signal in a Julia variable after a run",
     settings = [Setting("variable", :text, "signal", "Holds time and values"; label = "Variable name"), size_setting()],

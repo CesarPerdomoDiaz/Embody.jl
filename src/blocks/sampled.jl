@@ -22,20 +22,21 @@ outputs!(y, ::ZeroOrderHold, x, z, u, t) = (copyto!(y[1], u[1]); nothing)
     UnitDelay(period; x0 = 0.0)
 
 Runs every `period` seconds and outputs the value its input had one sample earlier.
-The first output is `x0`, which also sets the signal size.
+The first output is `x0`, which also sets the signal size. Inside a triggered
+[`Subsystem`](@ref), use a period of 0: it then runs at each trigger.
 
 Its output never depends immediately on its input, so it can also break an
 algebraic loop.
 
 Ports: input `in` and output `out`, both the size of `x0`.
 """
-struct UnitDelay{V} <: AbstractBlock
-    rate::Periodic
+struct UnitDelay{R<:SampleTime,V} <: AbstractBlock
+    rate::R
     x0::V
 
     function UnitDelay(period::Real; x0::Union{Real,AbstractArray{<:Real}} = 0.0)
-        v = parameter(x0)
-        return new{typeof(v)}(Periodic(period), v)
+        rate, v = periodic_or_triggered(period), parameter(x0)
+        return new{typeof(rate),typeof(v)}(rate, v)
     end
 end
 
@@ -120,15 +121,16 @@ end
 
 A sampled linear system given by the coefficients of its transfer function, highest
 power of `z` first: `DiscreteTransferFunction([1], [1, -0.9], 0.1)` is `1 / (z - 0.9)`,
-or `y[k] = 0.9 y[k-1] + u[k-1]`. All states start at zero.
+or `y[k] = 0.9 y[k-1] + u[k-1]`. All states start at zero. A period of 0 means at each
+trigger, inside a triggered [`Subsystem`](@ref).
 
 Ports: input `in` and output `out`, both scalars.
 """
-struct DiscreteTransferFunction{F<:TransferFunction} <: AbstractBlock
+struct DiscreteTransferFunction{F<:TransferFunction,R<:SampleTime} <: AbstractBlock
     system::F
-    rate::Periodic
+    rate::R
 end
-DiscreteTransferFunction(num, den, period::Real) = DiscreteTransferFunction(TransferFunction(num, den), Periodic(period))
+DiscreteTransferFunction(num, den, period::Real) = DiscreteTransferFunction(TransferFunction(num, den), periodic_or_triggered(period))
 
 """
     DiscreteStateSpace(A, B, C, D, period; x0 = 0)
@@ -138,15 +140,16 @@ A sampled linear system in state-space form, starting from the state `x0`:
     x[k+1] = A x[k] + B u[k]
     y[k]   = C x[k] + D u[k]
 
-The matrices follow the same rules as in [`StateSpace`](@ref).
+The matrices follow the same rules as in [`StateSpace`](@ref). A period of 0 means at each
+trigger, inside a triggered [`Subsystem`](@ref).
 
 Ports: input `in` and output `out`. A single input or output is a scalar.
 """
-struct DiscreteStateSpace{F<:StateSpace} <: AbstractBlock
+struct DiscreteStateSpace{F<:StateSpace,R<:SampleTime} <: AbstractBlock
     system::F
-    rate::Periodic
+    rate::R
 end
-DiscreteStateSpace(A, B, C, D, period::Real; x0 = 0.0) = DiscreteStateSpace(StateSpace(A, B, C, D; x0), Periodic(period))
+DiscreteStateSpace(A, B, C, D, period::Real; x0 = 0.0) = DiscreteStateSpace(StateSpace(A, B, C, D; x0), periodic_or_triggered(period))
 
 # The continuous blocks compute "rate of change = A x + B u". Here the same sum is the
 # next state.

@@ -22,12 +22,14 @@ struct Model
     numbers::Dict{String,Int}           # block name => block number
     sources::Dict{PortIndex,PortIndex}  # input => the output that drives it
     points::Vector{LinearPoint}         # marked for `linearise`
+    # In a flat model: a block inside an enabled or triggered subsystem => its `GateControl`.
+    gates::Dict{Int,Int}
 end
 
 Model(name::AbstractString) =
-    Model(name, String[], AbstractBlock[], Dict{String,Int}(), Dict{PortIndex,PortIndex}(), LinearPoint[])
+    Model(name, String[], AbstractBlock[], Dict{String,Int}(), Dict{PortIndex,PortIndex}(), LinearPoint[], Dict{Int,Int}())
 
-Base.copy(m::Model) = Model(m.name, copy(m.names), copy(m.blocks), copy(m.numbers), copy(m.sources), copy(m.points))
+Base.copy(m::Model) = Model(m.name, copy(m.names), copy(m.blocks), copy(m.numbers), copy(m.sources), copy(m.points), copy(m.gates))
 
 """
     setlinio!(model, points)
@@ -65,7 +67,7 @@ function add!(m::Model, name::AbstractString, block::AbstractBlock)
     return m
 end
 
-add!(m::Model, name::AbstractString, inner::Model) = add!(m, name, Subsystem(copy(inner)))
+add!(m::Model, name::AbstractString, inner::Model; options...) = add!(m, name, Subsystem(copy(inner); options...))
 
 """
     connect!(model, "block.port" => "block.port")
@@ -101,14 +103,17 @@ end
 
 Return `true` if every input is connected and there is no algebraic loop.
 Otherwise throw an `ArgumentError` listing all the unconnected inputs, or naming
-the blocks in a loop.
+the blocks in a loop, or those that cannot be in a triggered subsystem.
 """
 function check_model(m::Model)
     missing_inputs = ["$prefix$(level.names[i]).$(inports(level.blocks[i])[j].name)"
         for (level, prefix) in all_levels(m) for (i, j) in unconnected_inputs(level)]
     isempty(missing_inputs) || throw(ArgumentError(
         "model $(repr(m.name)) has unconnected inputs: $(quoted_list(missing_inputs; limit = typemax(Int)))"))
-    sorted_blocks(flatten(m)[1])
+    flat, _ = flatten(m)
+    misplaced = misplaced_blocks(flat)
+    isempty(misplaced) || throw(ArgumentError(join(("block `$name`: $reason" for (name, reason) in misplaced), "\n")))
+    sorted_blocks(flat)
     return true
 end
 

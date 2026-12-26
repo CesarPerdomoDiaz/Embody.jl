@@ -57,10 +57,10 @@ function trim_document(m, doc, workspace)
 end
 
 # Do what `action` asks, and describe the result for the page.
-function analyse_document(s::EditorSession, doc, action)
-    checked = check_document(doc, s.workspace)
+function analyse_document(s::EditorSession, doc, action, place = Place())
+    checked = check_document(doc, s.workspace, place)
     isempty(checked.problems) || return (; checked.problems)
-    m, _ = build_model(doc; s.workspace)
+    m, _ = build_model(doc; s.workspace, place)
     isempty(m.blocks) && return (; error = "the model is empty")
     try
         settings = get_analysis(doc)

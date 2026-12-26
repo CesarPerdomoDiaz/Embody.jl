@@ -37,6 +37,19 @@ function parseParts(text) {
   throw new Error("write a count such as 3, or sizes such as [[3], []]");
 }
 
+// "mass = 5, K = Kp, A = [1, 2]"
+function parseVariables(text) {
+  const result = {};
+  for (const part of text.split(/,(?![^[]*\])/).filter(part => part.trim())) {
+    const [, name, value] = part.match(/^([^=]*)=(.*)$/s) ?? [];
+    if (!NAME.test(name?.trim() ?? "") || !value.trim()) throw new Error("write names and values such as mass = 5, K = Kp");
+    result[name.trim()] = parseValue(value, "number");
+  }
+  return result;
+}
+
+export const placeholder = setting => setting.kind === "size" ? (setting.default === null ? "automatic" : "scalar") : "";
+
 // Returns undefined for a blank, meaning "use the default".
 export function parseValue(text, kind) {
   text = text.trim();
@@ -44,12 +57,14 @@ export function parseValue(text, kind) {
   if (["text", "choice", "function"].includes(kind)) return text;
   if (kind === "size") return parseSize(text);
   if (kind === "parts") return parseParts(text);
+  if (kind === "variables") return parseVariables(text);
   if (NAME.test(text) && !SPECIAL.includes(text.toLowerCase())) return { param: text };
   return parseNumber(text);
 }
 
 export function formatValue(value, kind) {
   if (value == null) return "";
+  if (kind === "variables") return Object.entries(value).map(([name, v]) => `${name} = ${formatValue(v)}`).join(", ");
   if (Array.isArray(value)) {
     if (kind === "parts") return JSON.stringify(value);
     if (kind === "size") return value.length === 0 ? "" : value.length === 1 ? String(value[0]) : `[${value.join(", ")}]`;

@@ -31,9 +31,9 @@ function check_structure(b::AbstractBlock)
 
     st = sample_time(b)
     st isa SampleTime ||
-        block_problem(b, "`sample_time` must be `Continuous()` or `Periodic(period)`")
-    st isa Periodic && !isempty(x) &&
-        block_problem(b, "a periodic block cannot have continuous states")
+        block_problem(b, "`sample_time` must be `Continuous()`, `Periodic(period)` or `Triggered()`")
+    st isa Continuous || isempty(x) ||
+        block_problem(b, "a sampled block cannot have continuous states")
     return nothing
 end
 

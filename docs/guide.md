@@ -1,0 +1,335 @@
+# User guide
+
+How to build, simulate and analyse models with SimulationLink. For installation, see the
+[README](../README.md#install). For every block with its ports and settings, see the
+[block reference](blocks.md).
+
+- [Your first model](#your-first-model)
+- [Working in the editor](#working-in-the-editor)
+- [Variables and the Julia workspace](#variables-and-the-julia-workspace)
+- [Models in Julia code](#models-in-julia-code)
+- [Your own calculations](#your-own-calculations)
+- [Subsystems](#subsystems)
+- [Sampled systems](#sampled-systems)
+- [Keeping signals](#keeping-signals)
+- [Choosing a solver](#choosing-a-solver)
+- [Trim and linearise](#trim-and-linearise)
+- [Working from a script, as with Simulink](#working-from-a-script-as-with-simulink)
+- [Examples](#examples)
+- [When something goes wrong](#when-something-goes-wrong)
+
+## Your first model
+
+This builds a control loop: a PID controller that makes a slow system follow a step.
+
+1. At the Julia prompt, open the editor on a new file. It is created when you first save.
+
+   ```julia
+   using SimulationLink
+   open_editor("first_loop.toml")
+   ```
+
+2. Drag these blocks from the library on the left onto the canvas, from left to right:
+   `Step`, `Sum`, `PID`, `TransferFunction` and `Scope`. Typing in the search box finds a block.
+3. Click the `Sum` and set **List of signs** to `+-` in the panel on the right, so that it subtracts
+   its second input.
+4. Drag from port to port to connect them: `Step` to the first input of `Sum`, `Sum` to `PID`, `PID` to
+   `TransferFunction`, and `TransferFunction` to `Scope`. For the feedback, also connect
+   the output of `TransferFunction` to the second input of `Sum`, which is below the circle.
+5. Click the `PID` and set **Proportional gain** to `4`.
+6. Press **Run**. A scope window opens. The output rises after 1 second, but only to 0.8: a proportional
+   controller alone leaves an error.
+7. Set **Integral gain** to `3` and run again. Now the output reaches 1.
+8. Press **Ctrl+S** to save.
+
+## Working in the editor
+
+Problems are listed under the diagram as you work. Click one to see the block it is about. The
+model runs once there are none.
+
+| To | Do |
+|---|---|
+| Add a block | Drag it from the library, or click it there |
+| Connect | Drag from port to port. An output can feed many inputs, but an input has one source |
+| Change settings | Click a block and use the panel on the right, or double-click the block |
+| See a signal | Connect it to a `Scope`, run, and double-click the scope |
+| Select several blocks | Shift+click, or drag around them |
+| Move the view, zoom | Right-drag, mouse wheel |
+| Fit the model in the window | Space |
+| Flip a block | F |
+| Group blocks into a subsystem | Ctrl+G |
+| Go into a subsystem, and out | Double-click, Esc |
+| Copy, paste, duplicate | Ctrl+C, Ctrl+V, Ctrl+D |
+| Undo, redo | Ctrl+Z, Ctrl+Y |
+| Run | Ctrl+Enter |
+| Open, save, save as | Ctrl+O, Ctrl+S, Ctrl+Shift+S |
+
+Write a vector as `[1, 2, 3]` and a matrix as `[1, 2; 3, 4]`. A setting can be a number or the name of a variable, but not
+a calculation such as `2*pi`. Every signal has a size, one number unless you set another one on the block,
+and connected ports must have the same size.
+
+## Variables and the Julia workspace
+
+Type the name of a variable in any setting, such as `Kp`. It is looked for in this order:
+
+1. the **model variables**, in the panel on the right when nothing is selected. They are saved in the file;
+2. the variables you have defined at the Julia prompt.
+
+```julia
+Kp = 3                  # type Kp in a block to use it; run again after changing it
+out.time                # after a run, `out` holds the results
+out["scope.in"]         # the signal shown by the scope named "scope"
+```
+
+Store the values a model needs in the model if others should be able to run it. Each run
+replaces `out`, so copy it to another name to compare two runs.
+
+## Models in Julia code
+
+Everything the editor does is also available in code, and both use the same files.
+
+```julia
+m = Model("ramp")
+add!(m, "step", Step(time = 1))
+add!(m, "x", Integrator())
+add!(m, "scope", Scope())
+connect!(m, "step.out" => "x.in")
+connect!(m, "x.out" => "scope.in")
+
+result = simulate(m; stop = 5)
+result["scope.in"][end]                 # 4.0
+save_model("ramp.toml", m)
+```
+
+A file can be loaded, or simulated directly with other values for its variables:
+
+```julia
+m = load_model("motor.toml"; Kp = 3)
+out = simulate("motor.toml"; stop = 5, parameters = (Kp = 3,))
+```
+
+A signal is named `block.port`, or just `block` if that is clear. Where a signal jumps,
+the time appears twice in the result, with the values before and after.
+
+## Your own calculations
+
+For one line, type it into a `Formula` block, such as `0.5 * rho * V^2 * S` with the
+inputs `rho, V, S`. For anything longer, write a Julia function and give its name to a
+`JuliaFunction` block, which works like the MATLAB Function block:
+
+```julia
+function lift(V, alpha)
+    q = 0.5 * 1.225 * V^2
+    return 16 * q * 5.7 * alpha, q      # two outputs: L, q
+end
+```
+
+The function stays in your own Julia session or file. A model stores only its name, so
+opening a model from someone else never runs code that came with it.
+
+## Subsystems
+
+Select blocks and press **Ctrl+G** to put them into one block. Double-click it to go
+inside, and use the path above the diagram to come back. In code, build a model with
+`Inport` and `Outport` blocks and `add!` it to another. Signals inside are named by
+their path: `out["controller/gain.out"]`.
+
+### Running only some of the time
+
+Select a subsystem and change **Runs** in the panel on the right. It then gets one more input, on top:
+
+- **enabled**: it runs while that input is above 0. While off, its states are held. Its
+  outputs are held too, or become 0. When enabled again it continues, or starts afresh.
+- **rising**, **falling** or **either**: it runs once each time that input crosses 0 that way,
+  and holds its outputs in between.
+
+```julia
+add!(m, "hold", controller; runs = "enabled", states = "reset", outputs = "reset")
+connect!(m, "engage.out" => "hold.enable")          # or "hold.trigger"
+```
+
+A triggered subsystem cannot contain blocks that depend on time, such as an `Integrator`. For
+memory, use a `UnitDelay` with a sample time of 0, which then runs at each trigger.
+
+### Using a model in many places
+
+A `ModelReference` block uses a model from a file of its own. Change that file, and every model
+that uses it follows at its next run. Its `Inport` and `Outport` blocks become the ports, and
+its variables can be given other values in each place:
+
+```julia
+add!(m, "left", ModelReference("engine.toml"; variables = (max_thrust = 900,)))
+add!(m, "right", ModelReference("engine.toml"))
+```
+
+In the editor, type the file name in the block's settings, relative to the folder of the model.
+Double-click the block to open that file in a window of its own. Start the editor with
+`open_editor("model.toml")`, so that it knows the folder.
+
+**Examples → autopilot modes** shows all three: an aircraft from its own file, an autopilot that is
+enabled in flight, and a triggered part that stores the pitch angle to hold at that moment.
+
+## Sampled systems
+
+Digital controllers run at fixed times. Sampled blocks, such as `UnitDelay`, `DiscreteIntegrator` and
+`PID` with a sample time, run every **Sample time** seconds and hold their outputs in between. Blocks with
+different sample times, and continuous ones, can be mixed in one model.
+
+- To read a continuous signal at the rate of a controller, use a `ZeroOrderHold`.
+- To make a value depend on the last sample, use a `UnitDelay`.
+- With a fixed-step solver, the step must divide every sample time.
+
+## Keeping signals
+
+A `ToWorkspace` block stores a signal in a variable of its own after a run. In code,
+`simulate(m; stop = 5, save = ["x.out"])` keeps only the signals you name, and
+`save_csv("run.csv", result)` writes them to a file.
+
+## Choosing a solver
+
+By default the solver chooses its steps to meet an error tolerance. If a run is slow
+because the model mixes very fast and very slow parts, such as a quick actuator on a slow
+aircraft, choose **Variable: stiff** in the toolbar, or in code:
+
+```julia
+simulate(m; stop = 5, method = "stiff")
+```
+
+It can be 100 times faster on such a model, and is slower on others. Try both if unsure.
+It is like `ode15s` or `ode23t` in Simulink.
+
+For steps of equal
+length, choose a fixed solver and a step in the toolbar, or in code:
+
+```julia
+simulate(m; stop = 5, step = 0.001, method = "rk4")     # or "heun", "euler"
+```
+
+The error is then not controlled, so compare with a shorter step.
+
+## Trim and linearise
+
+**Trim** finds a steady operating point, and **linearise** gives the matrices `A`, `B`, `C`
+and `D` for small changes about it. Use **Trim / linearise** in the toolbar, or code:
+
+```julia
+examples = joinpath(pkgdir(SimulationLink), "examples")     # the models that come with the package
+m = load_model(joinpath(examples, "digital_motor_control.toml"))
+p = trim(m; free = ["target.out"], targets = ["motor.speed" => 90])
+p["controller.voltage"]                                 # what it takes to hold 90 rad/s
+
+plant = linearise(m, "controller.voltage", "motor.speed"; at = p, open_loop = true)
+plant.A, plant.poles
+simulate(m; from = p, stop = 2)                         # a run beginning there
+```
+
+**Bode and step plots** of the linear model appear in the same window. Point at a curve to read
+it. In code, the numbers come from:
+
+```julia
+r = frequency_response(plant)      # r.frequency (rad/s), r.magnitude (dB), r.phase (degrees)
+s = step_response(plant)           # s.time, s.response
+r.magnitude[:, 1, 1]               # first output, first input
+```
+
+A step is 1 in the input's own unit, so 1 radian for an elevator, and the linear model does not know that this is
+far too much. Scale the result: 0.01 radian gives 0.01 times the curve.
+
+`Inport` and `Outport` blocks in the top diagram mark the inputs and outputs of the whole
+model, so that `linearise(m; at = p)` needs no names. An `Inport` there is 0 in a run,
+unless trim or your script gives it a value.
+
+## Working from a script, as with Simulink
+
+Build a harness: a diagram with an `Inport` for each input of your system and an `Outport`
+for each output. Right-click a wire to mark it as a **linear analysis point**. Then do the
+rest in a script, by the name of the file:
+
+```julia
+harness = joinpath(pkgdir(SimulationLink), "examples", "aircraft_trim_harness.toml")
+parameters = (mass = 1200,)                      # replaces values for these calls only
+
+spec = operspec(harness; parameters)
+spec.states["aircraft/altitude"].known = true    # keep the value in the model
+spec.outputs["speed"].y = 60                     # wanted
+spec.outputs["speed"].known = true
+spec.inputs["throttle"].min = 0                  # limits
+spec.inputs["throttle"].max = 1
+op = findop(harness, spec; parameters)           # shows a report
+
+sys = linearise(harness, op; parameters)         # between the marked points
+
+t = 0:0.02:20
+u = [op["elevator"] + (1 <= x < 2 ? -0.01 : 0.0) for x in t]
+out = sim(harness; inputs = ["elevator" => (t, u)], from = op, stop = 20, parameters)
+out["speed"]
+```
+
+[examples/aircraft_trim.jl](../examples/aircraft_trim.jl) is this as a full script.
+
+[examples/six_dof_aircraft.jl](../examples/six_dof_aircraft.jl) does the same for a full
+six degree of freedom aircraft, wired up from basic blocks only. It trims level flight and
+a banked turn, finds the natural motions of the aircraft, and flies an aileron input. To look
+at the diagram, open the editor and pick **Examples → six dof aircraft**. The motions agree with
+published values within 1%. The effects of the controls are typical values, not measured ones.
+
+| MATLAB | SimulationLink |
+|---|---|
+| `opspec = operspec(mdl)` | `spec = operspec(mdl)` |
+| `opspec.States(1).SteadyState = false` | `spec.states["block"].steady = false` |
+| `opspec.Inputs(1).Known = true` | `spec.inputs["throttle"].known = true` |
+| `opspec.Outputs(1).y = 60; ...Known = true` | `spec.outputs["speed"].y = 60; ....known = true` |
+| `addoutputspec(opspec, block, port)` | `addoutputspec!(spec, mdl, "block.out")` |
+| `[op, report] = findop(mdl, opspec)` | `op = findop(mdl, spec)`, then `op.report` and `op.converged` |
+| `op = findop(mdl, 5)` | `op = findop(mdl, 5)` |
+| `io(1) = linio('mdl/block', 1, 'openinput')` | `io = [linio("block", "openinput"), ...]` |
+| `setlinio(mdl, io)`, `getlinio(mdl)` | the same on a loaded model: `setlinio!(m, io)`, `getlinio(m)` |
+| `sys = linearize(mdl, io, op)` | `sys = linearise(mdl, io, op)`, or `linearize` |
+| `bode(sys)`, `step(sys)` | `frequency_response(sys)`, `step_response(sys)`, or the plots in the editor |
+| `in = in.setExternalInput([t u])` | `sim(mdl; inputs = [t u])`, or by name |
+| `in = in.setVariable('mass', 1200)` | `sim(mdl; parameters = (mass = 1200,))` |
+
+Things that differ from MATLAB:
+
+- States, inputs and outputs can be named, not only numbered: `spec.inputs["throttle"]`.
+- Before the first and after the last time, an input keeps its nearest value. Simulink
+  extends the line.
+- All signals are recorded, not only the logged ones: `out["aircraft/lift"]`.
+- Give the same `parameters` to every call, or set the variables at the Julia prompt if the
+  file has no value for them.
+- To put a system you already have into a harness, group its blocks with **Ctrl+G**, or in code
+  use `add!(harness, "aircraft", load_model("aircraft.toml"))`. That is a copy. To follow later
+  changes to the other file, use `ModelReference("aircraft.toml")` instead.
+
+## Examples
+
+Open these from the **Examples** list in the editor.
+
+| Example | Shows |
+|---|---|
+| feedback loop | A small control loop to start with |
+| motor speed | A motor with a continuous PI controller and a voltage limit |
+| digital motor control | A DC motor with a controller that samples every 10 ms and a 24 V limit. Subsystems, and variables `Kp`, `Ki` and `Ts` to change |
+| autopilot modes | Enabled and triggered subsystems, and an aircraft from a file of its own |
+| aircraft trim harness | A model prepared for trimming and linearising, used by [aircraft_trim.jl](../examples/aircraft_trim.jl) |
+| six dof aircraft | A full six degree of freedom aircraft from basic blocks, used by [six_dof_aircraft.jl](../examples/six_dof_aircraft.jl) |
+
+An example you change is not saved back. Use **Save as** to keep a copy. The autopilot example also needs
+`parts/pitch_dynamics.toml` in a folder beside the copy.
+
+## When something goes wrong
+
+| Message or problem | What to do |
+|---|---|
+| input `in` is not connected | Every input needs a wire. Connect it to a `Constant` of 0 if you do not need it |
+| sizes differ | Set the same size on both blocks. Use `Mux` and `Demux` to join and split signals |
+| algebraic loop | Each block in the loop needs the result of the one before at the same moment. Put a block that has memory in the loop, such as a `LowPassFilter`, an `Integrator`, or in a sampled system a `UnitDelay` |
+| there is no variable named `K` | Add it to the model variables, or define it at the Julia prompt |
+| there is no file `engine.toml` in the folder … | See [Using a model in many places](#using-a-model-in-many-places) |
+| A signal may be growing without limit | The model is unstable. Check the sign of each feedback first |
+| A run is very slow | Try **Variable: stiff**. See [Choosing a solver](#choosing-a-solver) |
+| A short pulse is missed | Give `simulate` a smaller `maxstep` |
+| Julia is not responding | Julia was closed. Save your work with **Save as**, then start the editor again |
+| The editor looks the same after an update | Restart Julia |
+
+In code, `?` before a name shows its help, such as `?simulate` or `?PID`.

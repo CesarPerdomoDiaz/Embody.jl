@@ -74,7 +74,8 @@ selected. They follow names in the same way, and go when their signal does.
 - The server only accepts connections from this computer.
 - Every request needs a random token, given to the page in its address. Other web
   pages can reach the server but cannot know the token.
-- The server can write only the file named in `open_editor(path)`. Other files are opened
+- The server can write only the file named in `open_editor(path)`. A model used by it opens in a
+  window and server of its own, by the same function. Other files are opened
   and saved by the browser's own file dialogs.
 - Opening a model never runs code from it.
 
@@ -84,6 +85,8 @@ selected. They follow names in the same way, and go when their signal does.
   except by undoing.
 - A value can be a number, vector, matrix or variable, but not a formula such as `2*pi`.
   A `Formula` block can hold one.
+- A browser does not tell where a file it opened is. A model opened that way looks for the
+  files it uses in Julia's current folder, and the panel on the right says so.
 - Opening and saving through file dialogs needs Edge or Chrome. Other browsers fall
   back to uploading and downloading.
 - The page has no automated tests yet; the server and file format do.

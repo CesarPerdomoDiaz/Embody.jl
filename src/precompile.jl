@@ -6,12 +6,12 @@ using PrecompileTools: @compile_workload
     for name in example_names()
         doc = JSON.parse(JSON.json(to_json(read_document(joinpath(EXAMPLE_FILES, "$name.toml")))); dicttype = Dict{String,Any})
         body = Dict{String,Any}("document" => doc)
-        JSON.json(check_document(get_document(body)))
-        session = EditorSession("", nothing, nothing, nothing, nothing, false, 0, Base.Event())
-        JSON.json(run_document(session, get_document(body)))
+        JSON.json(check_document(get_document(body), nothing, Place(EXAMPLE_FILES)))
+        session = EditorSession("")
+        JSON.json(run_document(session, get_document(body), Place(EXAMPLE_FILES)))
         for solver in ("rk4", "stiff")
             doc["simulation"]["solver"] = solver
-            JSON.json(run_document(session, get_document(body)))
+            JSON.json(run_document(session, get_document(body), Place(EXAMPLE_FILES)))
         end
         parse_document(format_document(doc))
     end
@@ -21,14 +21,14 @@ using PrecompileTools: @compile_workload
         doc = Dict{String,Any}("name" => "t", "blocks" => Any[entry("u", "Inport"), entry("e", "Sum"; signs = "+-"), entry("x", "Integrator"), entry("y", "Outport")],
             "connections" => Any[wire("u.out", "e.in1"), wire("x.out", "e.in2"), wire("e.out", "x.in"), wire("x.out", "y.in")],
             "analysis" => Dict{String,Any}("free" => Any[Dict{String,Any}("signal" => "u.out")], "targets" => Any[Dict{String,Any}("signal" => "x.out", "value" => 1.0)]))
-        session = EditorSession("", nothing, nothing, nothing, nothing, false, 0, Base.Event())
+        session = EditorSession("")
         JSON.json(analyse_document(session, doc, "trim"))
         JSON.json(analyse_document(session, doc, "linearise"))
     end
     JSON.json(library_description())
     # The first use of each block, so that placing one in the editor is quick.
     every = Dict{String,Any}("name" => "all", "connections" => Any[], "blocks" =>
-        Any[Dict{String,Any}("name" => lowercase(t.name), "type" => t.name) for t in LIBRARY if t.name != "Subsystem"])
+        Any[Dict{String,Any}("name" => lowercase(t.name), "type" => t.name) for t in LIBRARY if !(t.name in ("Subsystem", "ModelReference"))])
     for reset in ("none", "rising")
         foreach(b -> endswith(b["type"], "Integrator") && (b["reset"] = reset), every["blocks"])
         JSON.json(check_document(every))

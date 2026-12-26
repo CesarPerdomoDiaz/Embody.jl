@@ -109,15 +109,16 @@ function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 
         push!(time, t)
         append!(values, saved === nothing ? c.signals : view(c.signals, saved))
         foreach(r -> run_accept!(r, t), c.runners)
+        keep_signals!(c)
     end
 
     # Handle conditions that have changed. An event may change `x`, which may set off
     # another, so repeat; a chain of more than a few would never end.
     function settle!(x, t)
         for _ in 1:10
-            conditions_changed!(c, x, t)
-            run_events!(c) || return
-            c.x == x && return
+            conditions_changed!(c, x, t, :decide)
+            run_events!(c)
+            c.x == x && return      # an event or an enabled subsystem may have changed it
             copyto!(x, c.x)
         end
     end
@@ -134,6 +135,7 @@ function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 
             set_due!(c, nothing)
             next_tick += 1
         end
+        finish_moment!(c)
     end
 
     # This comes before the solver starts, because it needs the first samples.
@@ -141,7 +143,7 @@ function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 
     set_due!(c, 0)
     start_states!(c, t0)
     x_start = copy(c.x)
-    conditions_changed!(c, x_start, t0)
+    conditions_changed!(c, x_start, t0, :decide)
     copyto!(c.was_on, c.on)
     record_jump(x_start, t0)
     finish() = SimulationResult(time, reshape(values, :, length(time)), slots), c, driven
@@ -159,7 +161,13 @@ function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 
             advance!((dx, x, t) -> evaluate_derivatives!(dx, c, x, min(t, limit); trying = true), x_start, t, next - t)
             all(isfinite, x_start) || error("simulation failed at t = $next s. A signal may be growing " *
                 "without limit, or the step may be too long; try a shorter one")
-            if jumping || conditions_changed!(c, x_start, next)
+            if !isempty(c.controls) && conditions_changed!(c, x_start, limit)
+                # A subsystem that was switched off during the step holds what it had at the start of it.
+                settle!(x_start, limit)
+                record(x_start, next, limit)
+                finish_moment!(c)
+                jumping && record_jump(x_start, next)
+            elseif jumping || conditions_changed!(c, x_start, next)
                 record(x_start, next, limit)
                 record_jump(x_start, next)
             else
@@ -215,6 +223,7 @@ function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 
     function handle_event!(t)
         settle!(states(), seen(t))
         record(states(), t, seen(t))
+        finish_moment!(c)
         derivative_discontinuity!(solver, true)
     end
 

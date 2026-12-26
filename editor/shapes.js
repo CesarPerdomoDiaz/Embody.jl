@@ -2,7 +2,7 @@
 // engineering. A type not mentioned here is shown as a box with its name, so new
 // blocks work without any change to this file.
 import { svg } from "./dom.js";
-import { app, place, portsOf, settingValue, typeOf } from "./model.js";
+import { app, controlPort, place, portsOf, settingValue, typeOf } from "./model.js";
 import { formatValue } from "./values.js";
 
 export const GRID = 10;
@@ -23,6 +23,13 @@ const DRAWINGS = {
   Switch: ["", "M-20 -20H-9L9 0H20M-20 20H-9M-20 0H-10"],
   ZeroOrderHold: ["", "M-14 10H-7V3H0V-4H7V-10H14"],
   Scope: ["", "M-13 -14H13V4H-13Z"],
+};
+// How a subsystem is made to run, drawn below that port.
+const CONTROLS = {
+  enabled: "M-8 4H-4V-4H4V4H8",
+  rising: "M-6 4H0V-4H6M-3 1L0 -2L3 1",
+  falling: "M-6 -4H0V4H6M-3 -1L0 2L3 -1",
+  either: "M-8 4H-4V-4H4V4H8M-6 1L-4 -2L-2 1M2 -1L4 2L6 -1",
 };
 const SIGNS = { Sum: "signs", Product: "operations" };
 const SHOWN_FUNCTION = { exp: "eᵘ", log: "ln", log10: "log₁₀", square: "u²", reciprocal: "1/u" };
@@ -58,18 +65,20 @@ const labelWidth = ports => Math.max(0, ...ports.map(p => p.name.length)) * LABE
 
 // The outline, size and text of a block.
 function form(block, { inputs, outputs }) {
-  const rows = Math.max(inputs.length, outputs.length);
+  const control = controlPort(block) !== null && inputs.length > 0;      // the last input, on top
+  const rows = Math.max(inputs.length - (control ? 1 : 0), outputs.length);
   const box = (texts = []) => {
     const longest = Math.max(0, ...texts.map(t => t.length));
     return { outline: "box", w: Math.max(40, Math.ceil((longest * 6.6 + 16) / 20) * 20), h: Math.max(40, PORT_GAP * rows), texts };
   };
   // A box with the names of its ports inside: `left` and `right` tell which sides.
   const labelled = (texts, left, right) => {
-    const sides = [left ? labelWidth(inputs) + 6 : 0, right ? labelWidth(outputs) + 6 : 0], shape = box(texts);
+    const sides = [left ? labelWidth(control ? inputs.slice(0, -1) : inputs) + 6 : 0, right ? labelWidth(outputs) + 6 : 0], shape = box(texts);
     return { ...shape, w: Math.ceil((shape.w + sides[0] + sides[1]) / 20) * 20, labels: { left, right, sides } };
   };
   switch (block.type) {
-    case "Subsystem": return labelled([], true, true);
+    case "Subsystem": return { ...labelled([], true, true), control };
+    case "ModelReference": return { ...labelled([shorten((block.file || "no file").split("/").at(-1).replace(/\.toml$/, ""), 20)], true, true), control };
     case "Inport": case "Outport": return { outline: "pill", w: 40, h: 20, texts: [String(portNumber(block))] };
     case "BusCreator": return labelled([], true, false);
     case "BusSelector": return labelled([], false, true);
@@ -116,7 +125,8 @@ function form(block, { inputs, outputs }) {
 }
 
 // Port positions relative to the block, and the direction (dx, dy) they face.
-function portSpots({ outline, w, h }, count, output, flipped) {
+function portSpots({ outline, w, h, control }, count, output, flipped) {
+  if (control && !output) return [...portSpots({ outline, w, h }, count - 1, output, flipped), { x: w / 2, y: 0, dx: 0, dy: -1 }];
   const turn = p => flipped ? { ...p, x: w - p.x, dx: -p.dx } : p;
   if (outline === "circle" && !output) {
     const left = { x: 0, y: h / 2, dx: -1, dy: 0 }, below = { x: w / 2, y: h, dx: 0, dy: 1 }, above = { x: w / 2, y: 0, dx: 0, dy: -1 };
@@ -169,6 +179,9 @@ function symbol(block, shape, inputSpots, flipped) {
   }
   rows.forEach((row, k) => parts.push(svg("text", { x: cx, y: cy + (k - (rows.length - 1) / 2) * 16 }, row)));
   if (texts[0]) parts.push(svg("text", { x: cx, y: cy, class: "Σ×=≠<≤>≥".includes(texts[0]) ? "symbol" : null }, texts[0]));
+  if (shape.control) parts.push(svg("path", { class: "line", transform: `translate(${w / 2} 9)`, d: CONTROLS[block.runs] ?? "" }));
+  // Folded corners show that the contents are in another file.
+  if (block.type === "ModelReference") parts.push(svg("path", { class: "line", d: `M0 6L6 0M${w - 6} ${h}L${w} ${h - 6}` }));
   const drawing = DRAWINGS[block.type];
   if (drawing) parts.push(svg("g", { transform: `translate(${cx} ${cy})` },
     svg("path", { class: "axes", d: drawing[0] }), svg("path", { class: "line" + (block.type === "Scope" ? " screen" : ""), d: drawing[1] })));
@@ -176,7 +189,7 @@ function symbol(block, shape, inputSpots, flipped) {
   if (labels) {
     const ports = portsOf(block);
     for (const [shown, list, output] of [[labels.left, ports.inputs, false], [labels.right, ports.outputs, true]]) {
-      if (shown) portSpots(shape, list.length, output, flipped).forEach((p, k) => parts.push(
+      if (shown) portSpots(shape, list.length, output, flipped).forEach((p, k) => p.dy === 0 && parts.push(
         svg("text", { class: "label", x: p.x - p.dx * 5, y: p.y, style: `text-anchor: ${p.dx < 0 ? "start" : "end"}` }, list[k].name)));
     }
   }

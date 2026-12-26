@@ -13,8 +13,7 @@ signals and timing. They are expensive to change later.
 - Let users write their own blocks in a few lines of plain Julia.
 - Allow trimming and linearisation without redesigning blocks.
 
-**Not in Phase 1:** solving algebraic loops, variable-size signals, blocks that
-run only when triggered, physical (acausal) components, C code generation.
+**Not in Phase 1:** solving algebraic loops, variable-size signals, physical (acausal) components, C code generation.
 
 ## 1. Block interface
 
@@ -180,6 +179,22 @@ loop of our own. The step must divide the base period exactly. The times of step
 whole multiples of the step, rounded once. Samples and known switching times are honoured
 as above, but other switches are not searched for: they take effect at the end of the step.
 
+**Enabled and triggered subsystems.** Flattening puts a `GateControl` block where the subsystem
+was, and every block inside depends on it, so it always runs first. Its outputs become
+`GateOutput` blocks, which can hold a value even if only a wire leads to them.
+
+- A gate changes only at an event, never while the solver tries a step. A subsystem that is
+  switched off goes back to the signals last recorded, not those last tried.
+- While it is off, its states have no derivatives, its samples are skipped and its conditions are
+  not looked at. `resume!` moves on the times that a delay or rate limiter remembers, so inside
+  no time has passed. Sources still use the time of the whole model.
+- A triggered one runs for one moment: compute, record, update its memory, stop. So it can
+  hold only blocks that do not depend on the time in between.
+- With a fixed step, it is switched at the end of the step, and holds the values from its start.
+- Whether a subsystem runs cannot depend immediately on its own outputs. That is a loop.
+- When trimming and linearising, an enabled subsystem follows its signal, without memory. A
+  triggered one is constant.
+
 **Recording.** Every signal is recorded at every solver step. This is simple and
 good for debugging, but memory grows with model size and run length. For large models,
 `save` in `simulate` names the signals to keep.
@@ -201,6 +216,10 @@ Models are saved as TOML with a `format_version`, by `save_model` and the editor
   Julia code.
 - The blocks, connections and layout of a subsystem are stored inside its own entry, as
   `[[blocks.blocks]]` and so on.
+- A `ModelReference` stores the name of another model file, relative to its own folder, and new
+  values for its variables. That file is read again at each load, so changes are followed. A
+  file that uses itself is refused, and so are network addresses, because opening a model
+  must not contact another computer.
 - Block positions go in an optional `[layout]` section that the engine ignores.
 - Comments in a file are lost when the editor saves it.
 
@@ -222,6 +241,8 @@ Models are saved as TOML with a `format_version`, by `save_model` and the editor
 - A sampled PI controller on a motor matches an exact, independent calculation
   (`test/test_motor_demo.jl`), and so does the PID block, with each kind of anti-windup.
 - The stiff solver matches exact answers, and Tsit5 on a model with events and samples.
+- Enabled and triggered subsystems give the exact answers with every solver, also when nested,
+  sampled, or switched at the moment their input jumps (`test/test_conditional.jl`).
 - Reordering the blocks in a model does not change its results beyond rounding.
 - Each fixed-step method has its expected order of accuracy.
 - Linearising a state-space block gives back its matrices, and the linear model of the

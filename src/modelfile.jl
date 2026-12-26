@@ -31,14 +31,15 @@ Read a model from a TOML file. A variable used by a block is looked for in this 
 3. global variables of `workspace`, which is what you define at the Julia prompt.
    Use `nothing` to do without.
 
-Values are read once, now. Load the model again after changing a variable.
+Values are read once, now. Load the model again after changing a variable. The same goes for
+other files that the model uses, through a [`ModelReference`](@ref).
 
 Loading never runs code from the file. Throws an `ArgumentError` listing
 everything that is wrong with it. Unconnected inputs are allowed, since a file may
 hold unfinished work; `simulate` reports those.
 """
 function load_model(path::AbstractString, workspace::Union{Nothing,Module} = Main; variables...)
-    model, problems = build_model(read_document(path); variables, workspace)
+    model, problems = build_file(path; variables, workspace)
     isempty(problems) || throw(ArgumentError(
         "cannot load $(repr(path)):" * join("\n  - " * describe(p) for p in problems)))
     return model
@@ -49,7 +50,7 @@ end
 
 Write a model to a TOML file, replacing any file already there.
 """
-save_model(path::AbstractString, m::Model) = (write(path, format_document(document(m))); nothing)
+save_model(path::AbstractString, m::Model) = (write(path, format_document(document(m; folder = dirname(abspath(path))))); nothing)
 
 describe(p::Problem) = p.block === nothing ? p.message : "block `$(p.block)`: $(p.message)"
 
@@ -71,11 +72,21 @@ end
 
 const Table = AbstractDict{String}
 
+# Where files named in a model are looked for, and the files being read now, outermost first.
+struct Place
+    folder::String
+    loading::Vector{String}
+end
+Place(folder::AbstractString = pwd()) = Place(folder, String[])
+place_of_file(path, outer = String[]) = Place(dirname(abspath(path)), [outer; isfile(path) ? realpath(path) : abspath(path)])
+
+build_file(path; options...) = build_model(read_document(path); place = place_of_file(path), options...)
+
 "Build a model as far as possible. Returns it with a list of everything wrong."
-function build_model(doc::Table; variables = (;), workspace = nothing)
+function build_model(doc::Table; variables = (;), workspace = nothing, place = Place())
     problems = Problem[]
     values = read_variables(doc, variables, problems)
-    m = build_level(doc, get_text(doc, "name", "untitled"), "", values, workspace, problems)
+    m = build_level(doc, get_text(doc, "name", "untitled"), "", values, workspace, place, problems)
     read_points!(m, doc, problems)
     return m, problems
 end
@@ -100,7 +111,7 @@ function read_points!(m, doc, problems)
 end
 
 # Build one diagram, adding what is wrong to `problems`.
-function build_level(doc, title, level, values, workspace, problems)
+function build_level(doc, title, level, values, workspace, place, problems)
     m = Model(title)
     for (k, entry) in enumerate(get_list(doc, "blocks", problems, level))
         name = entry isa Table ? get(entry, "name", nothing) : nothing
@@ -109,9 +120,16 @@ function build_level(doc, title, level, values, workspace, problems)
             continue
         end
         try
-            block = get(entry, "type", nothing) == "Subsystem" ?
-                Subsystem(build_level(entry, name, "$level$name/", values, workspace, problems)) :
+            type = get(entry, "type", nothing)
+            block = if type == "Subsystem"
+                inner = build_level(entry, name, "$level$name/", values, workspace, place, problems)
+                runs, states, outputs = read_settings(entry, values, workspace; ignore = INNER_KEYS)
+                Subsystem(inner; runs, states, outputs)
+            elseif type == "ModelReference"
+                build_reference(read_settings(entry, values, workspace)..., workspace, place)
+            else
                 build_block(entry, values, workspace)
+            end
             add!(m, name, block)
         catch e
             e isa InterruptException && rethrow()
@@ -178,21 +196,80 @@ end
 function used_variables(doc)
     blocks = get(doc, "blocks", [])
     blocks isa AbstractVector || return Set{Any}()
-    names = Set{Any}(get(v, "param", nothing) for b in blocks if b isa Table for v in values(b) if v isa Table)
+    names = Set{Any}()
+    for b in blocks, v in (b isa Table ? values(b) : ()), entry in (v isa Table ? (v, values(v)...) : ())
+        entry isa Table && push!(names, get(entry, "param", nothing))
+    end
     foreach(b -> b isa Table && haskey(b, "blocks") && union!(names, used_variables(b)), blocks)
     return names
 end
 
 function build_block(entry::Table, variables, workspace)
+    values = read_settings(entry, variables, workspace)
+    try
+        return find_block_type(entry["type"]).build(values...)
+    catch e
+        e isa Union{MethodError,TypeError} || rethrow()
+        throw(ArgumentError("a setting has the wrong kind of value, such as a vector where " *
+            "a single number is needed"))
+    end
+end
+
+"""
+    ModelReference(path; variables = (;), workspace = Main, runs = "always", states = "held", outputs = "held")
+
+A model from its own file, used as one block. Many models, or many places in one, can use the
+same file, and all follow when it changes: a model file stores only the name of the file it
+uses, and reads it again each time it is loaded. Its ports are the [`Inport`](@ref) and
+[`Outport`](@ref) blocks of the top diagram of that file.
+
+`variables` replaces variables of the file, in this place only. Others come from the file, or else
+from `workspace`. `runs`, `states` and `outputs` are those of a [`Subsystem`](@ref).
+
+```julia
+add!(m, "left", ModelReference("engine.toml"; variables = (max_thrust = 900,)))
+add!(m, "right", ModelReference("engine.toml"))
+```
+"""
+ModelReference(path::AbstractString; variables = (;), workspace::Union{Nothing,Module} = Main,
+        runs = "always", states = "held", outputs = "held") =
+    build_reference(path, Dict{String,Any}(string(k) => v for (k, v) in pairs(variables)), runs, states, outputs, workspace, Place())
+
+function build_reference(file, variables, runs, states, outputs, workspace, place)
+    path = reference_path(file, place.folder)
+    inside = place_of_file(path, place.loading)
+    last(inside.loading) in place.loading && throw(ArgumentError(
+        "a model cannot use itself: $(join(basename.(inside.loading), " → "))"))
+    model, problems = try
+        build_model(read_document(path); variables, workspace, place = inside)
+    catch e
+        e isa ArgumentError || rethrow()
+        throw(ArgumentError("`$file`: $(e.msg)"))
+    end
+    isempty(problems) || throw(ArgumentError("in `$file`: " * join(map(describe, problems), "; ")))
+    return Subsystem(model; runs, states, outputs, file = path, variables)
+end
+
+function reference_path(file, folder)
+    isempty(file) && throw(ArgumentError("choose a model file"))
+    # Opening a model must not contact another computer.
+    startswith(file, r"[\\/]{2}") && throw(ArgumentError("`$file` is a network address; copy the file to this computer"))
+    path = normpath(joinpath(folder, file))
+    isfile(path) || throw(ArgumentError("there is no file `$file` in the folder `$folder`"))
+    return path
+end
+
+# The values of a block's settings, in the order of its type.
+function read_settings(entry::Table, variables, workspace; ignore = ())
     type_name = get(entry, "type", nothing)
     type_name isa AbstractString || throw(ArgumentError("it has no `type`"))
     type = find_block_type(type_name)
     for key in keys(entry)
-        key in ("name", "type") || any(s -> s.name == key, type.settings) || throw(ArgumentError(
+        key in ("name", "type") || key in ignore || any(s -> s.name == key, type.settings) || throw(ArgumentError(
             "$type_name has no setting `$key`" * (isempty(type.settings) ? "" :
                 "; it has $(quoted_list([s.name for s in type.settings]))")))
     end
-    values = map(type.settings) do s
+    return map(type.settings) do s
         haskey(entry, s.name) || return s.default
         try
             return read_setting(s, entry[s.name], variables, workspace)
@@ -201,16 +278,14 @@ function build_block(entry::Table, variables, workspace)
             throw(ArgumentError("setting `$(s.name)`: $(e.msg)"))
         end
     end
-    try
-        return type.build(values...)
-    catch e
-        e isa Union{MethodError,TypeError} || rethrow()
-        throw(ArgumentError("a setting has the wrong kind of value, such as a vector where " *
-            "a single number is needed"))
-    end
 end
 
 function read_setting(s::Setting, value, variables, workspace)
+    if s.kind == :variables
+        value isa Table && all(Base.isidentifier, keys(value)) || throw(ArgumentError("expected names and their values"))
+        number = Setting("value", :number, nothing, "")
+        return Dict{String,Any}(name => read_setting(number, v, variables, workspace) for (name, v) in value)
+    end
     if value isa Table
         name = get(value, "param", nothing)
         length(value) == 1 && name isa AbstractString || throw(ArgumentError(
@@ -250,17 +325,22 @@ to_size(v) = (to_count(v),)
 
 # ---- Model to document ----
 
-document(m::Model) = Dict{String,Any}("format_version" => FORMAT_VERSION, "name" => m.name, level_document(m)...,
+# `folder` is where the file will be, for the names of other files.
+document(m::Model; folder = nothing) = Dict{String,Any}("format_version" => FORMAT_VERSION, "name" => m.name, level_document(m, folder)...,
     (isempty(m.points) ? () : ("linear_points" => [Dict{String,Any}("signal" => p.signal, "type" => p.type) for p in m.points],))...)
 
-function level_document(m::Model)
+function level_document(m::Model, folder)
     blocks = map(m.names, m.blocks) do name, b
         type = find_block_type(b)
         entry = Dict{String,Any}("name" => name, "type" => type.name)
         for (s, value) in zip(type.settings, type.values(b))
             isequal(value, s.default) || (entry[s.name] = plain(value))
         end
-        b isa Subsystem && merge!(entry, level_document(b.model))
+        if type.name == "ModelReference"
+            entry["file"] = file_name_from(b.file, folder)
+        elseif b isa Subsystem
+            merge!(entry, level_document(b.model, folder))
+        end
         entry
     end
     connections = [Dict{String,Any}("from" => output_name(m, m.sources[(i, j)]),
@@ -269,7 +349,14 @@ function level_document(m::Model)
     return Dict{String,Any}("blocks" => blocks, "connections" => connections)
 end
 
+# Always with `/`, so that the file also works on other systems.
+function file_name_from(path, folder)
+    same_drive = folder !== nothing && lowercase(first(splitdrive(path))) == lowercase(first(splitdrive(folder)))
+    return replace(same_drive ? relpath(path, folder) : path, Base.Filesystem.path_separator => "/")
+end
+
 plain(v::AbstractFloat) = Float64(v)
+plain(v::Table) = Dict{String,Any}(name => plain(x) for (name, x) in v)
 plain(v::Union{Integer,AbstractString}) = v
 function plain(f::Function)
     name = string(nameof(f))

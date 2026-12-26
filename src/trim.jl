@@ -17,6 +17,7 @@ struct OperatingPoint
     states::Dict{String,NTuple{2,Vector{Float64}}}    # block => continuous and discrete
     free::Vector{String}                              # signals that `trim` chose
     offsets::Dict{String,Vector{Float64}}             # what it added to each of them
+    held::Dict{String,Vector{Float64}}                # outputs of blocks that were not running
     signals::Dict{String,Union{Float64,Array{Float64}}}
     converged::Bool
     report::String
@@ -74,6 +75,7 @@ end
 
 make_point(c, time, states, free, offsets; converged = true, report = "") = OperatingPoint(time,
     filter(((_, (x, z)),) -> !(isempty(x) && isempty(z)), states), free, offsets,
+    Dict(name => c.signals[r.range] for (name, r) in zip(c.names, c.runners) if !r.gate.active),
     Dict(name => (v = c.signals[slot.range]; slot.size == () ? only(v) : reshape(v, slot.size)) for (name, slot) in c.slots), converged, report)
 
 # Put a compiled model at an operating point, for a run or for analysis from time t.
@@ -89,6 +91,10 @@ function restore_point!(c::CompiledModel, p::OperatingPoint, t; saved = false, e
         else
             restore_state!(r.x, r.z, r.block, x, z, t)
         end
+    end
+    for (name, r) in zip(c.names, c.runners)
+        held = get(p.held, name, nothing)
+        held !== nothing && length(held) == length(r.range) && (c.kept[r.range] = c.signals[r.range] = held)
     end
     offsets = copy(p.offsets)
     foreach(name -> clear_offset!(offsets, c, name), except)
@@ -134,9 +140,6 @@ function jacobian(f, v, conditions)
     return result, switching
 end
 
-# All conditions, now. The model must have been evaluated.
-current_conditions(c) = (foreach(((r, _),) -> run_conditions!(r), c.watchers); c.on)
-
 # The discrete states of all sampled blocks, one after the other.
 sampled_runners(c) = [r for r in c.runners if r.every > 0]
 sampled_states(c) = reduce(vcat, (r.z for r in sampled_runners(c)); init = Float64[])
@@ -150,7 +153,7 @@ end
 # What they would be after a sample. The states themselves do not change.
 function next_sampled_states(c)
     for r in sampled_runners(c)
-        update!(r.znext, r.block, r.x, r.z, r.u, r.clock[])
+        r.gate.active ? update!(r.znext, r.block, r.x, r.z, r.u, r.clock[]) : copyto!(r.znext, r.z)
     end
     return reduce(vcat, (r.znext for r in sampled_runners(c)); init = Float64[])
 end

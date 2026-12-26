@@ -18,11 +18,14 @@ mutable struct EditorSession
     @atomic stop_run::Bool
     @atomic requests::Int              # how many have arrived
     closed::Base.Event
+    opened::Vector{EditorSession}      # on models that this one uses
 end
+EditorSession(token, path = nothing, saved_text = nothing, workspace = nothing) =
+    EditorSession(token, path, saved_text, workspace, nothing, false, 0, Base.Event(), EditorSession[])
 
 editor_url(s::EditorSession) = "http://127.0.0.1:$(HTTP.port(s.server))/#$(s.token)"
 Base.isopen(s::EditorSession) = !s.closed.set
-Base.wait(s::EditorSession) = wait(s.closed)
+Base.wait(s::EditorSession) = (wait(s.closed); foreach(wait, s.opened))
 Base.show(io::IO, s::EditorSession) = print(io, "EditorSession(", isopen(s) ? "open" : "closed", ")")
 
 function Base.close(s::EditorSession)
@@ -77,7 +80,7 @@ function start_editor(path = nothing; workspace = nothing)
         end
     end
     token = bytes2hex(rand(Random.RandomDevice(), UInt8, 16))
-    session = EditorSession(token, path, text, workspace, nothing, false, 0, Base.Event())
+    session = EditorSession(token, path, text, workspace)
     session.server = HTTP.serve!(request -> respond(session, request), "127.0.0.1", 0)
     return session
 end
@@ -163,12 +166,12 @@ function respond_api(s::EditorSession, action, body)
         return reply_json((; library = library_description(), document = doc, path = s.path,
             examples = example_names()))
     elseif action == "check"
-        return reply_json((; check_document(get_document(body), s.workspace)...,
+        return reply_json((; check_document(get_document(body), s.workspace, get_place(s, body))...,
             workspace = workspace_variables(s.workspace), shares_workspace = s.workspace !== nothing))
     elseif action == "simulate"
-        return reply_json(run_document(s, get_document(body)))
+        return reply_json(run_document(s, get_document(body), get_place(s, body)))
     elseif action in ("trim", "linearise")
-        return reply_json(analyse_document(s, get_document(body), action))
+        return reply_json(analyse_document(s, get_document(body), action, get_place(s, body)))
     elseif action == "stop"
         @atomic s.stop_run = true
         return reply_json((; ok = true))
@@ -182,6 +185,9 @@ function respond_api(s::EditorSession, action, body)
         name = get_text(body, "name", "")
         name in example_names() || throw(ArgumentError("there is no example named `$name`"))
         return reply_json((; document = to_json(read_document(joinpath(EXAMPLE_FILES, "$name.toml")))))
+    elseif action == "open_file"
+        open_reference(s, get_text(body, "file", ""), get_place(s, body))
+        return reply_json((; ok = true))
     elseif action == "bye"
         close_unless_reopened(s)
         return reply_json((; ok = true))
@@ -201,6 +207,26 @@ function save_document(s::EditorSession, text, overwrite)
     mv(temporary, s.path; force = true)
     s.saved_text = text
     return reply_json((; path = s.path))
+end
+
+# Where the model on the page finds the files it uses. An example has its own.
+function get_place(s::EditorSession, body)
+    get(body, "is_example", false) === true && return Place(EXAMPLE_FILES)
+    return s.path === nothing ? Place() : place_of_file(s.path)
+end
+
+# Open a model that this one uses in an editor of its own. Changes count once saved.
+function open_reference(s::EditorSession, file, place; window = true)
+    path = reference_path(file, place.folder)
+    filter!(isopen, s.opened)
+    any(other -> other.path == path, s.opened) && throw(ArgumentError("`$file` is already open in another window"))
+    other = start_editor(path; s.workspace)
+    if window && !open_window(editor_url(other))
+        close(other)
+        throw(ArgumentError("no window could be opened; use `open_editor` on the file at the Julia prompt"))
+    end
+    push!(s.opened, other)
+    return other
 end
 
 # A page says goodbye both when it is closed and when it is reloaded. Only a
@@ -227,6 +253,7 @@ to_json(v) = v
 
 from_json(v::AbstractString) = v == "inf" ? Inf : v == "-inf" ? -Inf : v == "nan" ? NaN : v
 from_json(v::AbstractVector) = Any[from_json(x) for x in v]
+from_json(v::Table) = Dict{String,Any}(k => from_json(x) for (k, x) in v)
 from_json(v) = v
 
 function get_document(body)
@@ -265,29 +292,49 @@ end
 page_problem(p::Problem) = (; level = "error", p.message, p.connection, at = p.level,
     blocks = p.block === nothing ? String[] : [p.block])
 
-function check_document(doc, workspace = nothing)
-    m, problems = build_model(doc; workspace)
+# The block that shows a name: for a block in another file, the one that uses that file.
+function shown_name(m, name)
+    prefix = ""
+    for part in split(name, '/')
+        haskey(m.numbers, part) || break
+        b = m.blocks[m.numbers[part]]
+        b isa Subsystem || break
+        isempty(b.file) || return prefix * part
+        m, prefix = b.model, "$prefix$part/"
+    end
+    return String(name)
+end
+
+function check_document(doc, workspace = nothing, place = Place())
+    m, problems = build_model(doc; workspace, place)
     found = Any[page_problem(p) for p in problems]
 
     # Inputs whose connection was rejected above are not reported a second time.
     tried = wired_inputs(doc)
     blocks = Dict{String,Any}()
     for (level, prefix) in all_levels(m)
+        elsewhere = !isempty(prefix) && shown_name(m, prefix * "x") != prefix * "x"      # in another file
         for (i, j) in unconnected_inputs(level)
             name, port = prefix * level.names[i], inports(level.blocks[i])[j].name
             "$name.$port" in tried && continue
-            push!(found, (; level = "incomplete", message = "input `$port` is not connected",
-                connection = nothing, at = prefix, blocks = [name]))
+            push!(found, (; level = "incomplete", message = "input `$port` is not connected" * (elsewhere ? " to `$name`" : ""),
+                connection = nothing, at = elsewhere ? "" : prefix, blocks = [shown_name(m, name)]))
         end
+        elsewhere && continue
         for (name, b) in zip(level.names, level.blocks)
             blocks[prefix*name] = describe_block(b)
         end
     end
     try
         flat, _ = flatten(m)
+        for (name, reason) in misplaced_blocks(flat)
+            shown = shown_name(m, name)
+            push!(found, (; level = "error", message = shown == name ? reason : "`$name`: $reason",
+                connection = nothing, at = "", blocks = [shown]))
+        end
         _, loop = find_order(flat)
         isempty(loop) || push!(found, (; level = "error", message = describe_loop(flat, loop),
-            connection = nothing, at = "", blocks = flat.names[loop]))
+            connection = nothing, at = "", blocks = unique(shown_name(m, name) for name in flat.names[loop])))
     catch e         # a loop with no block in it
         e isa ArgumentError || rethrow()
         push!(found, (; level = "error", message = e.msg, connection = nothing, at = "", blocks = String[]))
@@ -307,12 +354,12 @@ end
 
 struct RunStopped <: Exception end
 
-function run_document(s::EditorSession, doc)
-    checked = check_document(doc, s.workspace)
+function run_document(s::EditorSession, doc, place = Place())
+    checked = check_document(doc, s.workspace, place)
     isempty(checked.problems) || return (; checked.problems)
     failure(message) = (; problems = [(; level = "error", message, connection = nothing, at = "", blocks = String[])])
 
-    m, _ = build_model(doc; s.workspace)
+    m, _ = build_model(doc; s.workspace, place)
     isempty(m.blocks) && return failure("the model is empty; drag some blocks onto the canvas first")
     settings = get(doc, "simulation", Dict{String,Any}())
     stop = settings isa Table ? get(settings, "stop", 10.0) : nothing
@@ -338,7 +385,7 @@ function run_document(s::EditorSession, doc)
         return failure(message_of(e))
     end
     flat, _ = flatten(m)
-    scopes = [scope_data(result, name) for (name, b) in zip(flat.names, flat.blocks) if b isa Scope]
+    scopes = [scope_data(result, name) for (name, b) in zip(flat.names, flat.blocks) if b isa Scope && shown_name(m, name) == name]
     variables = Dict{String,Any}("out" => result)
     for (name, b) in zip(flat.names, flat.blocks)
         b isa ToWorkspace && (variables[b.variable] = (; result.time, values = result["$name.in"]))
