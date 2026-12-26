@@ -99,7 +99,8 @@ end
 function open_window(url)
     for browser in app_browsers()
         try
-            run(detach(`$browser --app=$url --window-size=1400,900`); wait = false)
+            # A browser that is already running ignores the size, so `main.js` sets it too.
+            run(detach(`$browser --app=$url --start-maximized`); wait = false)
             return true
         catch
         end
@@ -181,6 +182,10 @@ function respond_api(s::EditorSession, action, body)
         return reply_json(run_document(s, get_document(body), get_place(s, body)))
     elseif action in ("trim", "linearise")
         return reply_json(analyse_document(s, get_document(body), action, get_place(s, body)))
+    elseif action == "c_code"
+        return reply_json(code_document(s, get_document(body), get(body, "subsystem", nothing), get_place(s, body)))
+    elseif action == "sil"
+        return reply_json(sil_document(s, get_document(body), get(body, "subsystem", nothing), get(body, "period", nothing), get_place(s, body)))
     elseif action == "stop"
         @atomic s.stop_run = true
         return reply_json((; ok = true))
@@ -337,8 +342,9 @@ function check_document(doc, workspace = nothing, place = Place())
         end
     end
     try
+        tags = tag_problems(m)
         flat, _ = flatten(m)
-        for (name, reason) in misplaced_blocks(flat)
+        for (name, reason) in [tags; misplaced_blocks(flat)]
             shown = shown_name(m, name)
             push!(found, (; level = "error", message = shown == name ? reason : "`$name`: $reason",
                 connection = nothing, at = "", blocks = [shown]))
@@ -363,9 +369,55 @@ function wired_inputs(doc, prefix = "", found = Set{String}())
     return found
 end
 
+# C code for a subsystem, or for the whole model for `nothing`. Only that part has to be complete.
+function code_document(s::EditorSession, doc, subsystem, place = Place())
+    subsystem isa Union{Nothing,AbstractString} || throw(ArgumentError("`subsystem` must be text"))
+    start = subsystem === nothing ? "" : "$subsystem/"
+    problems = filter(p -> p.level == "error" || any(startswith(start), p.blocks), check_document(doc, s.workspace, place).problems)
+    isempty(problems) || return (; problems)
+    m, _ = build_model(doc; s.workspace, place)
+    isempty(m.blocks) && throw(ArgumentError("the model is empty"))
+    inner, prefix = c_scope(m, subsystem)
+    try
+        check_model(inner)          # a tag may come from outside
+    catch e
+        e isa ArgumentError || rethrow()
+        return (; problems = [(; level = "error", message = "cannot write C code: $(e.msg)", connection = nothing, at = "", blocks = String[])])
+    end
+    found = c_problems(first(flatten(inner)))
+    isempty(found) || return (; problems = [(; level = "error", message = "no C code: $reason", connection = nothing, at = "",
+        blocks = isempty(name) ? String[] : [shown_name(m, prefix * name)]) for (name, reason) in found])
+    code = c_code(m, subsystem)
+    return (; files = [(; name = code.name * ".h", text = code.header), (; name = code.name * ".c", text = code.source)],
+        period = code.period === nothing ? nothing : Float64(code.period))
+end
+
+# A software-in-the-loop test of a subsystem, with the settings of a normal run. Both runs are kept for the plots.
+function sil_document(s::EditorSession, doc, subsystem, period, place = Place())
+    subsystem isa AbstractString || throw(ArgumentError("`subsystem` must be the name of the controller"))
+    period isa Union{Nothing,Real} || throw(ArgumentError("`period` must be a number"))
+    prepared = prepare_run(s, doc, place)
+    haskey(prepared, :problems) && return prepared
+    (; m, settings, stop, options, after_step, failure) = prepared
+    get(settings, "from", nothing) == "trim" &&
+        return failure("a SIL test cannot begin at the trim point, because the C code always starts from its first values; set the run to start from the blocks' own values")
+    r = try
+        Base.invokelatest(sil_test, m, subsystem; period, stop, after_step, options...)
+    catch e
+        e isa RunStopped && return (; stopped = true)
+        e isa InterruptException && rethrow()
+        return failure(message_of(e))
+    end
+    keep_run!(s, r.model, "model")
+    keep_run!(s, r.code, "C code")
+    return (; r.passed, r.signals, r.steps, r.period, r.coverage, scopes = describe_scopes(m), runs = describe_runs(s))
+end
+
 struct RunStopped <: Exception end
 
-function run_document(s::EditorSession, doc, place = Place())
+# What a run needs, or the problems that stop it.
+function prepare_run(s::EditorSession, doc, place)
+    @atomic s.stop_run = false          # first, because a request to stop may come at any time from now
     checked = check_document(doc, s.workspace, place)
     isempty(checked.problems) || return (; checked.problems)
     failure(message) = (; problems = [(; level = "error", message, connection = nothing, at = "", blocks = String[])])
@@ -383,9 +435,15 @@ function run_document(s::EditorSession, doc, place = Place())
         return failure(e.msg)
     end
 
-    @atomic s.stop_run = false
     # Yielding lets the server hear a request to stop while the run continues.
     after_step() = (yield(); (@atomic s.stop_run) && throw(RunStopped()); nothing)
+    return (; m, settings, stop, options, after_step, failure)
+end
+
+function run_document(s::EditorSession, doc, place = Place())
+    prepared = prepare_run(s, doc, place)
+    haskey(prepared, :problems) && return prepared
+    (; m, settings, stop, options, after_step, failure) = prepared
     result = try
         from = get(settings, "from", nothing) == "trim" ? trim_document(m, doc, s.workspace) : nothing
         # The model may call functions defined after the editor started.

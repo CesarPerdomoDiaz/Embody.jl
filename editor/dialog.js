@@ -1,6 +1,6 @@
 // The settings of one block, in a dialog opened by double-clicking it.
 import { byId, control, html } from "./dom.js";
-import { changeSettings, findBlock, typeOf } from "./model.js";
+import { changeSettings, findBlock, typeOf, usableTags } from "./model.js";
 import { formatValue, parseValue, placeholder } from "./values.js";
 
 const dialog = byId("dialog");
@@ -16,6 +16,10 @@ export function openDialog(block) {
       placeholder: placeholder(setting) });
     return { setting, input, complaint, applied: text };
   });
+
+  // A From block suggests the tags there are.
+  const tags = type.name === "From" && html("datalist", { id: "dialog-tags" }, usableTags().map(tag => html("option", { value: tag })));
+  if (tags) rows.find(row => row.setting.name === "tag").input.setAttribute("list", "dialog-tags");
 
   // Returns whether everything is in order.
   async function apply() {
@@ -45,7 +49,7 @@ export function openDialog(block) {
   const form = html("form", {},
     html("header", {}, `Block parameters: ${name}`, button("×", () => dialog.close(), { class: "close", "aria-label": "Close" })),
     html("fieldset", {}, html("legend", {}, type.name), type.summary + "."),
-    html("fieldset", {}, html("legend", {}, "Parameters"),
+    html("fieldset", {}, html("legend", {}, "Parameters"), tags,
       rows.length === 0 ? "This block has no parameters." : rows.map(({ setting, input, complaint }) => html("div", { class: "field" },
         html("label", { for: input.id }, setting.label + ":"), input, html("small", {}, setting.help), complaint)), message),
     html("footer", {}, html("button", { class: "primary" }, "OK"), button("Cancel", () => dialog.close()), button("Apply", apply)));

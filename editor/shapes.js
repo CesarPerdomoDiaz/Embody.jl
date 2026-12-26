@@ -80,6 +80,11 @@ function form(block, { inputs, outputs }) {
     case "Subsystem": return { ...labelled([], true, true), control };
     case "ModelReference": return { ...labelled([shorten((block.file || "no file").split("/").at(-1).replace(/\.toml$/, ""), 20)], true, true), control };
     case "Inport": case "Outport": return { outline: "pill", w: 40, h: 20, texts: [String(portNumber(block))] };
+    case "Goto": case "From": {
+      const tag = shorten(value(block, "tag"), 20);
+      const texts = [block.type === "Goto" && value(block, "scope") === "local" ? `[${tag}]` : tag];
+      return { outline: "tag", w: Math.max(60, Math.ceil((texts[0].length * 6.6 + 26) / 20) * 20), h: 24, texts };
+    }
     case "BusCreator": return labelled([], true, false);
     case "BusSelector": return labelled([], false, true);
     case "Formula": return labelled([shorten(value(block, "expression"), 26)], inputs.length > 1, false);
@@ -162,6 +167,8 @@ export function portPosition(block, name, output) {
 
 function outlineOf({ outline, w, h }, flipped, attributes) {
   if (outline === "triangle") return svg("path", { d: flipped ? `M${w} 0L0 ${h / 2}L${w} ${h}Z` : `M0 0L${w} ${h / 2}L0 ${h}Z`, "stroke-linejoin": "round", ...attributes });
+  // Points the way the signal goes.
+  if (outline === "tag") return svg("path", { d: flipped ? `M${w} 0H10L0 ${h / 2}L10 ${h}H${w}Z` : `M0 0H${w - 10}L${w} ${h / 2}L${w - 10} ${h}H0Z`, "stroke-linejoin": "round", ...attributes });
   if (outline === "circle") return svg("circle", { cx: w / 2, cy: h / 2, r: w / 2, ...attributes });
   return svg("rect", { width: w, height: h, rx: outline === "pill" ? h / 2 : null, ...attributes });
 }
@@ -170,7 +177,7 @@ function outlineOf({ outline, w, h }, flipped, attributes) {
 function symbol(block, shape, inputSpots, flipped) {
   const { outline, w, h, texts, fraction, labels, rows = [] } = shape;
   const aside = labels ? (labels.sides[0] - labels.sides[1]) / 2 * (flipped ? -1 : 1) : 0;    // clear of the labels
-  const cx = outline === "triangle" ? w * (flipped ? 0.63 : 0.37) : w / 2 + aside, cy = h / 2;
+  const cx = outline === "triangle" ? w * (flipped ? 0.63 : 0.37) : outline === "tag" ? w / 2 + (flipped ? 3 : -3) : w / 2 + aside, cy = h / 2;
   const parts = [outlineOf(shape, flipped, { class: "body" + (outline === "bar" ? " bar" : "") })];
   if (fraction) {
     const width = Math.min(w - 10, Math.max(...fraction.map(t => t.length)) * 6.6 + 6);

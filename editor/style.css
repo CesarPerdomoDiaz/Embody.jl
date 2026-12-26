@@ -171,6 +171,25 @@ dialog footer button { min-width: 74px; }
 #toast.shown { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
 
+/* C code */
+dialog:has(.code) { width: 860px; max-width: 96vw; }
+.code > p { margin: 10px; }
+.code .tabs { display: flex; gap: 2px; margin: 0 10px; }
+.code .tabs button { border-bottom: none; border-radius: 0; }
+.code .tabs [aria-selected=true] { background: #fff; font-weight: 600; }
+.code pre { margin: 0 10px 10px; padding: 8px 10px; height: 56vh; overflow: auto; background: #fff; border: 1px solid #c4c4c4; font: 12px/1.45 Consolas, monospace; user-select: text; }
+
+.code .scroll { max-height: 56vh; overflow: auto; margin: 0 10px 10px; }
+.code .scroll h4 { margin: 12px 0 4px; }
+.code .scroll p { margin: 4px 0; }
+.code table { width: 100%; border-collapse: collapse; background: #fff; user-select: text; }
+.code th, .code td { padding: 4px 8px; border: 1px solid #d5d5d5; text-align: left; vertical-align: top; }
+.code th { background: #f0f0f0; }
+.code td code { font: 12px/1.45 Consolas, monospace; white-space: pre-wrap; }
+.code .passed, .code .failed { font-weight: 600; font-size: 14px; }
+.code .passed { color: #17692f; }
+.code .failed { color: #b3261e; }
+
 /* Trim and linearise */
 dialog:has(.analysis) { width: 760px; max-width: 96vw; }
 .analysis .columns { display: grid; grid-template-columns: 1fr 1fr; }

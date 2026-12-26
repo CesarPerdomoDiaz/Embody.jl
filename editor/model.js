@@ -222,12 +222,34 @@ export function freeName(wanted, taken = new Set(app.doc.blocks.map(b => b.name)
   return stem + k;
 }
 
+// The tag of a block, and the tags of a kind of block in a diagram.
+const tagOf = block => String(block.tag ?? "A");
+const tagsOf = (doc, type) => doc.blocks.filter(b => b.type === type).map(tagOf);
+
+// The tags that a From block in the diagram shown can use.
+export const usableTags = () => [...new Set([...tagsOf(app.doc, "Goto"),
+  ...[...allBlocks()].filter(({ block }) => block.type === "Goto" && block.scope === "global").map(({ block }) => tagOf(block))])];
+
+// A new Goto gets a tag of its own, and a new From the tag of the first Goto still without one.
+function firstTag(type) {
+  if (type === "From") {
+    const sent = usableTags(), received = tagsOf(app.doc, "From");
+    return sent.find(tag => !received.includes(tag)) ?? sent.at(-1) ?? "A";
+  }
+  const taken = new Set([...allBlocks()].filter(({ block }) => block.type === "Goto").map(({ block }) => tagOf(block)));
+  for (let k = 0; ; k++) {
+    const tag = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[k % 26] + (k < 26 ? "" : Math.floor(k / 26));
+    if (!taken.has(tag)) return tag;
+  }
+}
+
 export function addBlock(type, x, y) {
   const name = freeName({ Inport: "in1", Outport: "out1" }[type] ?? type.replace(/(?<=[a-z])(?=[A-Z])/g, "_").toLowerCase());
   app.selection = new Set([name]);
   app.wire = null;
+  const tag = type === "Goto" || type === "From" ? { tag: firstTag(type) } : {};
   edit(doc => {
-    doc.blocks.push(type !== "Subsystem" ? { name, type } : { name, type,
+    doc.blocks.push(type !== "Subsystem" ? { name, type, ...tag } : { name, type,
       blocks: [{ name: "in1", type: "Inport" }, { name: "out1", type: "Outport" }],
       connections: [{ from: "in1.out", to: "out1.in" }],
       layout: { in1: { x: 60, y: 100 }, out1: { x: 260, y: 100 } } });
@@ -464,14 +486,19 @@ export function groupSelection() {
       outside.push(wireOf(`${name}.${port}`, c.to, c.name));
     } else outside.push({ ...c });
   }
-  for (const b of chosen) { inner.blocks.push(structuredClone(b)); inner.layout[b.name] = { ...place(b.name) }; }
+  // A tag used on both sides now has to reach from one diagram into the other.
+  const rest = doc.blocks.filter(b => !chosen.includes(b));
+  const splitTags = new Set([...tagsOf({ blocks: rest }, "From").filter(tag => tagsOf({ blocks: chosen }, "Goto").includes(tag)),
+    ...tagsOf({ blocks: chosen }, "From").filter(tag => tagsOf({ blocks: rest }, "Goto").includes(tag))]);
+  const widened = b => b.type === "Goto" && splitTags.has(tagOf(b)) ? { ...b, scope: "global" } : b;
+  for (const b of chosen) { inner.blocks.push(structuredClone(widened(b))); inner.layout[b.name] = { ...place(b.name) }; }
   const middle = list => Math.round(list.reduce((a, b) => a + b, 0) / list.length / 10) * 10;
   const at = { x: middle(spots.map(s => s.x)), y: middle(spots.map(s => s.y)) };
   app.selection = new Set([name]);
   app.wire = null;
   edit((level, root) => {
     for (const b of chosen) moveAnalysis(root, fullName(b.name), fullName(`${name}/${b.name}`));
-    level.blocks = [...level.blocks.filter(b => !chosen.includes(b)), inner];
+    level.blocks = [...rest.map(widened), inner];
     level.connections = outside;
     level.layout[name] = at;
   });

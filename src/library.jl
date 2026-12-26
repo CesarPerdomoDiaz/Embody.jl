@@ -343,6 +343,14 @@ register_block!(BusSelector; category = "Routing", summary = "Takes signals out 
     build = BusSelector,
     values = b -> (write_signals(b.signals), b.selected == b.signals ? "" : join(first.(b.selected), ", ")))
 
+register_block!(Goto; category = "Routing", summary = "Sends a signal to From blocks with the same tag, without a wire",
+    settings = [Setting("tag", :text, "A", "Any text, such as airspeed"; label = "Tag"),
+        choice("scope", "local", SCOPES, "local: From blocks in the same diagram. global: anywhere in the model", "Where the tag can be used"), size_setting()],
+    build = (tag, scope, size) -> Goto(tag; scope, size), values = b -> (b.tag, b.scope, b.size))
+register_block!(From; category = "Routing", summary = "Receives the signal of the Goto block with the same tag",
+    settings = [Setting("tag", :text, "A", "The tag of a Goto block"; label = "Tag"), size_setting()],
+    build = (tag, size) -> From(tag; size), values = b -> (b.tag, b.size))
+
 sized_block(Inport; category = "Subsystems", summary = "An input of a subsystem, or of the whole model")
 sized_block(Outport; category = "Subsystems", summary = "An output of a subsystem, or of the whole model")
 

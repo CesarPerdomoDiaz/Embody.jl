@@ -54,7 +54,8 @@ function many_blocks!(m)
         "compare" => Compare("<="), "logic" => Logic("nor"; inputs = 3), "not" => Logic("not"),
         "table" => Lookup1D([0, 1, 2], [1, 0, 5]; outside = "extrapolate"), "table2" => Lookup2D([0, 1], [0, 1, 2], [1 2 3; 4 5 6]),
         "select" => Selector([3, 1], 3), "one" => Selector(2, 3), "make" => BusCreator(signals), "take" => BusSelector(signals, "b"),
-        "take2" => BusSelector(signals), "keep" => ToWorkspace("kept"; size = (3,))]
+        "take2" => BusSelector(signals), "keep" => ToWorkspace("kept"; size = (3,)),
+        "send" => Goto("a tag"; scope = "global", size = (3,)), "receive" => From("a tag"; size = (3,))]
     scalar, vector = "clock.out", "x.out"
     foreach(b -> add!(m, b...), blocks)
     connect!(m, "make.bus" => "take.bus"); connect!(m, "make.bus" => "take2.bus")

@@ -45,6 +45,8 @@ This builds a control loop: a PID controller that makes a slow system follow a s
 
 ## Working in the editor
 
+The window opens filling the screen. Press F11 to hide the taskbar and the title bar too, and again to come back.
+
 Problems are listed under the diagram as you work. Click one to see the block it is about. The
 model runs once there are none.
 
@@ -136,6 +138,25 @@ Select blocks and press **Ctrl+G** to put them into one block. Double-click it t
 inside, and use the path above the diagram to come back. In code, build a model with
 `Inport` and `Outport` blocks and `add!` it to another. Signals inside are named by
 their path: `out["controller/gain.out"]`.
+
+### Signals without wires
+
+A `Goto` block sends a signal to every `From` block with the same tag, which keeps long wires from
+crossing a large diagram. Connect the signal to the `Goto`, give both blocks the same tag, and use the
+output of the `From`. The result is exactly that of a wire.
+
+The tag of a `Goto` is **local**: only `From` blocks in the same diagram can use it. Set its scope to
+**global** to use it anywhere in the model, inside subsystems or outside. A local tag is shown as `[A]`
+on its `Goto`. Global tags do not reach into or out of the file of a `ModelReference`.
+
+```julia
+add!(m, "send", Goto("airspeed"; scope = "global"))
+add!(m, "receive", From("airspeed"))
+connect!(m, "sensor.out" => "send.in")
+connect!(m, "receive.out" => "controller.in")
+```
+
+Each `Goto` needs a tag of its own. For a vector, give both blocks the same signal size.
 
 ### Running only some of the time
 
@@ -374,6 +395,7 @@ published values within 1%. The effects of the controls are typical values, not 
 | `in = in.setVariable('mass', 1200)` | `sim(mdl; parameters = (mass = 1200,))` |
 | `stepinfo(y, t)`, `stepinfo(sys)` | `step_info(out, "speed")`, `step_info(sys)` |
 | Simulation Data Inspector | **Plot signals** in the editor, or `plot_signals(out)` |
+| `slbuild(subsystem)` | `generate_c(m, "controller")`, or **C code** in the editor |
 | `resample(ts, times)` | `resample_signals(out, times)` |
 
 Things that differ from MATLAB:
@@ -387,6 +409,87 @@ Things that differ from MATLAB:
 - To put a system you already have into a harness, group its blocks with **Ctrl+G**, or in code
   use `add!(harness, "aircraft", load_model("aircraft.toml"))`. That is a copy. To follow later
   changes to the other file, use `ModelReference("aircraft.toml")` instead.
+
+## C code for a flight computer
+
+A sampled controller can be written as C code, to run on a small processor. Put the controller into a
+subsystem, select it, and press **C code**. The window shows the two files, and **Save both files…** puts
+them in a folder. In code:
+
+```julia
+generate_c(load_model("motor.toml"), "controller"; folder = "firmware")
+```
+
+This writes `controller.h` and `controller.c`. Call them from your own program:
+
+```c
+#include "controller.h"
+
+controller_state  state;
+controller_input  input;
+controller_output output;
+
+controller_init(&state);                          // once, at the start
+
+// then every CONTROLLER_PERIOD seconds, from a timer:
+input.error = target - read_speed();
+controller_step(&state, &input, &output);
+set_voltage(output.voltage);
+```
+
+The names come from the `Inport` and `Outport` blocks. The code needs only the C mathematics library and
+allocates no memory. The gains are written into it as numbers, so generate it again after changing one.
+
+Blocks can have different sample times. `CONTROLLER_PERIOD` is then the longest time that fits all of them:
+0.01 for blocks at 0.01 s and 0.05 s. Always call the step function that often. It counts the calls, and
+runs the slower blocks in every fifth one.
+
+The controller can contain enabled and triggered subsystems, which work as in the simulation. A trigger is
+noticed at the next call, so a pulse shorter than the period can be missed.
+
+To be converted, the controller must:
+
+- contain no continuous blocks. Use `DiscreteIntegrator` instead of `Integrator`, and give a `PID` a sample time;
+- not be an enabled or triggered subsystem itself. Convert a subsystem around it, so that the signal that makes it run is included;
+- contain no `JuliaFunction`, `RateLimiter`, or block that depends on the time, such as a `Formula` that uses `t`.
+
+If something cannot be converted, a message names each block and says what to use instead. Between samples
+the C keeps its last outputs. Put a `ZeroOrderHold` at each input to make the simulation do exactly the same.
+
+The generator is tested, but not certified. Test the code of your own controller too, as below.
+
+### Testing the C code in the loop (SIL)
+
+A software-in-the-loop (SIL) test runs your compiled C code in the model, in place of the controller. Select
+the controller, press **C code**, then **Test C code (SIL)**. The model runs twice, with the controller and with
+its C code. In code:
+
+```julia
+r = sil_test(load_model("motor.toml"), "controller"; stop = 3)
+r.passed                                                       # true or false
+plot_signals(["model" => r.model, "C code" => r.code], "controller.voltage")
+```
+
+- **Passed** means that every input and output of the controller was the same in both runs, at every step. The
+  largest difference allowed is a millionth of the signal's largest value. Change it with `tolerance`.
+- **Coverage** lists the lines of C that never ran, and decisions that never went both ways. That code is
+  not tested yet. Change the target, add a disturbance or start another way until it is.
+- **Plot both runs** shows them together. Choose **Difference** to see one minus the other.
+
+In both runs the controller reads its inputs once per step, as on a real processor. So the results can differ a
+little from a normal run if the controller has a path without a sampled block.
+
+The test needs a C compiler: gcc or clang in the path, or on Windows gcc in WSL. Coverage needs gcc.
+
+| In Simulink | Here |
+|---|---|
+| Model in the loop: normal simulation | **Run**, or `simulate` |
+| Software in the loop: SIL mode and SIL/PIL Manager | **Test C code (SIL)**, or `sil_test` |
+| Code coverage in SIL | `r.coverage` |
+| Processor in the loop (PIL) | Not yet |
+
+A pass shows that the C does what the model does, in the cases you ran. It does not show that the design is
+right, or how fast the code runs. Your processor, timing and wiring are not part of it, so try those on the bench.
 
 ## Examples
 

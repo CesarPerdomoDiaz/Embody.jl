@@ -30,8 +30,10 @@ export function keepScopes(names) {
 }
 
 export const openScope = name => openWindow(name, name, {});
-export const openPlots = ({ signals = [], layout, compare } = {}) => openWindow(PLOTS, "Signals", { choose: true, layout, compare,
-  signals: signals.map(signal => ({ signal, label: signal })) });
+export function openPlots({ signals = [], layout, compare } = {}) {
+  if (signals.length) windows.get(PLOTS)?.close();      // show these instead
+  openWindow(PLOTS, "Signals", { choose: true, layout, compare, signals: signals.map(signal => ({ signal, label: signal })) });
+}
 
 function openWindow(name, heading, options) {
   if (windows.has(name)) { windows.get(name).raise(); return; }

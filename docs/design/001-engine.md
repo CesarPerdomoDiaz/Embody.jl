@@ -106,7 +106,8 @@ be judged once the model is finished: unconnected inputs and algebraic loops.
 
 `compile(model)` runs once before a simulation:
 
-1. Flatten subsystems, giving blocks path names such as `autopilot/pitch/pid`.
+1. Flatten subsystems, giving blocks path names such as `autopilot/pitch/pid`, and replace
+   `Goto` and `From` blocks by wires.
 2. Check connections, sizes, units and frames. Report all problems together.
 3. Sort blocks so each runs after the blocks its feedthrough inputs depend on.
    Ties follow the order blocks were added, so results are repeatable.

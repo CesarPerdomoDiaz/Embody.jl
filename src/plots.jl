@@ -6,9 +6,9 @@
 
 const MOST_RUNS = 5
 
-function keep_run!(s::EditorSession, result)
+function keep_run!(s::EditorSession, result, title = "")
     number = isempty(s.runs) ? 1 : last(s.runs).number + 1
-    push!(s.runs, Run(number, "Run $number", result))
+    push!(s.runs, Run(number, isempty(title) ? "Run $number" : "Run $number: $title", result))
     # A long run of a large model can be big, so keep fewer of those.
     while length(s.runs) > 1 && (length(s.runs) > MOST_RUNS || sum(run -> sizeof(run.result.values), s.runs) > 2^30)
         popfirst!(s.runs)
@@ -32,7 +32,9 @@ function describe_scopes(m)
         b isa Scope && shown_name(m, name) == name || continue
         signals = map(enumerate(inports(b))) do (j, port)
             output = level.sources[(i, j)]
-            source = prefix * get(level.signals, output, chopsuffix(output_name(level, output), ".out"))
+            from = level.blocks[output[1]]
+            usual = from isa From ? from.tag : chopsuffix(output_name(level, output), ".out")
+            source = prefix * get(level.signals, output, usual)
             (; signal = "$name.$(port.name)", label = isempty(b.labels) ? source : b.labels[j])
         end
         push!(found, (; name, b.layout, signals))

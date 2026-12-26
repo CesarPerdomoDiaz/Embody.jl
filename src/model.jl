@@ -104,7 +104,7 @@ end
     check_model(model)
 
 Return `true` if every input is connected and there is no algebraic loop.
-Otherwise throw an `ArgumentError` listing all the unconnected inputs, or naming
+Otherwise throw an `ArgumentError` listing all the unconnected inputs, `From` blocks without a `Goto`, or naming
 the blocks in a loop, or those that cannot be in a triggered subsystem.
 """
 function check_model(m::Model)
@@ -112,6 +112,8 @@ function check_model(m::Model)
         for (level, prefix) in all_levels(m) for (i, j) in unconnected_inputs(level)]
     isempty(missing_inputs) || throw(ArgumentError(
         "model $(repr(m.name)) has unconnected inputs: $(quoted_list(missing_inputs; limit = typemax(Int)))"))
+    tags = tag_problems(m)
+    isempty(tags) || throw(ArgumentError(join(("block `$name`: $reason" for (name, reason) in tags), "\n")))
     flat, _ = flatten(m)
     misplaced = misplaced_blocks(flat)
     isempty(misplaced) || throw(ArgumentError(join(("block `$name`: $reason" for (name, reason) in misplaced), "\n")))

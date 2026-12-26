@@ -83,7 +83,7 @@ result["scope.in"]   # the ramp, ending at 4.0
 | Tables | `Lookup1D`, `Lookup2D` |
 | Dynamics | `Integrator` (with limits and reset), `Derivative`, `TransferFunction`, `StateSpace`, `LowPassFilter`, `TimeDelay` |
 | Sampled | `ZeroOrderHold`, `UnitDelay`, `DiscreteIntegrator`, `DiscreteTransferFunction`, `DiscreteStateSpace` |
-| Routing | `Mux`, `Demux`, `Selector`, `BusCreator`, `BusSelector` |
+| Routing | `Mux`, `Demux`, `Selector`, `BusCreator`, `BusSelector`, `Goto`, `From` |
 | Subsystems | `Subsystem` (always running, enabled or triggered), `ModelReference`, `Inport`, `Outport` |
 | Viewing | `Scope`, `ToWorkspace` |
 | Your own | `Formula`, `JuliaFunction` |
@@ -93,11 +93,11 @@ The [block reference](docs/blocks.md) lists the ports and settings of each.
 ## Documentation
 
 - **[User guide](docs/guide.md):** your first model, the editor, subsystems, plotting and measuring,
-  solvers, trimming and linearising, scripts, a table of MATLAB equivalents, and what to do when something goes wrong
+  solvers, trimming and linearising, scripts, C code, a table of MATLAB equivalents, and what to do when something goes wrong
 - **[Block reference](docs/blocks.md):** every block with its ports and settings
 - **Help in Julia:** type `?` and a name, such as `?simulate`
-- **Design notes**, for people who work on the package: [the engine](docs/design/001-engine.md) and
-  [the editor](docs/design/002-editor.md)
+- **Design notes**, for people who work on the package: [the engine](docs/design/001-engine.md),
+  [the editor](docs/design/002-editor.md) and [C code](docs/design/003-c-code.md)
 
 ## Roadmap
 
@@ -105,7 +105,8 @@ The [block reference](docs/blocks.md) lists the ports and settings of each.
 2. **Flight dynamics:** an example built from basic blocks is done; ready-made 6-DOF, atmosphere and gravity blocks to come
 3. **Aircraft model:** aerodynamics, propulsion, actuators, sensors, wind
 4. **Control design:** trim, linearisation, Bode and step plots are done; autopilots and Monte Carlo to come
-5. **Graphical editor:** first version done, with plots, measurements and comparison of runs; plots that move during a run to come
+5. **C code:** done for sampled controllers, with several rates, switched subsystems and software-in-the-loop (SIL) tests; an example on a board to come
+6. **Graphical editor:** first version done, with plots, measurements and comparison of runs; plots that move during a run to come
 
 ## Development
 

@@ -276,6 +276,56 @@ end
     @test status == 400 && occursin("not a valid", r["error"])
 end
 
+@testset "C code" begin
+    s = start_editor()
+    motor = call(s, "example", Dict("name" => "digital_motor_control"))[2]["document"]
+    ask(doc, subsystem) = call(s, "c_code", Dict("document" => doc, "subsystem" => subsystem))
+    status, answer = ask(motor, "controller")
+    @test status == 200 && answer["period"] == 0.01
+    @test [f["name"] for f in answer["files"]] == ["controller.h", "controller.c"]
+    @test all(startswith(f["text"], SimulationLink.C_MARK) for f in answer["files"])
+    @test occursin("no Outport", only(ask(motor, nothing)[2]["problems"])["message"])
+
+    # What is wrong is shown on the block. An unfinished part elsewhere does not matter.
+    push!(motor["blocks"], Dict("name" => "alone", "type" => "Gain"))
+    @test haskey(ask(motor, "controller")[2], "files")
+    controller = motor["blocks"][findfirst(b -> b["name"] == "controller", motor["blocks"])]
+    k = findfirst(b -> b["type"] == "DiscreteIntegrator", controller["blocks"])
+    controller["blocks"][k] = Dict("name" => "integral", "type" => "Integrator")
+    problem = only(ask(motor, "controller")[2]["problems"])
+    @test problem["blocks"] == ["controller/integral"] && occursin("use a DiscreteIntegrator", problem["message"])
+    @test ask(motor, "nothing")[1] == 400
+    close(s)
+end
+
+@testset "SIL test" begin
+    s = start_editor()
+    motor = call(s, "example", Dict("name" => "digital_motor_control"))[2]["document"]
+    ask(doc; more...) = call(s, "sil", merge(Dict("document" => doc, "subsystem" => "controller"), Dict(string(k) => v for (k, v) in more)))
+    @test call(s, "sil", Dict("document" => motor))[1] == 400
+    trimmed = deepcopy(motor)
+    trimmed["simulation"]["from"] = "trim"
+    @test occursin("cannot begin at the trim point", only(ask(trimmed)[2]["problems"])["message"])
+    status, answer = ask(motor)
+    if haskey(answer, "problems")       # there is no compiler here
+        @test occursin("needs a C compiler", only(answer["problems"])["message"])
+    else
+        @test status == 200 && answer["passed"] && answer["steps"] == 201 && answer["period"] == 0.01
+        @test [x["name"] for x in answer["signals"]] == ["controller.voltage", "controller.error"]
+        @test [r["name"] for r in answer["runs"]] == ["Run 1: model", "Run 2: C code"]
+        @test all(r -> "controller.voltage" in [x["name"] for x in r["signals"]], answer["runs"])
+        @test !isempty(answer["scopes"])
+        @test call(s, "simulate", Dict("document" => motor))[2]["runs"][end]["name"] == "Run 3"
+        # It can be stopped, even before the model runs.
+        motor["simulation"]["stop"] = 1e4
+        test = @async ask(motor)
+        sleep(1)
+        call(s, "stop")
+        @test fetch(test)[2]["stopped"]
+    end
+    close(s)
+end
+
 @testset "examples run" begin
     for name in example_names()
         _, r = call(session, "example", Dict("name" => name))

@@ -420,6 +420,29 @@ Inputs: `bus` (2-element vector). Outputs: `a`, `b`.
 | Signals in the bus (`signals`) | `a, b` | Names, with sizes for vectors and matrices, such as position[3], mass |
 | Selected signals (`select`) | blank | Names to output, or blank for all |
 
+### Goto
+
+Sends a signal to From blocks with the same tag, without a wire.
+
+Inputs: `in`. Outputs: none.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Tag (`tag`) | `A` | Any text, such as airspeed |
+| Where the tag can be used (`scope`) | `local` | local: From blocks in the same diagram. global: anywhere in the model. One of `local`, `global` |
+| Signal size (`size`) | scalar | Blank for a scalar, 3 for a 3-vector, [3, 3] for a matrix |
+
+### From
+
+Receives the signal of the Goto block with the same tag.
+
+Inputs: none. Outputs: `out`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Tag (`tag`) | `A` | The tag of a Goto block |
+| Signal size (`size`) | scalar | Blank for a scalar, 3 for a 3-vector, [3, 3] for a matrix |
+
 ## Viewing
 
 ### Scope

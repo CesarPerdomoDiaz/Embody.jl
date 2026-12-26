@@ -4,6 +4,7 @@ import { allBlocks, app, ask, canRedo, canUndo, check, copySelection, deleteSele
   fullName, groupSelection, isDirty, isReference, isSubsystem, markSaved, paste, redo, replaceDocument, setRunProblems, settled, snapshot, undo, usedFromWorkspace } from "./model.js";
 import { addInMiddle, cancelGesture, draw, fit, onOpenBlock, zoom } from "./canvas.js";
 import { openAnalysis } from "./analysis.js";
+import { openCode } from "./code.js";
 import { openDialog } from "./dialog.js";
 import { drawInspector, onOpenReference } from "./inspector.js";
 import { anyOpen, keepScopes, openPlots, openScope, setResults, setStale } from "./scopes.js";
@@ -241,6 +242,11 @@ const actions = {
   open: guard(open), save: guard(save), "save-as": guard(saveAs), run: guard(run), stop: guard(() => call("stop")),
   analyse: guard(async () => { await finishTyping(); openAnalysis(problems => { setRunProblems(problems); app.onChange(); }); }),
   signals: () => openPlots(),
+  "c-code": guard(async () => { await finishTyping(); await openCode(problems => { setRunProblems(problems); app.onChange(); }, answer => {
+    setResults(answer.scopes, answer.runs);
+    modelOfRun = essentials();
+    app.onChange();
+  }); }),
   undo, redo, flip: flipSelection, group, delete: deleteSelection, fit, "zoom-in": () => zoom(1.25), "zoom-out": () => zoom(0.8),
 };
 for (const [id, action] of Object.entries(actions)) byId(id).addEventListener("click", () => action());
@@ -308,6 +314,16 @@ window.addEventListener("pagehide", sayGoodbye);
 window.addEventListener("focus", () => { if (!running && !plotsOnly) check(); });     // back from the Julia prompt
 
 // ---- Start ----
+
+// Fill the screen when first opened, but leave the size alone on a reload. Browsers allow this only for
+// a window of its own, not for a tab.
+if (!sessionStorage.getItem("opened")) {
+  sessionStorage.setItem("opened", "yes");
+  if (outerWidth < screen.availWidth || outerHeight < screen.availHeight) {
+    moveTo(screen.availLeft ?? 0, screen.availTop ?? 0);
+    resizeTo(screen.availWidth, screen.availHeight);
+  }
+}
 
 try {
   const start = await call("start");
