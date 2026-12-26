@@ -105,6 +105,7 @@ const RESETS = ["none", "rising", "falling", "either"]
 check_reset(reset) = string(reset) in RESETS ? Symbol(reset) :
     throw(ArgumentError("`reset` must be one of $(quoted_list(RESETS)); got `$reset`"))
 
+limit_state!(x, b::Integrator) = (has_limits(b) && clamp!(x, b.lower, b.upper); nothing)
 has_limits(b::Integrator) = isfinite(b.lower) || isfinite(b.upper)
 has_reset(b) = b.reset !== :none
 # Whether a reset signal that has just become positive, or stopped, causes a reset.

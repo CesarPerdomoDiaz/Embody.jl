@@ -3,6 +3,7 @@ import { byId, html, toast } from "./dom.js";
 import { allBlocks, app, canRedo, canUndo, check, copySelection, deleteSelection, edit, emptyDocument, enter, flipSelection,
   fullName, groupSelection, isDirty, isSubsystem, markSaved, paste, redo, replaceDocument, setRunProblems, settled, snapshot, undo, usedFromWorkspace } from "./model.js";
 import { addInMiddle, cancelGesture, draw, fit, onOpenBlock, zoom } from "./canvas.js";
+import { openAnalysis } from "./analysis.js";
 import { openDialog } from "./dialog.js";
 import { drawInspector } from "./inspector.js";
 import { anyOpen, keepScopes, openScope, setResults, setStale } from "./plot.js";
@@ -17,7 +18,8 @@ let modelOfRun = null;     // the model as it was when last run
 
 // Everything that affects the results of a run, so not where blocks are.
 const isLayout = (key, value) => key === "layout" && typeof value === "object" && !Array.isArray(value);
-const essentials = () => { const { name, ...rest } = app.root;
+const essentials = () => { const { name, analysis, linear_points, ...rest } = app.root;
+  if (rest.simulation.from === "trim") rest.analysis = analysis;
   return JSON.stringify([rest, usedFromWorkspace()], (key, value) => isLayout(key, value) ? undefined : value); };
 
 app.onChange = () => {
@@ -32,6 +34,12 @@ app.onChange = () => {
   byId("hint").hidden = app.doc.blocks.length > 0;
   const stop = byId("stop-time");
   if (document.activeElement !== stop) stop.value = app.root.simulation.stop ?? 10;
+  const { solver = "variable", step = 0.001, from } = app.root.simulation, fixed = isFixed(solver);
+  if (document.activeElement !== byId("step")) byId("step").value = step;
+  byId("solver").value = solver;
+  byId("step-size").hidden = !fixed;
+  byId("solver-name").textContent = (fixed ? `Fixed step of ${step} s, ${byId("solver").selectedOptions[0]?.text.slice(7) ?? solver}` : `Variable step, ${solver === "stiff" ? "Rodas5P" : "Tsit5"}`)
+    + (from === "trim" ? ", from the trimmed point" : "");
   const name = file?.path?.split(/[\\/]/).at(-1) ?? file?.name ?? "Not saved to a file";
   byId("file-name").textContent = (isDirty() ? "● " : "") + name;
   byId("file-name").title = isDirty() ? "There are unsaved changes" : "";
@@ -46,6 +54,8 @@ app.onChange = () => {
 };
 
 // Show another diagram of the model.
+const isFixed = solver => solver !== "variable" && solver !== "stiff";
+
 function goTo(path) {
   enter(path);
   app.onChange();
@@ -221,6 +231,7 @@ const duplicate = () => { if (copySelection()) paste(); };
 const actions = {
   "new": () => { if (mayDiscard()) show(emptyDocument(), null); },
   open: guard(open), save: guard(save), "save-as": guard(saveAs), run: guard(run), stop: guard(() => call("stop")),
+  analyse: guard(async () => { await finishTyping(); openAnalysis(problems => { setRunProblems(problems); app.onChange(); }); }),
   undo, redo, flip: flipSelection, group, delete: deleteSelection, fit, "zoom-in": () => zoom(1.25), "zoom-out": () => zoom(0.8),
 };
 for (const [id, action] of Object.entries(actions)) byId(id).addEventListener("click", () => action());
@@ -235,6 +246,16 @@ byId("stop-time").addEventListener("change", event => {
   const stop = Number(event.target.value);
   if (stop > 0 && Number.isFinite(stop)) edit((_, doc) => { doc.simulation.stop = stop; });
   else { toast("The stop time must be a positive number of seconds."); event.target.value = app.root.simulation.stop; }
+});
+byId("solver").addEventListener("change", event => edit((_, doc) => {
+  const solver = event.target.value;
+  if (solver === "variable") delete doc.simulation.solver; else doc.simulation.solver = solver;
+  if (isFixed(solver)) doc.simulation.step ??= 0.001; else delete doc.simulation.step;
+}));
+byId("step").addEventListener("change", event => {
+  const step = Number(event.target.value);
+  if (step > 0 && Number.isFinite(step)) edit((_, doc) => { doc.simulation.step = step; });
+  else { toast("The step must be a positive number of seconds."); event.target.value = app.root.simulation.step; }
 });
 byId("search").addEventListener("input", drawLibrary);
 

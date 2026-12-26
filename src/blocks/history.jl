@@ -198,3 +198,49 @@ function conditions!(on, b::TimeDelay, x, z, u, t)
     on[1] = k > 0 && isodd(entry_jumps(b, z, k))
     return nothing
 end
+
+# ---- Forms without memory, for trimming and linearising ----
+
+# While it is not limiting, a rate limiter passes its input on unchanged.
+linear_form(b::RateLimiter) = Gain(1; b.size)
+save_state(::RateLimiter, x, z, y, u) = Float64[], Float64[]
+restore_state!(x, z, ::RateLimiter, saved_x, saved_z, t) = nothing    # `start!` does this
+
+# A delay of T seconds, approximated by (6 - 2Ts) / (6 + 4Ts + T²s²). This is close for
+# signals slower than about 1/T radians per second. Each element has two states, the
+# output y and w, which in a steady state is 6y/T.
+struct SmoothDelay{V} <: AbstractBlock
+    delay::Float64
+    x0::V
+end
+
+linear_form(b::TimeDelay) = SmoothDelay(b.delay, b.x0)
+inports(b::SmoothDelay) = (Port(:in; size = size(b.x0)),)
+outports(b::SmoothDelay) = (Port(:out; size = size(b.x0)),)
+feedthrough(::SmoothDelay) = (false,)
+initial_continuous(b::SmoothDelay) = [v for y in b.x0 for v in (y, 6y / b.delay)]
+
+function outputs!(y, ::SmoothDelay, x, z, u, t)
+    for k in eachindex(y[1])
+        i = LinearIndices(y[1])[k]
+        y[1][k] = x[2i-1]
+    end
+end
+function derivatives!(dx, b::SmoothDelay, x, z, u, t)
+    T = b.delay
+    for i in 1:length(b.x0)
+        y, w, input = x[2i-1], x[2i], u[1][i]
+        dx[2i-1] = w - (4y + 2input) / T
+        dx[2i] = 6 * (input - y) / T^2
+    end
+end
+
+save_state(b::TimeDelay, x, z, y, u) =
+    [v for (now, input) in zip(y[1], u[1]) for v in (now, (4now + 2input) / b.delay)], Float64[]
+
+# One entry in the memory: the output as it was when the run began.
+function restore_state!(x, z, b::TimeDelay, saved_x, saved_z, t)
+    resize!(z, 0)
+    append!(z, t - b.delay, 0.0, saved_x[1:2:end])
+    return nothing
+end

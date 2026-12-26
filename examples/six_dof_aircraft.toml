@@ -1,0 +1,3904 @@
+format_version = 1
+name = "Six degree of freedom aircraft"
+
+[simulation]
+from = "trim"
+stop = 30.0
+
+[variables]
+CD0 = 0.03476
+CL0 = 0.41
+CLa = 4.44
+CLde = 0.355
+CYb = -0.565
+CYdr = 0.157
+Clb = -0.074
+Clda = 0.134
+Cldr = 0.0107
+Clp = -0.41
+Clr = 0.107
+Cm0 = 0.0
+Cma = -0.683
+Cmadot = -4.36
+Cmde = -0.923
+Cmq = -9.96
+Cnb = 0.0702
+Cnda = -0.0035
+Cndr = -0.072
+Cnp = -0.0575
+Cnr = -0.125
+K = 0.09064
+S = 17.09
+b = 10.18
+c = 1.737
+g = 9.80665
+inertia = [1420.9, 4067.6, 4786.0]
+mass = 1247.4
+max_thrust = 4000.0
+rho = 1.225
+
+[analysis]
+free = [{ signal = "throttle.out", value = 0.4 }, { signal = "elevator.out" }, { signal = "aileron.out" }, { signal = "rudder.out" }]
+moving = ["aircraft/navigation/north_state", "aircraft/navigation/east_state"]
+targets = [{ signal = "speed.in", value = 53.64 }, { signal = "beta.in", value = 0.0 }, { signal = "altitude.in", value = 0.0 }, { signal = "heading.in", value = 0.0 }]
+
+[[linear_points]]
+signal = "throttle.out"
+type = "input"
+
+[[linear_points]]
+signal = "elevator.out"
+type = "input"
+
+[[linear_points]]
+signal = "aileron.out"
+type = "input"
+
+[[linear_points]]
+signal = "rudder.out"
+type = "input"
+
+[[linear_points]]
+signal = "aircraft.speed"
+type = "output"
+
+[[linear_points]]
+signal = "aircraft.alpha"
+type = "output"
+
+[[linear_points]]
+signal = "aircraft.beta"
+type = "output"
+
+[[linear_points]]
+signal = "aircraft.bank"
+type = "output"
+
+[[linear_points]]
+signal = "aircraft.pitch"
+type = "output"
+
+[[blocks]]
+name = "aircraft"
+type = "Subsystem"
+
+[[blocks.blocks]]
+name = "throttle"
+type = "Inport"
+
+[[blocks.blocks]]
+name = "elevator"
+type = "Inport"
+
+[[blocks.blocks]]
+name = "aileron"
+type = "Inport"
+
+[[blocks.blocks]]
+name = "rudder"
+type = "Inport"
+
+[[blocks.blocks]]
+name = "controls"
+type = "BusCreator"
+signals = "elevator, aileron, rudder"
+
+[[blocks.blocks]]
+name = "engine"
+type = "Subsystem"
+
+[[blocks.blocks.blocks]]
+name = "throttle"
+type = "Inport"
+
+[[blocks.blocks.blocks]]
+name = "max_thrust"
+type = "Gain"
+k = { param = "max_thrust" }
+
+[[blocks.blocks.blocks]]
+name = "none"
+type = "Constant"
+value = 0.0
+
+[[blocks.blocks.blocks]]
+name = "join"
+type = "Mux"
+inputs = 3
+
+[[blocks.blocks.blocks]]
+name = "force"
+type = "Outport"
+size = [3]
+
+[[blocks.blocks.connections]]
+from = "throttle.out"
+to = "max_thrust.in"
+
+[[blocks.blocks.connections]]
+from = "max_thrust.out"
+to = "join.in1"
+
+[[blocks.blocks.connections]]
+from = "none.out"
+to = "join.in2"
+
+[[blocks.blocks.connections]]
+from = "none.out"
+to = "join.in3"
+
+[[blocks.blocks.connections]]
+from = "join.out"
+to = "force.in"
+
+[blocks.blocks.layout.throttle]
+x = 40
+y = 50
+
+[blocks.blocks.layout.max_thrust]
+x = 170
+y = 40
+
+[blocks.blocks.layout.none]
+x = 170
+y = 140
+
+[blocks.blocks.layout.join]
+x = 340
+y = 40
+
+[blocks.blocks.layout.force]
+x = 430
+y = 60
+
+[[blocks.blocks]]
+name = "aero_forces"
+type = "Subsystem"
+
+[[blocks.blocks.blocks]]
+name = "air"
+type = "Inport"
+size = [4]
+
+[[blocks.blocks.blocks]]
+name = "controls"
+type = "Inport"
+size = [3]
+
+[[blocks.blocks.blocks]]
+name = "of_air"
+type = "BusSelector"
+signals = "alpha, beta, V, pressure"
+select = "alpha, beta, pressure"
+
+[[blocks.blocks.blocks]]
+name = "of_controls"
+type = "BusSelector"
+signals = "elevator, aileron, rudder"
+select = "elevator, rudder"
+
+[[blocks.blocks.blocks]]
+name = "CL0"
+type = "Constant"
+value = { param = "CL0" }
+
+[[blocks.blocks.blocks]]
+name = "CLa"
+type = "Gain"
+k = { param = "CLa" }
+
+[[blocks.blocks.blocks]]
+name = "CLde"
+type = "Gain"
+k = { param = "CLde" }
+
+[[blocks.blocks.blocks]]
+name = "CL"
+type = "Sum"
+signs = "+++"
+
+[[blocks.blocks.blocks]]
+name = "CL_squared"
+type = "MathFunction"
+function = "square"
+
+[[blocks.blocks.blocks]]
+name = "K"
+type = "Gain"
+k = { param = "K" }
+
+[[blocks.blocks.blocks]]
+name = "CD0"
+type = "Constant"
+value = { param = "CD0" }
+
+[[blocks.blocks.blocks]]
+name = "CD"
+type = "Sum"
+
+[[blocks.blocks.blocks]]
+name = "CYb"
+type = "Gain"
+k = { param = "CYb" }
+
+[[blocks.blocks.blocks]]
+name = "CYdr"
+type = "Gain"
+k = { param = "CYdr" }
+
+[[blocks.blocks.blocks]]
+name = "CY"
+type = "Sum"
+
+[[blocks.blocks.blocks]]
+name = "S"
+type = "Gain"
+k = { param = "S" }
+
+[[blocks.blocks.blocks]]
+name = "lift"
+type = "Product"
+
+[[blocks.blocks.blocks]]
+name = "drag"
+type = "Product"
+
+[[blocks.blocks.blocks]]
+name = "side_force"
+type = "Product"
+
+[[blocks.blocks.blocks]]
+name = "minus_lift"
+type = "Gain"
+k = -1.0
+
+[[blocks.blocks.blocks]]
+name = "minus_drag"
+type = "Gain"
+k = -1.0
+
+[[blocks.blocks.blocks]]
+name = "to_body_axes"
+type = "Subsystem"
+
+[[blocks.blocks.blocks.blocks]]
+name = "x"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "y"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "angle"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "cos"
+type = "Trigonometry"
+function = "cos"
+
+[[blocks.blocks.blocks.blocks]]
+name = "sin"
+type = "Trigonometry"
+
+[[blocks.blocks.blocks.blocks]]
+name = "x_cos"
+type = "Product"
+
+[[blocks.blocks.blocks.blocks]]
+name = "y_sin"
+type = "Product"
+
+[[blocks.blocks.blocks.blocks]]
+name = "x_sin"
+type = "Product"
+
+[[blocks.blocks.blocks.blocks]]
+name = "y_cos"
+type = "Product"
+
+[[blocks.blocks.blocks.blocks]]
+name = "difference"
+type = "Sum"
+signs = "+-"
+
+[[blocks.blocks.blocks.blocks]]
+name = "total"
+type = "Sum"
+
+[[blocks.blocks.blocks.blocks]]
+name = "along"
+type = "Outport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "across"
+type = "Outport"
+
+[[blocks.blocks.blocks.connections]]
+from = "angle.out"
+to = "cos.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "angle.out"
+to = "sin.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "x.out"
+to = "x_cos.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "cos.out"
+to = "x_cos.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "y.out"
+to = "y_sin.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "sin.out"
+to = "y_sin.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "x.out"
+to = "x_sin.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "sin.out"
+to = "x_sin.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "y.out"
+to = "y_cos.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "cos.out"
+to = "y_cos.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "x_cos.out"
+to = "difference.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "y_sin.out"
+to = "difference.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "x_sin.out"
+to = "total.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "y_cos.out"
+to = "total.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "difference.out"
+to = "along.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "total.out"
+to = "across.in"
+
+[blocks.blocks.blocks.layout.x]
+x = 40
+y = 40
+
+[blocks.blocks.blocks.layout.y]
+x = 40
+y = 250
+
+[blocks.blocks.blocks.layout.angle]
+x = 40
+y = 140
+
+[blocks.blocks.blocks.layout.cos]
+x = 170
+y = 110
+
+[blocks.blocks.blocks.layout.sin]
+x = 170
+y = 180
+
+[blocks.blocks.blocks.layout.x_cos]
+x = 340
+y = 40
+
+[blocks.blocks.blocks.layout.y_sin]
+x = 340
+y = 110
+
+[blocks.blocks.blocks.layout.x_sin]
+x = 340
+y = 180
+
+[blocks.blocks.blocks.layout.y_cos]
+x = 340
+y = 250
+
+[blocks.blocks.blocks.layout.difference]
+x = 480
+y = 40
+
+[blocks.blocks.blocks.layout.total]
+x = 480
+y = 180
+
+[blocks.blocks.blocks.layout.along]
+x = 610
+y = 50
+
+[blocks.blocks.blocks.layout.across]
+x = 610
+y = 190
+
+[[blocks.blocks.blocks]]
+name = "join"
+type = "Mux"
+inputs = 3
+
+[[blocks.blocks.blocks]]
+name = "force"
+type = "Outport"
+size = [3]
+
+[[blocks.blocks.connections]]
+from = "air.out"
+to = "of_air.bus"
+
+[[blocks.blocks.connections]]
+from = "controls.out"
+to = "of_controls.bus"
+
+[[blocks.blocks.connections]]
+from = "of_air.alpha"
+to = "CLa.in"
+
+[[blocks.blocks.connections]]
+from = "of_controls.elevator"
+to = "CLde.in"
+
+[[blocks.blocks.connections]]
+from = "CL0.out"
+to = "CL.in1"
+
+[[blocks.blocks.connections]]
+from = "CLa.out"
+to = "CL.in2"
+
+[[blocks.blocks.connections]]
+from = "CLde.out"
+to = "CL.in3"
+
+[[blocks.blocks.connections]]
+from = "CL.out"
+to = "CL_squared.in"
+
+[[blocks.blocks.connections]]
+from = "CL_squared.out"
+to = "K.in"
+
+[[blocks.blocks.connections]]
+from = "K.out"
+to = "CD.in1"
+
+[[blocks.blocks.connections]]
+from = "CD0.out"
+to = "CD.in2"
+
+[[blocks.blocks.connections]]
+from = "of_air.beta"
+to = "CYb.in"
+
+[[blocks.blocks.connections]]
+from = "of_controls.rudder"
+to = "CYdr.in"
+
+[[blocks.blocks.connections]]
+from = "CYb.out"
+to = "CY.in1"
+
+[[blocks.blocks.connections]]
+from = "CYdr.out"
+to = "CY.in2"
+
+[[blocks.blocks.connections]]
+from = "of_air.pressure"
+to = "S.in"
+
+[[blocks.blocks.connections]]
+from = "CL.out"
+to = "lift.in1"
+
+[[blocks.blocks.connections]]
+from = "S.out"
+to = "lift.in2"
+
+[[blocks.blocks.connections]]
+from = "CD.out"
+to = "drag.in1"
+
+[[blocks.blocks.connections]]
+from = "S.out"
+to = "drag.in2"
+
+[[blocks.blocks.connections]]
+from = "CY.out"
+to = "side_force.in1"
+
+[[blocks.blocks.connections]]
+from = "S.out"
+to = "side_force.in2"
+
+[[blocks.blocks.connections]]
+from = "lift.out"
+to = "minus_lift.in"
+
+[[blocks.blocks.connections]]
+from = "drag.out"
+to = "minus_drag.in"
+
+[[blocks.blocks.connections]]
+from = "minus_drag.out"
+to = "to_body_axes.x"
+
+[[blocks.blocks.connections]]
+from = "minus_lift.out"
+to = "to_body_axes.y"
+
+[[blocks.blocks.connections]]
+from = "of_air.alpha"
+to = "to_body_axes.angle"
+
+[[blocks.blocks.connections]]
+from = "to_body_axes.along"
+to = "join.in1"
+
+[[blocks.blocks.connections]]
+from = "side_force.out"
+to = "join.in2"
+
+[[blocks.blocks.connections]]
+from = "to_body_axes.across"
+to = "join.in3"
+
+[[blocks.blocks.connections]]
+from = "join.out"
+to = "force.in"
+
+[blocks.blocks.layout.air]
+x = 40
+y = 280
+
+[blocks.blocks.layout.controls]
+x = 40
+y = 390
+
+[blocks.blocks.layout.of_air]
+x = 170
+y = 260
+
+[blocks.blocks.layout.of_controls]
+x = 170
+y = 370
+
+[blocks.blocks.layout.CL0]
+x = 380
+y = 40
+
+[blocks.blocks.layout.CLa]
+x = 380
+y = 110
+
+[blocks.blocks.layout.CLde]
+x = 380
+y = 180
+
+[blocks.blocks.layout.CL]
+x = 540
+y = 120
+
+[blocks.blocks.layout.CL_squared]
+x = 640
+y = 190
+
+[blocks.blocks.layout.K]
+x = 770
+y = 190
+
+[blocks.blocks.layout.CD0]
+x = 770
+y = 260
+
+[blocks.blocks.layout.CD]
+x = 900
+y = 200
+
+[blocks.blocks.layout.CYb]
+x = 380
+y = 390
+
+[blocks.blocks.layout.CYdr]
+x = 380
+y = 460
+
+[blocks.blocks.layout.CY]
+x = 540
+y = 390
+
+[blocks.blocks.layout.S]
+x = 380
+y = 530
+
+[blocks.blocks.layout.lift]
+x = 1030
+y = 110
+
+[blocks.blocks.layout.drag]
+x = 1030
+y = 200
+
+[blocks.blocks.layout.side_force]
+x = 1030
+y = 390
+
+[blocks.blocks.layout.minus_lift]
+x = 1160
+y = 110
+
+[blocks.blocks.layout.minus_drag]
+x = 1160
+y = 200
+
+[blocks.blocks.layout.to_body_axes]
+x = 1300
+y = 140
+
+[blocks.blocks.layout.join]
+x = 1500
+y = 150
+
+[blocks.blocks.layout.force]
+x = 1600
+y = 170
+
+[[blocks.blocks]]
+name = "aero_moments"
+type = "Subsystem"
+
+[[blocks.blocks.blocks]]
+name = "air"
+type = "Inport"
+size = [4]
+
+[[blocks.blocks.blocks]]
+name = "controls"
+type = "Inport"
+size = [3]
+
+[[blocks.blocks.blocks]]
+name = "alpha_rate"
+type = "Inport"
+
+[[blocks.blocks.blocks]]
+name = "of_air"
+type = "BusSelector"
+signals = "alpha, beta, V, pressure"
+
+[[blocks.blocks.blocks]]
+name = "of_controls"
+type = "BusSelector"
+signals = "elevator, aileron, rudder"
+
+[[blocks.blocks.blocks]]
+name = "rates"
+type = "Inport"
+size = [3]
+
+[[blocks.blocks.blocks]]
+name = "split"
+type = "Demux"
+outputs = 3
+
+[[blocks.blocks.blocks]]
+name = "one_half_per_V"
+type = "Gain"
+k = 0.5
+
+[[blocks.blocks.blocks]]
+name = "per_V"
+type = "MathFunction"
+function = "reciprocal"
+
+[[blocks.blocks.blocks]]
+name = "p_b"
+type = "Gain"
+k = { param = "b" }
+
+[[blocks.blocks.blocks]]
+name = "p_hat"
+type = "Product"
+
+[[blocks.blocks.blocks]]
+name = "r_b"
+type = "Gain"
+k = { param = "b" }
+
+[[blocks.blocks.blocks]]
+name = "r_hat"
+type = "Product"
+
+[[blocks.blocks.blocks]]
+name = "q_c"
+type = "Gain"
+k = { param = "c" }
+
+[[blocks.blocks.blocks]]
+name = "q_hat"
+type = "Product"
+
+[[blocks.blocks.blocks]]
+name = "alphadot_c"
+type = "Gain"
+k = { param = "c" }
+
+[[blocks.blocks.blocks]]
+name = "alphadot_hat"
+type = "Product"
+
+[[blocks.blocks.blocks]]
+name = "roll"
+type = "Subsystem"
+
+[[blocks.blocks.blocks.blocks]]
+name = "sum"
+type = "Sum"
+signs = "+++++"
+
+[[blocks.blocks.blocks.blocks]]
+name = "C"
+type = "Outport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "beta"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "Clb"
+type = "Gain"
+k = { param = "Clb" }
+
+[[blocks.blocks.blocks.blocks]]
+name = "p"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "Clp"
+type = "Gain"
+k = { param = "Clp" }
+
+[[blocks.blocks.blocks.blocks]]
+name = "r"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "Clr"
+type = "Gain"
+k = { param = "Clr" }
+
+[[blocks.blocks.blocks.blocks]]
+name = "aileron"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "Clda"
+type = "Gain"
+k = { param = "Clda" }
+
+[[blocks.blocks.blocks.blocks]]
+name = "rudder"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "Cldr"
+type = "Gain"
+k = { param = "Cldr" }
+
+[[blocks.blocks.blocks.connections]]
+from = "Clb.out"
+to = "sum.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "Clp.out"
+to = "sum.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "Clr.out"
+to = "sum.in3"
+
+[[blocks.blocks.blocks.connections]]
+from = "Clda.out"
+to = "sum.in4"
+
+[[blocks.blocks.blocks.connections]]
+from = "Cldr.out"
+to = "sum.in5"
+
+[[blocks.blocks.blocks.connections]]
+from = "sum.out"
+to = "C.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "beta.out"
+to = "Clb.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "p.out"
+to = "Clp.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "r.out"
+to = "Clr.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "aileron.out"
+to = "Clda.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "rudder.out"
+to = "Cldr.in"
+
+[blocks.blocks.blocks.layout.sum]
+x = 400
+y = 180
+
+[blocks.blocks.blocks.layout.C]
+x = 550
+y = 190
+
+[blocks.blocks.blocks.layout.beta]
+x = 40
+y = 50
+
+[blocks.blocks.blocks.layout.Clb]
+x = 170
+y = 40
+
+[blocks.blocks.blocks.layout.p]
+x = 40
+y = 120
+
+[blocks.blocks.blocks.layout.Clp]
+x = 170
+y = 120
+
+[blocks.blocks.blocks.layout.r]
+x = 40
+y = 200
+
+[blocks.blocks.blocks.layout.Clr]
+x = 170
+y = 190
+
+[blocks.blocks.blocks.layout.aileron]
+x = 40
+y = 280
+
+[blocks.blocks.blocks.layout.Clda]
+x = 170
+y = 270
+
+[blocks.blocks.blocks.layout.rudder]
+x = 40
+y = 360
+
+[blocks.blocks.blocks.layout.Cldr]
+x = 170
+y = 350
+
+[[blocks.blocks.blocks]]
+name = "pitch"
+type = "Subsystem"
+
+[[blocks.blocks.blocks.blocks]]
+name = "Cm0"
+type = "Constant"
+value = { param = "Cm0" }
+
+[[blocks.blocks.blocks.blocks]]
+name = "sum"
+type = "Sum"
+signs = "+++++"
+
+[[blocks.blocks.blocks.blocks]]
+name = "C"
+type = "Outport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "alpha"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "Cma"
+type = "Gain"
+k = { param = "Cma" }
+
+[[blocks.blocks.blocks.blocks]]
+name = "alphadot"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "Cmadot"
+type = "Gain"
+k = { param = "Cmadot" }
+
+[[blocks.blocks.blocks.blocks]]
+name = "q"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "Cmq"
+type = "Gain"
+k = { param = "Cmq" }
+
+[[blocks.blocks.blocks.blocks]]
+name = "elevator"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "Cmde"
+type = "Gain"
+k = { param = "Cmde" }
+
+[[blocks.blocks.blocks.connections]]
+from = "Cm0.out"
+to = "sum.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "Cma.out"
+to = "sum.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "Cmadot.out"
+to = "sum.in3"
+
+[[blocks.blocks.blocks.connections]]
+from = "Cmq.out"
+to = "sum.in4"
+
+[[blocks.blocks.blocks.connections]]
+from = "Cmde.out"
+to = "sum.in5"
+
+[[blocks.blocks.blocks.connections]]
+from = "sum.out"
+to = "C.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "alpha.out"
+to = "Cma.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "alphadot.out"
+to = "Cmadot.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "q.out"
+to = "Cmq.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "elevator.out"
+to = "Cmde.in"
+
+[blocks.blocks.blocks.layout.Cm0]
+x = 170
+y = 40
+
+[blocks.blocks.blocks.layout.sum]
+x = 400
+y = 180
+
+[blocks.blocks.blocks.layout.C]
+x = 550
+y = 190
+
+[blocks.blocks.blocks.layout.alpha]
+x = 40
+y = 120
+
+[blocks.blocks.blocks.layout.Cma]
+x = 170
+y = 120
+
+[blocks.blocks.blocks.layout.alphadot]
+x = 40
+y = 200
+
+[blocks.blocks.blocks.layout.Cmadot]
+x = 170
+y = 190
+
+[blocks.blocks.blocks.layout.q]
+x = 40
+y = 280
+
+[blocks.blocks.blocks.layout.Cmq]
+x = 170
+y = 270
+
+[blocks.blocks.blocks.layout.elevator]
+x = 40
+y = 360
+
+[blocks.blocks.blocks.layout.Cmde]
+x = 170
+y = 350
+
+[[blocks.blocks.blocks]]
+name = "yaw"
+type = "Subsystem"
+
+[[blocks.blocks.blocks.blocks]]
+name = "sum"
+type = "Sum"
+signs = "+++++"
+
+[[blocks.blocks.blocks.blocks]]
+name = "C"
+type = "Outport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "beta"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "Cnb"
+type = "Gain"
+k = { param = "Cnb" }
+
+[[blocks.blocks.blocks.blocks]]
+name = "p"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "Cnp"
+type = "Gain"
+k = { param = "Cnp" }
+
+[[blocks.blocks.blocks.blocks]]
+name = "r"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "Cnr"
+type = "Gain"
+k = { param = "Cnr" }
+
+[[blocks.blocks.blocks.blocks]]
+name = "aileron"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "Cnda"
+type = "Gain"
+k = { param = "Cnda" }
+
+[[blocks.blocks.blocks.blocks]]
+name = "rudder"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "Cndr"
+type = "Gain"
+k = { param = "Cndr" }
+
+[[blocks.blocks.blocks.connections]]
+from = "Cnb.out"
+to = "sum.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "Cnp.out"
+to = "sum.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "Cnr.out"
+to = "sum.in3"
+
+[[blocks.blocks.blocks.connections]]
+from = "Cnda.out"
+to = "sum.in4"
+
+[[blocks.blocks.blocks.connections]]
+from = "Cndr.out"
+to = "sum.in5"
+
+[[blocks.blocks.blocks.connections]]
+from = "sum.out"
+to = "C.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "beta.out"
+to = "Cnb.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "p.out"
+to = "Cnp.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "r.out"
+to = "Cnr.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "aileron.out"
+to = "Cnda.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "rudder.out"
+to = "Cndr.in"
+
+[blocks.blocks.blocks.layout.sum]
+x = 400
+y = 180
+
+[blocks.blocks.blocks.layout.C]
+x = 550
+y = 190
+
+[blocks.blocks.blocks.layout.beta]
+x = 40
+y = 50
+
+[blocks.blocks.blocks.layout.Cnb]
+x = 170
+y = 40
+
+[blocks.blocks.blocks.layout.p]
+x = 40
+y = 120
+
+[blocks.blocks.blocks.layout.Cnp]
+x = 170
+y = 120
+
+[blocks.blocks.blocks.layout.r]
+x = 40
+y = 200
+
+[blocks.blocks.blocks.layout.Cnr]
+x = 170
+y = 190
+
+[blocks.blocks.blocks.layout.aileron]
+x = 40
+y = 280
+
+[blocks.blocks.blocks.layout.Cnda]
+x = 170
+y = 270
+
+[blocks.blocks.blocks.layout.rudder]
+x = 40
+y = 360
+
+[blocks.blocks.blocks.layout.Cndr]
+x = 170
+y = 350
+
+[[blocks.blocks.blocks]]
+name = "S"
+type = "Gain"
+k = { param = "S" }
+
+[[blocks.blocks.blocks]]
+name = "roll_arm"
+type = "Gain"
+k = { param = "b" }
+
+[[blocks.blocks.blocks]]
+name = "pitch_arm"
+type = "Gain"
+k = { param = "c" }
+
+[[blocks.blocks.blocks]]
+name = "yaw_arm"
+type = "Gain"
+k = { param = "b" }
+
+[[blocks.blocks.blocks]]
+name = "L"
+type = "Product"
+
+[[blocks.blocks.blocks]]
+name = "M"
+type = "Product"
+
+[[blocks.blocks.blocks]]
+name = "N"
+type = "Product"
+
+[[blocks.blocks.blocks]]
+name = "join"
+type = "Mux"
+inputs = 3
+
+[[blocks.blocks.blocks]]
+name = "moment"
+type = "Outport"
+size = [3]
+
+[[blocks.blocks.connections]]
+from = "air.out"
+to = "of_air.bus"
+
+[[blocks.blocks.connections]]
+from = "controls.out"
+to = "of_controls.bus"
+
+[[blocks.blocks.connections]]
+from = "rates.out"
+to = "split.in"
+
+[[blocks.blocks.connections]]
+from = "per_V.out"
+to = "one_half_per_V.in"
+
+[[blocks.blocks.connections]]
+from = "of_air.V"
+to = "per_V.in"
+
+[[blocks.blocks.connections]]
+from = "split.out1"
+to = "p_b.in"
+
+[[blocks.blocks.connections]]
+from = "p_b.out"
+to = "p_hat.in1"
+
+[[blocks.blocks.connections]]
+from = "one_half_per_V.out"
+to = "p_hat.in2"
+
+[[blocks.blocks.connections]]
+from = "split.out3"
+to = "r_b.in"
+
+[[blocks.blocks.connections]]
+from = "r_b.out"
+to = "r_hat.in1"
+
+[[blocks.blocks.connections]]
+from = "one_half_per_V.out"
+to = "r_hat.in2"
+
+[[blocks.blocks.connections]]
+from = "split.out2"
+to = "q_c.in"
+
+[[blocks.blocks.connections]]
+from = "q_c.out"
+to = "q_hat.in1"
+
+[[blocks.blocks.connections]]
+from = "one_half_per_V.out"
+to = "q_hat.in2"
+
+[[blocks.blocks.connections]]
+from = "alpha_rate.out"
+to = "alphadot_c.in"
+
+[[blocks.blocks.connections]]
+from = "alphadot_c.out"
+to = "alphadot_hat.in1"
+
+[[blocks.blocks.connections]]
+from = "one_half_per_V.out"
+to = "alphadot_hat.in2"
+
+[[blocks.blocks.connections]]
+from = "of_air.beta"
+to = "roll.beta"
+
+[[blocks.blocks.connections]]
+from = "p_hat.out"
+to = "roll.p"
+
+[[blocks.blocks.connections]]
+from = "r_hat.out"
+to = "roll.r"
+
+[[blocks.blocks.connections]]
+from = "of_controls.aileron"
+to = "roll.aileron"
+
+[[blocks.blocks.connections]]
+from = "of_controls.rudder"
+to = "roll.rudder"
+
+[[blocks.blocks.connections]]
+from = "of_air.alpha"
+to = "pitch.alpha"
+
+[[blocks.blocks.connections]]
+from = "alphadot_hat.out"
+to = "pitch.alphadot"
+
+[[blocks.blocks.connections]]
+from = "q_hat.out"
+to = "pitch.q"
+
+[[blocks.blocks.connections]]
+from = "of_controls.elevator"
+to = "pitch.elevator"
+
+[[blocks.blocks.connections]]
+from = "of_air.beta"
+to = "yaw.beta"
+
+[[blocks.blocks.connections]]
+from = "p_hat.out"
+to = "yaw.p"
+
+[[blocks.blocks.connections]]
+from = "r_hat.out"
+to = "yaw.r"
+
+[[blocks.blocks.connections]]
+from = "of_controls.aileron"
+to = "yaw.aileron"
+
+[[blocks.blocks.connections]]
+from = "of_controls.rudder"
+to = "yaw.rudder"
+
+[[blocks.blocks.connections]]
+from = "of_air.pressure"
+to = "S.in"
+
+[[blocks.blocks.connections]]
+from = "S.out"
+to = "roll_arm.in"
+
+[[blocks.blocks.connections]]
+from = "S.out"
+to = "pitch_arm.in"
+
+[[blocks.blocks.connections]]
+from = "S.out"
+to = "yaw_arm.in"
+
+[[blocks.blocks.connections]]
+from = "roll.C"
+to = "L.in1"
+
+[[blocks.blocks.connections]]
+from = "roll_arm.out"
+to = "L.in2"
+
+[[blocks.blocks.connections]]
+from = "pitch.C"
+to = "M.in1"
+
+[[blocks.blocks.connections]]
+from = "pitch_arm.out"
+to = "M.in2"
+
+[[blocks.blocks.connections]]
+from = "yaw.C"
+to = "N.in1"
+
+[[blocks.blocks.connections]]
+from = "yaw_arm.out"
+to = "N.in2"
+
+[[blocks.blocks.connections]]
+from = "L.out"
+to = "join.in1"
+
+[[blocks.blocks.connections]]
+from = "M.out"
+to = "join.in2"
+
+[[blocks.blocks.connections]]
+from = "N.out"
+to = "join.in3"
+
+[[blocks.blocks.connections]]
+from = "join.out"
+to = "moment.in"
+
+[blocks.blocks.layout.air]
+x = 40
+y = 80
+
+[blocks.blocks.layout.controls]
+x = 40
+y = 510
+
+[blocks.blocks.layout.alpha_rate]
+x = 300
+y = 170
+
+[blocks.blocks.layout.of_air]
+x = 170
+y = 40
+
+[blocks.blocks.layout.of_controls]
+x = 670
+y = 490
+
+[blocks.blocks.layout.rates]
+x = 40
+y = 260
+
+[blocks.blocks.layout.split]
+x = 380
+y = 260
+
+[blocks.blocks.layout.one_half_per_V]
+x = 510
+y = 80
+
+[blocks.blocks.layout.per_V]
+x = 380
+y = 80
+
+[blocks.blocks.layout.p_b]
+x = 510
+y = 210
+
+[blocks.blocks.layout.p_hat]
+x = 670
+y = 210
+
+[blocks.blocks.layout.r_b]
+x = 510
+y = 380
+
+[blocks.blocks.layout.r_hat]
+x = 670
+y = 380
+
+[blocks.blocks.layout.q_c]
+x = 510
+y = 300
+
+[blocks.blocks.layout.q_hat]
+x = 670
+y = 300
+
+[blocks.blocks.layout.alphadot_c]
+x = 510
+y = 150
+
+[blocks.blocks.layout.alphadot_hat]
+x = 670
+y = 150
+
+[blocks.blocks.layout.roll]
+x = 900
+y = 50
+
+[blocks.blocks.layout.pitch]
+x = 900
+y = 250
+
+[blocks.blocks.layout.yaw]
+x = 900
+y = 430
+
+[blocks.blocks.layout.S]
+x = 380
+y = 660
+
+[blocks.blocks.layout.roll_arm]
+x = 540
+y = 600
+
+[blocks.blocks.layout.pitch_arm]
+x = 540
+y = 660
+
+[blocks.blocks.layout.yaw_arm]
+x = 540
+y = 720
+
+[blocks.blocks.layout.L]
+x = 1110
+y = 70
+
+[blocks.blocks.layout.M]
+x = 1110
+y = 270
+
+[blocks.blocks.layout.N]
+x = 1110
+y = 450
+
+[blocks.blocks.layout.join]
+x = 1260
+y = 260
+
+[blocks.blocks.layout.moment]
+x = 1370
+y = 280
+
+[[blocks.blocks]]
+name = "total_force"
+type = "Sum"
+size = [3]
+
+[[blocks.blocks]]
+name = "translation"
+type = "Subsystem"
+
+[[blocks.blocks.blocks]]
+name = "force"
+type = "Inport"
+size = [3]
+
+[[blocks.blocks.blocks]]
+name = "gravity"
+type = "Inport"
+size = [3]
+
+[[blocks.blocks.blocks]]
+name = "rates"
+type = "Inport"
+size = [3]
+
+[[blocks.blocks.blocks]]
+name = "mass"
+type = "Constant"
+value = { param = "mass" }
+
+[[blocks.blocks.blocks]]
+name = "copy"
+type = "Mux"
+inputs = 3
+
+[[blocks.blocks.blocks]]
+name = "divide_by_mass"
+type = "Product"
+operations = "*/"
+size = [3]
+
+[[blocks.blocks.blocks]]
+name = "sum"
+type = "Sum"
+signs = "++-"
+size = [3]
+
+[[blocks.blocks.blocks]]
+name = "velocity_state"
+type = "Integrator"
+x0 = [53.64, 0.0, 0.0]
+
+[[blocks.blocks.blocks]]
+name = "omega_x_v"
+type = "CrossProduct"
+
+[[blocks.blocks.blocks]]
+name = "velocity"
+type = "Outport"
+size = [3]
+
+[[blocks.blocks.blocks]]
+name = "acceleration"
+type = "Outport"
+size = [3]
+
+[[blocks.blocks.connections]]
+from = "mass.out"
+to = "copy.in1"
+
+[[blocks.blocks.connections]]
+from = "mass.out"
+to = "copy.in2"
+
+[[blocks.blocks.connections]]
+from = "mass.out"
+to = "copy.in3"
+
+[[blocks.blocks.connections]]
+from = "force.out"
+to = "divide_by_mass.in1"
+
+[[blocks.blocks.connections]]
+from = "copy.out"
+to = "divide_by_mass.in2"
+
+[[blocks.blocks.connections]]
+from = "divide_by_mass.out"
+to = "sum.in1"
+
+[[blocks.blocks.connections]]
+from = "gravity.out"
+to = "sum.in2"
+
+[[blocks.blocks.connections]]
+from = "omega_x_v.out"
+to = "sum.in3"
+
+[[blocks.blocks.connections]]
+from = "sum.out"
+to = "velocity_state.in"
+
+[[blocks.blocks.connections]]
+from = "rates.out"
+to = "omega_x_v.in1"
+
+[[blocks.blocks.connections]]
+from = "velocity_state.out"
+to = "omega_x_v.in2"
+
+[[blocks.blocks.connections]]
+from = "velocity_state.out"
+to = "velocity.in"
+
+[[blocks.blocks.connections]]
+from = "sum.out"
+to = "acceleration.in"
+
+[blocks.blocks.layout.force]
+x = 40
+y = 130
+
+[blocks.blocks.layout.gravity]
+x = 40
+y = 220
+
+[blocks.blocks.layout.rates]
+x = 40
+y = 330
+
+[blocks.blocks.layout.mass]
+x = 40
+y = 50
+
+[blocks.blocks.layout.copy]
+x = 180
+y = 40
+
+[blocks.blocks.layout.divide_by_mass]
+x = 310
+y = 120
+
+[blocks.blocks.layout.sum]
+x = 480
+y = 200
+
+[blocks.blocks.layout.velocity_state]
+x = 620
+y = 200
+
+[blocks.blocks.layout.omega_x_v]
+x = 310
+y = 320
+
+[blocks.blocks.layout.velocity]
+x = 790
+y = 210
+
+[blocks.blocks.layout.acceleration]
+x = 790
+y = 130
+
+[[blocks.blocks]]
+name = "rotation"
+type = "Subsystem"
+
+[[blocks.blocks.blocks]]
+name = "moment"
+type = "Inport"
+size = [3]
+
+[[blocks.blocks.blocks]]
+name = "sum"
+type = "Sum"
+signs = "+-"
+size = [3]
+
+[[blocks.blocks.blocks]]
+name = "divide_by_inertia"
+type = "Product"
+operations = "*/"
+size = [3]
+
+[[blocks.blocks.blocks]]
+name = "rate_state"
+type = "Integrator"
+x0 = [0.0, 0.0, 0.0]
+
+[[blocks.blocks.blocks]]
+name = "rates"
+type = "Outport"
+size = [3]
+
+[[blocks.blocks.blocks]]
+name = "inertia"
+type = "Constant"
+value = { param = "inertia" }
+
+[[blocks.blocks.blocks]]
+name = "momentum"
+type = "Product"
+size = [3]
+
+[[blocks.blocks.blocks]]
+name = "omega_x_H"
+type = "CrossProduct"
+
+[[blocks.blocks.connections]]
+from = "moment.out"
+to = "sum.in1"
+
+[[blocks.blocks.connections]]
+from = "omega_x_H.out"
+to = "sum.in2"
+
+[[blocks.blocks.connections]]
+from = "sum.out"
+to = "divide_by_inertia.in1"
+
+[[blocks.blocks.connections]]
+from = "inertia.out"
+to = "divide_by_inertia.in2"
+
+[[blocks.blocks.connections]]
+from = "divide_by_inertia.out"
+to = "rate_state.in"
+
+[[blocks.blocks.connections]]
+from = "rate_state.out"
+to = "rates.in"
+
+[[blocks.blocks.connections]]
+from = "rate_state.out"
+to = "momentum.in1"
+
+[[blocks.blocks.connections]]
+from = "inertia.out"
+to = "momentum.in2"
+
+[[blocks.blocks.connections]]
+from = "rate_state.out"
+to = "omega_x_H.in1"
+
+[[blocks.blocks.connections]]
+from = "momentum.out"
+to = "omega_x_H.in2"
+
+[blocks.blocks.layout.moment]
+x = 40
+y = 50
+
+[blocks.blocks.layout.sum]
+x = 220
+y = 40
+
+[blocks.blocks.layout.divide_by_inertia]
+x = 360
+y = 40
+
+[blocks.blocks.layout.rate_state]
+x = 550
+y = 40
+
+[blocks.blocks.layout.rates]
+x = 720
+y = 50
+
+[blocks.blocks.layout.inertia]
+x = 40
+y = 150
+
+[blocks.blocks.layout.momentum]
+x = 360
+y = 150
+
+[blocks.blocks.layout.omega_x_H]
+x = 550
+y = 220
+
+[[blocks.blocks]]
+name = "attitude"
+type = "Subsystem"
+
+[[blocks.blocks.blocks]]
+name = "rates"
+type = "Inport"
+size = [3]
+
+[[blocks.blocks.blocks]]
+name = "pqr"
+type = "Demux"
+outputs = 3
+
+[[blocks.blocks.blocks]]
+name = "level_the_wings"
+type = "Subsystem"
+
+[[blocks.blocks.blocks.blocks]]
+name = "x"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "y"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "angle"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "cos"
+type = "Trigonometry"
+function = "cos"
+
+[[blocks.blocks.blocks.blocks]]
+name = "sin"
+type = "Trigonometry"
+
+[[blocks.blocks.blocks.blocks]]
+name = "x_cos"
+type = "Product"
+
+[[blocks.blocks.blocks.blocks]]
+name = "y_sin"
+type = "Product"
+
+[[blocks.blocks.blocks.blocks]]
+name = "x_sin"
+type = "Product"
+
+[[blocks.blocks.blocks.blocks]]
+name = "y_cos"
+type = "Product"
+
+[[blocks.blocks.blocks.blocks]]
+name = "difference"
+type = "Sum"
+signs = "+-"
+
+[[blocks.blocks.blocks.blocks]]
+name = "total"
+type = "Sum"
+
+[[blocks.blocks.blocks.blocks]]
+name = "along"
+type = "Outport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "across"
+type = "Outport"
+
+[[blocks.blocks.blocks.connections]]
+from = "angle.out"
+to = "cos.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "angle.out"
+to = "sin.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "x.out"
+to = "x_cos.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "cos.out"
+to = "x_cos.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "y.out"
+to = "y_sin.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "sin.out"
+to = "y_sin.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "x.out"
+to = "x_sin.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "sin.out"
+to = "x_sin.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "y.out"
+to = "y_cos.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "cos.out"
+to = "y_cos.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "x_cos.out"
+to = "difference.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "y_sin.out"
+to = "difference.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "x_sin.out"
+to = "total.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "y_cos.out"
+to = "total.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "difference.out"
+to = "along.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "total.out"
+to = "across.in"
+
+[blocks.blocks.blocks.layout.x]
+x = 40
+y = 40
+
+[blocks.blocks.blocks.layout.y]
+x = 40
+y = 250
+
+[blocks.blocks.blocks.layout.angle]
+x = 40
+y = 140
+
+[blocks.blocks.blocks.layout.cos]
+x = 170
+y = 110
+
+[blocks.blocks.blocks.layout.sin]
+x = 170
+y = 180
+
+[blocks.blocks.blocks.layout.x_cos]
+x = 340
+y = 40
+
+[blocks.blocks.blocks.layout.y_sin]
+x = 340
+y = 110
+
+[blocks.blocks.blocks.layout.x_sin]
+x = 340
+y = 180
+
+[blocks.blocks.blocks.layout.y_cos]
+x = 340
+y = 250
+
+[blocks.blocks.blocks.layout.difference]
+x = 480
+y = 40
+
+[blocks.blocks.blocks.layout.total]
+x = 480
+y = 180
+
+[blocks.blocks.blocks.layout.along]
+x = 610
+y = 50
+
+[blocks.blocks.blocks.layout.across]
+x = 610
+y = 190
+
+[[blocks.blocks.blocks]]
+name = "tan"
+type = "Trigonometry"
+function = "tan"
+
+[[blocks.blocks.blocks]]
+name = "cos"
+type = "Trigonometry"
+function = "cos"
+
+[[blocks.blocks.blocks]]
+name = "times_tan"
+type = "Product"
+
+[[blocks.blocks.blocks]]
+name = "bank_rate"
+type = "Sum"
+
+[[blocks.blocks.blocks]]
+name = "heading_rate"
+type = "Product"
+operations = "*/"
+
+[[blocks.blocks.blocks]]
+name = "join"
+type = "Mux"
+inputs = 3
+
+[[blocks.blocks.blocks]]
+name = "angle_state"
+type = "Integrator"
+x0 = [0.0, 0.0, 0.0]
+
+[[blocks.blocks.blocks]]
+name = "angles"
+type = "Outport"
+size = [3]
+
+[[blocks.blocks.blocks]]
+name = "split"
+type = "Demux"
+outputs = 3
+
+[[blocks.blocks.connections]]
+from = "rates.out"
+to = "pqr.in"
+
+[[blocks.blocks.connections]]
+from = "pqr.out2"
+to = "level_the_wings.x"
+
+[[blocks.blocks.connections]]
+from = "pqr.out3"
+to = "level_the_wings.y"
+
+[[blocks.blocks.connections]]
+from = "split.out1"
+to = "level_the_wings.angle"
+
+[[blocks.blocks.connections]]
+from = "split.out2"
+to = "tan.in"
+
+[[blocks.blocks.connections]]
+from = "split.out2"
+to = "cos.in"
+
+[[blocks.blocks.connections]]
+from = "level_the_wings.across"
+to = "times_tan.in1"
+
+[[blocks.blocks.connections]]
+from = "tan.out"
+to = "times_tan.in2"
+
+[[blocks.blocks.connections]]
+from = "pqr.out1"
+to = "bank_rate.in1"
+
+[[blocks.blocks.connections]]
+from = "times_tan.out"
+to = "bank_rate.in2"
+
+[[blocks.blocks.connections]]
+from = "level_the_wings.across"
+to = "heading_rate.in1"
+
+[[blocks.blocks.connections]]
+from = "cos.out"
+to = "heading_rate.in2"
+
+[[blocks.blocks.connections]]
+from = "bank_rate.out"
+to = "join.in1"
+
+[[blocks.blocks.connections]]
+from = "level_the_wings.along"
+to = "join.in2"
+
+[[blocks.blocks.connections]]
+from = "heading_rate.out"
+to = "join.in3"
+
+[[blocks.blocks.connections]]
+from = "join.out"
+to = "angle_state.in"
+
+[[blocks.blocks.connections]]
+from = "angle_state.out"
+to = "angles.in"
+
+[[blocks.blocks.connections]]
+from = "angle_state.out"
+to = "split.in"
+
+[blocks.blocks.layout.rates]
+x = 40
+y = 120
+
+[blocks.blocks.layout.pqr]
+x = 170
+y = 110
+
+[blocks.blocks.layout.level_the_wings]
+x = 330
+y = 140
+
+[blocks.blocks.layout.tan]
+x = 530
+y = 250
+
+[blocks.blocks.layout.cos]
+x = 530
+y = 320
+
+[blocks.blocks.layout.times_tan]
+x = 680
+y = 100
+
+[blocks.blocks.layout.bank_rate]
+x = 810
+y = 40
+
+[blocks.blocks.layout.heading_rate]
+x = 680
+y = 210
+
+[blocks.blocks.layout.join]
+x = 940
+y = 100
+
+[blocks.blocks.layout.angle_state]
+x = 1030
+y = 110
+
+[blocks.blocks.layout.angles]
+x = 1210
+y = 120
+
+[blocks.blocks.layout.split]
+x = 330
+y = 280
+
+[[blocks.blocks]]
+name = "gravity"
+type = "Subsystem"
+
+[[blocks.blocks.blocks]]
+name = "angles"
+type = "Inport"
+size = [3]
+
+[[blocks.blocks.blocks]]
+name = "split"
+type = "Demux"
+outputs = 3
+
+[[blocks.blocks.blocks]]
+name = "sin_pitch"
+type = "Trigonometry"
+
+[[blocks.blocks.blocks]]
+name = "cos_pitch"
+type = "Trigonometry"
+function = "cos"
+
+[[blocks.blocks.blocks]]
+name = "sin_bank"
+type = "Trigonometry"
+
+[[blocks.blocks.blocks]]
+name = "cos_bank"
+type = "Trigonometry"
+function = "cos"
+
+[[blocks.blocks.blocks]]
+name = "forward"
+type = "Gain"
+k = -1.0
+
+[[blocks.blocks.blocks]]
+name = "right"
+type = "Product"
+
+[[blocks.blocks.blocks]]
+name = "down"
+type = "Product"
+
+[[blocks.blocks.blocks]]
+name = "join"
+type = "Mux"
+inputs = 3
+
+[[blocks.blocks.blocks]]
+name = "g"
+type = "Gain"
+k = { param = "g" }
+size = [3]
+
+[[blocks.blocks.blocks]]
+name = "acceleration"
+type = "Outport"
+size = [3]
+
+[[blocks.blocks.connections]]
+from = "angles.out"
+to = "split.in"
+
+[[blocks.blocks.connections]]
+from = "split.out2"
+to = "sin_pitch.in"
+
+[[blocks.blocks.connections]]
+from = "split.out2"
+to = "cos_pitch.in"
+
+[[blocks.blocks.connections]]
+from = "split.out1"
+to = "sin_bank.in"
+
+[[blocks.blocks.connections]]
+from = "split.out1"
+to = "cos_bank.in"
+
+[[blocks.blocks.connections]]
+from = "sin_pitch.out"
+to = "forward.in"
+
+[[blocks.blocks.connections]]
+from = "cos_pitch.out"
+to = "right.in1"
+
+[[blocks.blocks.connections]]
+from = "sin_bank.out"
+to = "right.in2"
+
+[[blocks.blocks.connections]]
+from = "cos_pitch.out"
+to = "down.in1"
+
+[[blocks.blocks.connections]]
+from = "cos_bank.out"
+to = "down.in2"
+
+[[blocks.blocks.connections]]
+from = "forward.out"
+to = "join.in1"
+
+[[blocks.blocks.connections]]
+from = "right.out"
+to = "join.in2"
+
+[[blocks.blocks.connections]]
+from = "down.out"
+to = "join.in3"
+
+[[blocks.blocks.connections]]
+from = "join.out"
+to = "g.in"
+
+[[blocks.blocks.connections]]
+from = "g.out"
+to = "acceleration.in"
+
+[blocks.blocks.layout.angles]
+x = 40
+y = 150
+
+[blocks.blocks.layout.split]
+x = 170
+y = 140
+
+[blocks.blocks.layout.sin_pitch]
+x = 330
+y = 40
+
+[blocks.blocks.layout.cos_pitch]
+x = 330
+y = 110
+
+[blocks.blocks.layout.sin_bank]
+x = 330
+y = 180
+
+[blocks.blocks.layout.cos_bank]
+x = 330
+y = 250
+
+[blocks.blocks.layout.forward]
+x = 500
+y = 40
+
+[blocks.blocks.layout.right]
+x = 500
+y = 140
+
+[blocks.blocks.layout.down]
+x = 500
+y = 240
+
+[blocks.blocks.layout.join]
+x = 640
+y = 130
+
+[blocks.blocks.layout.g]
+x = 740
+y = 130
+
+[blocks.blocks.layout.acceleration]
+x = 870
+y = 140
+
+[[blocks.blocks]]
+name = "navigation"
+type = "Subsystem"
+
+[[blocks.blocks.blocks]]
+name = "velocity"
+type = "Inport"
+size = [3]
+
+[[blocks.blocks.blocks]]
+name = "angles"
+type = "Inport"
+size = [3]
+
+[[blocks.blocks.blocks]]
+name = "uvw"
+type = "Demux"
+outputs = 3
+
+[[blocks.blocks.blocks]]
+name = "split"
+type = "Demux"
+outputs = 3
+
+[[blocks.blocks.blocks]]
+name = "undo_bank"
+type = "Subsystem"
+
+[[blocks.blocks.blocks.blocks]]
+name = "x"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "y"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "angle"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "cos"
+type = "Trigonometry"
+function = "cos"
+
+[[blocks.blocks.blocks.blocks]]
+name = "sin"
+type = "Trigonometry"
+
+[[blocks.blocks.blocks.blocks]]
+name = "x_cos"
+type = "Product"
+
+[[blocks.blocks.blocks.blocks]]
+name = "y_sin"
+type = "Product"
+
+[[blocks.blocks.blocks.blocks]]
+name = "x_sin"
+type = "Product"
+
+[[blocks.blocks.blocks.blocks]]
+name = "y_cos"
+type = "Product"
+
+[[blocks.blocks.blocks.blocks]]
+name = "difference"
+type = "Sum"
+signs = "+-"
+
+[[blocks.blocks.blocks.blocks]]
+name = "total"
+type = "Sum"
+
+[[blocks.blocks.blocks.blocks]]
+name = "along"
+type = "Outport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "across"
+type = "Outport"
+
+[[blocks.blocks.blocks.connections]]
+from = "angle.out"
+to = "cos.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "angle.out"
+to = "sin.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "x.out"
+to = "x_cos.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "cos.out"
+to = "x_cos.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "y.out"
+to = "y_sin.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "sin.out"
+to = "y_sin.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "x.out"
+to = "x_sin.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "sin.out"
+to = "x_sin.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "y.out"
+to = "y_cos.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "cos.out"
+to = "y_cos.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "x_cos.out"
+to = "difference.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "y_sin.out"
+to = "difference.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "x_sin.out"
+to = "total.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "y_cos.out"
+to = "total.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "difference.out"
+to = "along.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "total.out"
+to = "across.in"
+
+[blocks.blocks.blocks.layout.x]
+x = 40
+y = 40
+
+[blocks.blocks.blocks.layout.y]
+x = 40
+y = 250
+
+[blocks.blocks.blocks.layout.angle]
+x = 40
+y = 140
+
+[blocks.blocks.blocks.layout.cos]
+x = 170
+y = 110
+
+[blocks.blocks.blocks.layout.sin]
+x = 170
+y = 180
+
+[blocks.blocks.blocks.layout.x_cos]
+x = 340
+y = 40
+
+[blocks.blocks.blocks.layout.y_sin]
+x = 340
+y = 110
+
+[blocks.blocks.blocks.layout.x_sin]
+x = 340
+y = 180
+
+[blocks.blocks.blocks.layout.y_cos]
+x = 340
+y = 250
+
+[blocks.blocks.blocks.layout.difference]
+x = 480
+y = 40
+
+[blocks.blocks.blocks.layout.total]
+x = 480
+y = 180
+
+[blocks.blocks.blocks.layout.along]
+x = 610
+y = 50
+
+[blocks.blocks.blocks.layout.across]
+x = 610
+y = 190
+
+[[blocks.blocks.blocks]]
+name = "undo_pitch"
+type = "Subsystem"
+
+[[blocks.blocks.blocks.blocks]]
+name = "x"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "y"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "angle"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "cos"
+type = "Trigonometry"
+function = "cos"
+
+[[blocks.blocks.blocks.blocks]]
+name = "sin"
+type = "Trigonometry"
+
+[[blocks.blocks.blocks.blocks]]
+name = "x_cos"
+type = "Product"
+
+[[blocks.blocks.blocks.blocks]]
+name = "y_sin"
+type = "Product"
+
+[[blocks.blocks.blocks.blocks]]
+name = "x_sin"
+type = "Product"
+
+[[blocks.blocks.blocks.blocks]]
+name = "y_cos"
+type = "Product"
+
+[[blocks.blocks.blocks.blocks]]
+name = "difference"
+type = "Sum"
+signs = "+-"
+
+[[blocks.blocks.blocks.blocks]]
+name = "total"
+type = "Sum"
+
+[[blocks.blocks.blocks.blocks]]
+name = "along"
+type = "Outport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "across"
+type = "Outport"
+
+[[blocks.blocks.blocks.connections]]
+from = "angle.out"
+to = "cos.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "angle.out"
+to = "sin.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "x.out"
+to = "x_cos.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "cos.out"
+to = "x_cos.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "y.out"
+to = "y_sin.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "sin.out"
+to = "y_sin.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "x.out"
+to = "x_sin.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "sin.out"
+to = "x_sin.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "y.out"
+to = "y_cos.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "cos.out"
+to = "y_cos.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "x_cos.out"
+to = "difference.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "y_sin.out"
+to = "difference.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "x_sin.out"
+to = "total.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "y_cos.out"
+to = "total.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "difference.out"
+to = "along.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "total.out"
+to = "across.in"
+
+[blocks.blocks.blocks.layout.x]
+x = 40
+y = 40
+
+[blocks.blocks.blocks.layout.y]
+x = 40
+y = 250
+
+[blocks.blocks.blocks.layout.angle]
+x = 40
+y = 140
+
+[blocks.blocks.blocks.layout.cos]
+x = 170
+y = 110
+
+[blocks.blocks.blocks.layout.sin]
+x = 170
+y = 180
+
+[blocks.blocks.blocks.layout.x_cos]
+x = 340
+y = 40
+
+[blocks.blocks.blocks.layout.y_sin]
+x = 340
+y = 110
+
+[blocks.blocks.blocks.layout.x_sin]
+x = 340
+y = 180
+
+[blocks.blocks.blocks.layout.y_cos]
+x = 340
+y = 250
+
+[blocks.blocks.blocks.layout.difference]
+x = 480
+y = 40
+
+[blocks.blocks.blocks.layout.total]
+x = 480
+y = 180
+
+[blocks.blocks.blocks.layout.along]
+x = 610
+y = 50
+
+[blocks.blocks.blocks.layout.across]
+x = 610
+y = 190
+
+[[blocks.blocks.blocks]]
+name = "undo_heading"
+type = "Subsystem"
+
+[[blocks.blocks.blocks.blocks]]
+name = "x"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "y"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "angle"
+type = "Inport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "cos"
+type = "Trigonometry"
+function = "cos"
+
+[[blocks.blocks.blocks.blocks]]
+name = "sin"
+type = "Trigonometry"
+
+[[blocks.blocks.blocks.blocks]]
+name = "x_cos"
+type = "Product"
+
+[[blocks.blocks.blocks.blocks]]
+name = "y_sin"
+type = "Product"
+
+[[blocks.blocks.blocks.blocks]]
+name = "x_sin"
+type = "Product"
+
+[[blocks.blocks.blocks.blocks]]
+name = "y_cos"
+type = "Product"
+
+[[blocks.blocks.blocks.blocks]]
+name = "difference"
+type = "Sum"
+signs = "+-"
+
+[[blocks.blocks.blocks.blocks]]
+name = "total"
+type = "Sum"
+
+[[blocks.blocks.blocks.blocks]]
+name = "along"
+type = "Outport"
+
+[[blocks.blocks.blocks.blocks]]
+name = "across"
+type = "Outport"
+
+[[blocks.blocks.blocks.connections]]
+from = "angle.out"
+to = "cos.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "angle.out"
+to = "sin.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "x.out"
+to = "x_cos.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "cos.out"
+to = "x_cos.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "y.out"
+to = "y_sin.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "sin.out"
+to = "y_sin.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "x.out"
+to = "x_sin.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "sin.out"
+to = "x_sin.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "y.out"
+to = "y_cos.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "cos.out"
+to = "y_cos.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "x_cos.out"
+to = "difference.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "y_sin.out"
+to = "difference.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "x_sin.out"
+to = "total.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "y_cos.out"
+to = "total.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "difference.out"
+to = "along.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "total.out"
+to = "across.in"
+
+[blocks.blocks.blocks.layout.x]
+x = 40
+y = 40
+
+[blocks.blocks.blocks.layout.y]
+x = 40
+y = 250
+
+[blocks.blocks.blocks.layout.angle]
+x = 40
+y = 140
+
+[blocks.blocks.blocks.layout.cos]
+x = 170
+y = 110
+
+[blocks.blocks.blocks.layout.sin]
+x = 170
+y = 180
+
+[blocks.blocks.blocks.layout.x_cos]
+x = 340
+y = 40
+
+[blocks.blocks.blocks.layout.y_sin]
+x = 340
+y = 110
+
+[blocks.blocks.blocks.layout.x_sin]
+x = 340
+y = 180
+
+[blocks.blocks.blocks.layout.y_cos]
+x = 340
+y = 250
+
+[blocks.blocks.blocks.layout.difference]
+x = 480
+y = 40
+
+[blocks.blocks.blocks.layout.total]
+x = 480
+y = 180
+
+[blocks.blocks.blocks.layout.along]
+x = 610
+y = 50
+
+[blocks.blocks.blocks.layout.across]
+x = 610
+y = 190
+
+[[blocks.blocks.blocks]]
+name = "up"
+type = "Gain"
+k = -1.0
+
+[[blocks.blocks.blocks]]
+name = "north_state"
+type = "Integrator"
+
+[[blocks.blocks.blocks]]
+name = "east_state"
+type = "Integrator"
+
+[[blocks.blocks.blocks]]
+name = "altitude_state"
+type = "Integrator"
+
+[[blocks.blocks.blocks]]
+name = "altitude"
+type = "Outport"
+
+[[blocks.blocks.blocks]]
+name = "climb"
+type = "Outport"
+
+[[blocks.blocks.blocks]]
+name = "north"
+type = "Outport"
+
+[[blocks.blocks.blocks]]
+name = "east"
+type = "Outport"
+
+[[blocks.blocks.connections]]
+from = "velocity.out"
+to = "uvw.in"
+
+[[blocks.blocks.connections]]
+from = "angles.out"
+to = "split.in"
+
+[[blocks.blocks.connections]]
+from = "uvw.out2"
+to = "undo_bank.x"
+
+[[blocks.blocks.connections]]
+from = "uvw.out3"
+to = "undo_bank.y"
+
+[[blocks.blocks.connections]]
+from = "split.out1"
+to = "undo_bank.angle"
+
+[[blocks.blocks.connections]]
+from = "undo_bank.across"
+to = "undo_pitch.x"
+
+[[blocks.blocks.connections]]
+from = "uvw.out1"
+to = "undo_pitch.y"
+
+[[blocks.blocks.connections]]
+from = "split.out2"
+to = "undo_pitch.angle"
+
+[[blocks.blocks.connections]]
+from = "undo_pitch.across"
+to = "undo_heading.x"
+
+[[blocks.blocks.connections]]
+from = "undo_bank.along"
+to = "undo_heading.y"
+
+[[blocks.blocks.connections]]
+from = "split.out3"
+to = "undo_heading.angle"
+
+[[blocks.blocks.connections]]
+from = "undo_pitch.along"
+to = "up.in"
+
+[[blocks.blocks.connections]]
+from = "undo_heading.along"
+to = "north_state.in"
+
+[[blocks.blocks.connections]]
+from = "undo_heading.across"
+to = "east_state.in"
+
+[[blocks.blocks.connections]]
+from = "up.out"
+to = "altitude_state.in"
+
+[[blocks.blocks.connections]]
+from = "altitude_state.out"
+to = "altitude.in"
+
+[[blocks.blocks.connections]]
+from = "up.out"
+to = "climb.in"
+
+[[blocks.blocks.connections]]
+from = "north_state.out"
+to = "north.in"
+
+[[blocks.blocks.connections]]
+from = "east_state.out"
+to = "east.in"
+
+[blocks.blocks.layout.velocity]
+x = 40
+y = 160
+
+[blocks.blocks.layout.angles]
+x = 40
+y = 330
+
+[blocks.blocks.layout.uvw]
+x = 170
+y = 150
+
+[blocks.blocks.layout.split]
+x = 170
+y = 320
+
+[blocks.blocks.layout.undo_bank]
+x = 330
+y = 180
+
+[blocks.blocks.layout.undo_pitch]
+x = 530
+y = 160
+
+[blocks.blocks.layout.undo_heading]
+x = 740
+y = 190
+
+[blocks.blocks.layout.up]
+x = 760
+y = 90
+
+[blocks.blocks.layout.north_state]
+x = 950
+y = 160
+
+[blocks.blocks.layout.east_state]
+x = 950
+y = 240
+
+[blocks.blocks.layout.altitude_state]
+x = 950
+y = 90
+
+[blocks.blocks.layout.altitude]
+x = 1110
+y = 100
+
+[blocks.blocks.layout.climb]
+x = 1110
+y = 40
+
+[blocks.blocks.layout.north]
+x = 1110
+y = 170
+
+[blocks.blocks.layout.east]
+x = 1110
+y = 250
+
+[[blocks.blocks]]
+name = "air_data"
+type = "Subsystem"
+
+[[blocks.blocks.blocks]]
+name = "velocity"
+type = "Inport"
+size = [3]
+
+[[blocks.blocks.blocks]]
+name = "acceleration"
+type = "Inport"
+size = [3]
+
+[[blocks.blocks.blocks]]
+name = "alpha_rate"
+type = "Subsystem"
+
+[[blocks.blocks.blocks.blocks]]
+name = "velocity"
+type = "Inport"
+size = [3]
+
+[[blocks.blocks.blocks.blocks]]
+name = "acceleration"
+type = "Inport"
+size = [3]
+
+[[blocks.blocks.blocks.blocks]]
+name = "v"
+type = "Demux"
+outputs = 3
+
+[[blocks.blocks.blocks.blocks]]
+name = "a"
+type = "Demux"
+outputs = 3
+
+[[blocks.blocks.blocks.blocks]]
+name = "u_wdot"
+type = "Product"
+
+[[blocks.blocks.blocks.blocks]]
+name = "w_udot"
+type = "Product"
+
+[[blocks.blocks.blocks.blocks]]
+name = "u_squared"
+type = "MathFunction"
+function = "square"
+
+[[blocks.blocks.blocks.blocks]]
+name = "w_squared"
+type = "MathFunction"
+function = "square"
+
+[[blocks.blocks.blocks.blocks]]
+name = "difference"
+type = "Sum"
+signs = "+-"
+
+[[blocks.blocks.blocks.blocks]]
+name = "total"
+type = "Sum"
+
+[[blocks.blocks.blocks.blocks]]
+name = "divide"
+type = "Product"
+operations = "*/"
+
+[[blocks.blocks.blocks.blocks]]
+name = "rate"
+type = "Outport"
+
+[[blocks.blocks.blocks.connections]]
+from = "velocity.out"
+to = "v.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "acceleration.out"
+to = "a.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "v.out1"
+to = "u_wdot.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "a.out3"
+to = "u_wdot.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "v.out3"
+to = "w_udot.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "a.out1"
+to = "w_udot.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "v.out1"
+to = "u_squared.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "v.out3"
+to = "w_squared.in"
+
+[[blocks.blocks.blocks.connections]]
+from = "u_wdot.out"
+to = "difference.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "w_udot.out"
+to = "difference.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "u_squared.out"
+to = "total.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "w_squared.out"
+to = "total.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "difference.out"
+to = "divide.in1"
+
+[[blocks.blocks.blocks.connections]]
+from = "total.out"
+to = "divide.in2"
+
+[[blocks.blocks.blocks.connections]]
+from = "divide.out"
+to = "rate.in"
+
+[blocks.blocks.blocks.layout.velocity]
+x = 40
+y = 80
+
+[blocks.blocks.blocks.layout.acceleration]
+x = 40
+y = 250
+
+[blocks.blocks.blocks.layout.v]
+x = 170
+y = 70
+
+[blocks.blocks.blocks.layout.a]
+x = 170
+y = 240
+
+[blocks.blocks.blocks.layout.u_wdot]
+x = 350
+y = 40
+
+[blocks.blocks.blocks.layout.w_udot]
+x = 350
+y = 120
+
+[blocks.blocks.blocks.layout.u_squared]
+x = 350
+y = 210
+
+[blocks.blocks.blocks.layout.w_squared]
+x = 350
+y = 290
+
+[blocks.blocks.blocks.layout.difference]
+x = 500
+y = 40
+
+[blocks.blocks.blocks.layout.total]
+x = 500
+y = 210
+
+[blocks.blocks.blocks.layout.divide]
+x = 640
+y = 110
+
+[blocks.blocks.blocks.layout.rate]
+x = 770
+y = 120
+
+[[blocks.blocks.blocks]]
+name = "split"
+type = "Demux"
+outputs = 3
+
+[[blocks.blocks.blocks]]
+name = "square"
+type = "DotProduct"
+
+[[blocks.blocks.blocks]]
+name = "root"
+type = "Sqrt"
+
+[[blocks.blocks.blocks]]
+name = "half"
+type = "Gain"
+k = 0.5
+
+[[blocks.blocks.blocks]]
+name = "rho"
+type = "Gain"
+k = { param = "rho" }
+
+[[blocks.blocks.blocks]]
+name = "angle_of_attack"
+type = "Trigonometry"
+function = "atan2"
+
+[[blocks.blocks.blocks]]
+name = "v_per_V"
+type = "Product"
+operations = "*/"
+
+[[blocks.blocks.blocks]]
+name = "angle_of_sideslip"
+type = "Trigonometry"
+function = "asin"
+
+[[blocks.blocks.blocks]]
+name = "bus"
+type = "BusCreator"
+signals = "alpha, beta, V, pressure"
+
+[[blocks.blocks.blocks]]
+name = "air"
+type = "Outport"
+size = [4]
+
+[[blocks.blocks.blocks]]
+name = "alpha_rate_out"
+type = "Outport"
+
+[[blocks.blocks.connections]]
+from = "velocity.out"
+to = "alpha_rate.velocity"
+
+[[blocks.blocks.connections]]
+from = "acceleration.out"
+to = "alpha_rate.acceleration"
+
+[[blocks.blocks.connections]]
+from = "velocity.out"
+to = "split.in"
+
+[[blocks.blocks.connections]]
+from = "velocity.out"
+to = "square.in1"
+
+[[blocks.blocks.connections]]
+from = "velocity.out"
+to = "square.in2"
+
+[[blocks.blocks.connections]]
+from = "square.out"
+to = "root.in"
+
+[[blocks.blocks.connections]]
+from = "square.out"
+to = "half.in"
+
+[[blocks.blocks.connections]]
+from = "half.out"
+to = "rho.in"
+
+[[blocks.blocks.connections]]
+from = "split.out3"
+to = "angle_of_attack.y"
+
+[[blocks.blocks.connections]]
+from = "split.out1"
+to = "angle_of_attack.x"
+
+[[blocks.blocks.connections]]
+from = "split.out2"
+to = "v_per_V.in1"
+
+[[blocks.blocks.connections]]
+from = "root.out"
+to = "v_per_V.in2"
+
+[[blocks.blocks.connections]]
+from = "v_per_V.out"
+to = "angle_of_sideslip.in"
+
+[[blocks.blocks.connections]]
+from = "angle_of_attack.out"
+to = "bus.alpha"
+
+[[blocks.blocks.connections]]
+from = "angle_of_sideslip.out"
+to = "bus.beta"
+
+[[blocks.blocks.connections]]
+from = "root.out"
+to = "bus.V"
+
+[[blocks.blocks.connections]]
+from = "rho.out"
+to = "bus.pressure"
+
+[[blocks.blocks.connections]]
+from = "bus.bus"
+to = "air.in"
+
+[[blocks.blocks.connections]]
+from = "alpha_rate.rate"
+to = "alpha_rate_out.in"
+
+[blocks.blocks.layout.velocity]
+x = 40
+y = 140
+
+[blocks.blocks.layout.acceleration]
+x = 40
+y = 430
+
+[blocks.blocks.layout.alpha_rate]
+x = 380
+y = 410
+
+[blocks.blocks.layout.split]
+x = 170
+y = 140
+
+[blocks.blocks.layout.square]
+x = 170
+y = 250
+
+[blocks.blocks.layout.root]
+x = 300
+y = 250
+
+[blocks.blocks.layout.half]
+x = 300
+y = 320
+
+[blocks.blocks.layout.rho]
+x = 430
+y = 320
+
+[blocks.blocks.layout.angle_of_attack]
+x = 430
+y = 40
+
+[blocks.blocks.layout.v_per_V]
+x = 430
+y = 140
+
+[blocks.blocks.layout.angle_of_sideslip]
+x = 560
+y = 140
+
+[blocks.blocks.layout.bus]
+x = 730
+y = 210
+
+[blocks.blocks.layout.air]
+x = 910
+y = 250
+
+[blocks.blocks.layout.alpha_rate_out]
+x = 910
+y = 420
+
+[[blocks.blocks]]
+name = "of_air"
+type = "BusSelector"
+signals = "alpha, beta, V, pressure"
+select = "V, alpha, beta"
+
+[[blocks.blocks]]
+name = "of_angles"
+type = "BusSelector"
+signals = "bank, pitch, heading"
+
+[[blocks.blocks]]
+name = "speed"
+type = "Outport"
+
+[[blocks.blocks]]
+name = "alpha"
+type = "Outport"
+
+[[blocks.blocks]]
+name = "beta"
+type = "Outport"
+
+[[blocks.blocks]]
+name = "altitude"
+type = "Outport"
+
+[[blocks.blocks]]
+name = "climb"
+type = "Outport"
+
+[[blocks.blocks]]
+name = "bank"
+type = "Outport"
+
+[[blocks.blocks]]
+name = "pitch"
+type = "Outport"
+
+[[blocks.blocks]]
+name = "heading"
+type = "Outport"
+
+[[blocks.blocks]]
+name = "angles"
+type = "Outport"
+size = [3]
+
+[[blocks.blocks]]
+name = "body_rates"
+type = "Outport"
+size = [3]
+
+[[blocks.connections]]
+from = "elevator.out"
+to = "controls.elevator"
+
+[[blocks.connections]]
+from = "aileron.out"
+to = "controls.aileron"
+
+[[blocks.connections]]
+from = "rudder.out"
+to = "controls.rudder"
+
+[[blocks.connections]]
+from = "throttle.out"
+to = "engine.throttle"
+
+[[blocks.connections]]
+from = "air_data.air"
+to = "aero_forces.air"
+
+[[blocks.connections]]
+from = "controls.bus"
+to = "aero_forces.controls"
+
+[[blocks.connections]]
+from = "air_data.air"
+to = "aero_moments.air"
+
+[[blocks.connections]]
+from = "controls.bus"
+to = "aero_moments.controls"
+
+[[blocks.connections]]
+from = "air_data.alpha_rate_out"
+to = "aero_moments.alpha_rate"
+
+[[blocks.connections]]
+from = "rotation.rates"
+to = "aero_moments.rates"
+
+[[blocks.connections]]
+from = "engine.force"
+to = "total_force.in1"
+
+[[blocks.connections]]
+from = "aero_forces.force"
+to = "total_force.in2"
+
+[[blocks.connections]]
+from = "total_force.out"
+to = "translation.force"
+
+[[blocks.connections]]
+from = "gravity.acceleration"
+to = "translation.gravity"
+
+[[blocks.connections]]
+from = "rotation.rates"
+to = "translation.rates"
+
+[[blocks.connections]]
+from = "aero_moments.moment"
+to = "rotation.moment"
+
+[[blocks.connections]]
+from = "rotation.rates"
+to = "attitude.rates"
+
+[[blocks.connections]]
+from = "attitude.angles"
+to = "gravity.angles"
+
+[[blocks.connections]]
+from = "translation.velocity"
+to = "navigation.velocity"
+
+[[blocks.connections]]
+from = "attitude.angles"
+to = "navigation.angles"
+
+[[blocks.connections]]
+from = "translation.velocity"
+to = "air_data.velocity"
+
+[[blocks.connections]]
+from = "translation.acceleration"
+to = "air_data.acceleration"
+
+[[blocks.connections]]
+from = "air_data.air"
+to = "of_air.bus"
+
+[[blocks.connections]]
+from = "attitude.angles"
+to = "of_angles.bus"
+
+[[blocks.connections]]
+from = "of_air.V"
+to = "speed.in"
+
+[[blocks.connections]]
+from = "of_air.alpha"
+to = "alpha.in"
+
+[[blocks.connections]]
+from = "of_air.beta"
+to = "beta.in"
+
+[[blocks.connections]]
+from = "navigation.altitude"
+to = "altitude.in"
+
+[[blocks.connections]]
+from = "navigation.climb"
+to = "climb.in"
+
+[[blocks.connections]]
+from = "of_angles.bank"
+to = "bank.in"
+
+[[blocks.connections]]
+from = "of_angles.pitch"
+to = "pitch.in"
+
+[[blocks.connections]]
+from = "of_angles.heading"
+to = "heading.in"
+
+[[blocks.connections]]
+from = "attitude.angles"
+to = "angles.in"
+
+[[blocks.connections]]
+from = "rotation.rates"
+to = "body_rates.in"
+
+[blocks.layout.throttle]
+x = 40
+y = 110
+
+[blocks.layout.elevator]
+x = 40
+y = 280
+
+[blocks.layout.aileron]
+x = 40
+y = 320
+
+[blocks.layout.rudder]
+x = 40
+y = 370
+
+[blocks.layout.controls]
+x = 170
+y = 300
+
+[blocks.layout.engine]
+x = 350
+y = 100
+
+[blocks.layout.aero_forces]
+x = 350
+y = 200
+
+[blocks.layout.aero_moments]
+x = 350
+y = 340
+
+[blocks.layout.total_force]
+x = 550
+y = 100
+
+[blocks.layout.translation]
+x = 660
+y = 90
+
+[blocks.layout.rotation]
+x = 560
+y = 360
+
+[blocks.layout.attitude]
+x = 740
+y = 360
+
+[blocks.layout.gravity]
+x = 940
+y = 200
+
+[blocks.layout.navigation]
+x = 1120
+y = 180
+
+[blocks.layout.air_data]
+x = 880
+y = 90
+
+[blocks.layout.of_air]
+x = 1120
+y = 80
+
+[blocks.layout.of_angles]
+x = 1120
+y = 340
+
+[blocks.layout.speed]
+x = 1340
+y = 40
+
+[blocks.layout.alpha]
+x = 1340
+y = 100
+
+[blocks.layout.beta]
+x = 1340
+y = 140
+
+[blocks.layout.altitude]
+x = 1340
+y = 190
+
+[blocks.layout.climb]
+x = 1340
+y = 230
+
+[blocks.layout.bank]
+x = 1340
+y = 300
+
+[blocks.layout.pitch]
+x = 1340
+y = 350
+
+[blocks.layout.heading]
+x = 1340
+y = 390
+
+[blocks.layout.angles]
+x = 1340
+y = 450
+
+[blocks.layout.body_rates]
+x = 1340
+y = 500
+
+[[blocks]]
+name = "throttle"
+type = "Inport"
+
+[[blocks]]
+name = "elevator"
+type = "Inport"
+
+[[blocks]]
+name = "aileron"
+type = "Inport"
+
+[[blocks]]
+name = "rudder"
+type = "Inport"
+
+[[blocks]]
+name = "speed"
+type = "Outport"
+
+[[blocks]]
+name = "alpha"
+type = "Outport"
+
+[[blocks]]
+name = "beta"
+type = "Outport"
+
+[[blocks]]
+name = "altitude"
+type = "Outport"
+
+[[blocks]]
+name = "climb"
+type = "Outport"
+
+[[blocks]]
+name = "bank"
+type = "Outport"
+
+[[blocks]]
+name = "pitch"
+type = "Outport"
+
+[[blocks]]
+name = "heading"
+type = "Outport"
+
+[[blocks]]
+name = "body_rates"
+type = "Outport"
+size = [3]
+
+[[blocks]]
+name = "speed_view"
+type = "Scope"
+
+[[blocks]]
+name = "attitude_view"
+type = "Scope"
+size = [3]
+
+[[connections]]
+from = "throttle.out"
+to = "aircraft.throttle"
+
+[[connections]]
+from = "elevator.out"
+to = "aircraft.elevator"
+
+[[connections]]
+from = "aileron.out"
+to = "aircraft.aileron"
+
+[[connections]]
+from = "rudder.out"
+to = "aircraft.rudder"
+
+[[connections]]
+from = "aircraft.speed"
+to = "speed.in"
+
+[[connections]]
+from = "aircraft.alpha"
+to = "alpha.in"
+
+[[connections]]
+from = "aircraft.beta"
+to = "beta.in"
+
+[[connections]]
+from = "aircraft.altitude"
+to = "altitude.in"
+
+[[connections]]
+from = "aircraft.climb"
+to = "climb.in"
+
+[[connections]]
+from = "aircraft.bank"
+to = "bank.in"
+
+[[connections]]
+from = "aircraft.pitch"
+to = "pitch.in"
+
+[[connections]]
+from = "aircraft.heading"
+to = "heading.in"
+
+[[connections]]
+from = "aircraft.body_rates"
+to = "body_rates.in"
+
+[[connections]]
+from = "aircraft.speed"
+to = "speed_view.in"
+
+[[connections]]
+from = "aircraft.angles"
+to = "attitude_view.in"
+
+[layout.aircraft]
+x = 250
+y = 230
+
+[layout.throttle]
+x = 40
+y = 275
+
+[layout.elevator]
+x = 40
+y = 325
+
+[layout.aileron]
+x = 40
+y = 375
+
+[layout.rudder]
+x = 40
+y = 425
+
+[layout.speed]
+x = 640
+y = 125
+
+[layout.alpha]
+x = 640
+y = 175
+
+[layout.beta]
+x = 640
+y = 225
+
+[layout.altitude]
+x = 640
+y = 275
+
+[layout.climb]
+x = 640
+y = 325
+
+[layout.bank]
+x = 640
+y = 375
+
+[layout.pitch]
+x = 640
+y = 425
+
+[layout.heading]
+x = 640
+y = 475
+
+[layout.body_rates]
+x = 640
+y = 610
+
+[layout.speed_view]
+x = 640
+y = 40
+
+[layout.attitude_view]
+x = 640
+y = 525

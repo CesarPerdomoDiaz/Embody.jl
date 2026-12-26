@@ -75,7 +75,28 @@ const Table = AbstractDict{String}
 function build_model(doc::Table; variables = (;), workspace = nothing)
     problems = Problem[]
     values = read_variables(doc, variables, problems)
-    return build_level(doc, get_text(doc, "name", "untitled"), "", values, workspace, problems), problems
+    m = build_level(doc, get_text(doc, "name", "untitled"), "", values, workspace, problems)
+    read_points!(m, doc, problems)
+    return m, problems
+end
+
+function read_points!(m, doc, problems)
+    # Without some block, its signals cannot be found, so do not complain about those too.
+    complete = isempty(problems)
+    signals = Dict("$prefix$name.$(p.name)" => true for (level, prefix) in all_levels(m)
+        for (name, b) in zip(level.names, level.blocks) for p in (inports(b)..., outports(b)...))
+    for entry in get_list(doc, "linear_points", problems)
+        try
+            entry isa Table && all(key -> get(entry, key, nothing) isa AbstractString, ("signal", "type")) ||
+                throw(ArgumentError("it needs a `signal` and a `type`"))
+            complete && signal_key(signals, entry["signal"]) === nothing &&
+                throw(ArgumentError("there is no signal `$(entry["signal"])`"))
+            push!(m.points, LinearPoint(entry["signal"], entry["type"]))
+        catch e
+            e isa ArgumentError || rethrow()
+            push!(problems, Problem("linear analysis point: $(e.msg)"))
+        end
+    end
 end
 
 # Build one diagram, adding what is wrong to `problems`.
@@ -229,7 +250,8 @@ to_size(v) = (to_count(v),)
 
 # ---- Model to document ----
 
-document(m::Model) = Dict{String,Any}("format_version" => FORMAT_VERSION, "name" => m.name, level_document(m)...)
+document(m::Model) = Dict{String,Any}("format_version" => FORMAT_VERSION, "name" => m.name, level_document(m)...,
+    (isempty(m.points) ? () : ("linear_points" => [Dict{String,Any}("signal" => p.signal, "type" => p.type) for p in m.points],))...)
 
 function level_document(m::Model)
     blocks = map(m.names, m.blocks) do name, b
@@ -265,8 +287,11 @@ function format_document(doc::Table)
     io = IOBuffer()
     println(io, "format_version = ", FORMAT_VERSION)
     print_entry(io, "name", get_text(doc, "name", "untitled"))
-    for key in ("simulation", "variables")
+    for key in ("simulation", "variables", "analysis")
         print_table(io, "[$key]", get(doc, key, Dict{String,Any}()))
+    end
+    for entry in get(doc, "linear_points", [])
+        print_table(io, "[[linear_points]]", entry; order = ["signal", "type"])
     end
     print_level(io, doc, "")
     return String(take!(io))
@@ -311,7 +336,7 @@ toml_value(v::Bool) = string(v)
 toml_value(v::Integer) = string(v)
 toml_value(v::AbstractFloat) = isnan(v) ? "nan" : isinf(v) ? (v > 0 ? "inf" : "-inf") : string(Float64(v))
 toml_value(v::AbstractVector) = "[" * join(map(toml_value, v), ", ") * "]"
-toml_value(v::Table) = "{ " * join(("$(toml_key(k)) = $(toml_value(x))" for (k, x) in v), ", ") * " }"
+toml_value(v::Table) = "{ " * join(("$(toml_key(k)) = $(toml_value(x))" for (k, x) in sort!(collect(v); by = first)), ", ") * " }"
 function toml_value(v::AbstractString)
     io = IOBuffer()
     TOML.print(io, Dict("k" => String(v)))

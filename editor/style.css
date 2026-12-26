@@ -38,6 +38,8 @@ button.primary:hover:not(:disabled) { background: #095596; }
 .tools svg .halt { fill: #cf3a35; stroke: #96211d; }
 .stack { display: flex; flex-direction: column; gap: 3px; padding: 0 6px; }
 .stack select { max-width: 110px; }
+#step-size { white-space: nowrap; }
+[hidden] { display: none !important; }
 
 main { flex: 1; display: flex; min-height: 0; }
 #library, #inspector { background: var(--panel); overflow-y: auto; flex: none; padding: 0 8px 8px; }
@@ -137,3 +139,35 @@ dialog footer button { min-width: 74px; }
 #toast { position: fixed; bottom: 34px; left: 50%; transform: translateX(-50%); background: #2b2b2b; color: #fff; padding: 8px 16px; opacity: 0; transition: opacity .15s; pointer-events: none; max-width: 70vw; }
 #toast.shown { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
+
+/* Trim and linearise */
+dialog:has(.analysis) { width: 760px; max-width: 96vw; }
+.analysis .columns { display: grid; grid-template-columns: 1fr 1fr; }
+.analysis fieldset { min-width: 0; }
+.analysis fieldset p { margin: 6px 0; }
+.analysis .row { display: flex; gap: 4px; margin-top: 3px; }
+.analysis .row input { flex: 2; min-width: 0; width: auto; }
+.analysis .row .value { flex: 1; }
+.analysis .remove { padding: 0 7px; }
+.analysis .seconds { width: 64px; }
+.analysis input[type=checkbox] { vertical-align: middle; }
+#analysis-results { margin: 0 10px 10px; overflow-x: auto; }
+#analysis-results p { margin: 6px 0; }
+.numbers { border-collapse: collapse; margin: 6px 0 10px; font-variant-numeric: tabular-nums; }
+.numbers th, .numbers td { border: 1px solid var(--line); padding: 2px 8px; text-align: right; background: #fff; }
+.numbers th { font-weight: 400; background: #e6e6e6; text-align: left; }
+.responses .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 6px 0; }
+.responses .tabs { display: flex; }
+.responses .tabs button[aria-pressed=true] { background: #17395e; border-color: #17395e; color: #fff; }
+.responses select { max-width: 220px; }
+.responses .screen-area { background: #2b2b2b; color: #e4e4e4; padding-bottom: 4px; }
+.responses .plot-svg { display: block; }
+.responses .readout { padding: 0 12px; text-align: right; min-height: 18px; font-variant-numeric: tabular-nums; }
+
+/* Linear analysis points */
+.linear-point path { fill: none; stroke: #7a2ea0; stroke-width: 1.7; }
+.menu { position: fixed; z-index: 10; background: #fff; border: 1px solid #7a7a7a; box-shadow: 0 4px 14px rgb(0 0 0 / .3); padding: 3px; display: flex; flex-direction: column; }
+.menu button { border: none; background: none; text-align: left; padding: 3px 18px 3px 10px; }
+.menu-title { color: var(--muted); font-size: 11px; padding: 3px 10px; }
+.point { display: flex; align-items: baseline; gap: 6px; margin-bottom: 4px; overflow-wrap: anywhere; }
+.point span { flex: 1; }

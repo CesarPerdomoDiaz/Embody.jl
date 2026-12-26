@@ -1,0 +1,481 @@
+format_version = 1
+name = "Aircraft trim harness"
+
+[simulation]
+from = "trim"
+stop = 20.0
+
+[variables]
+Cma = -0.9
+mass = 1100.0
+
+[analysis]
+free = [{ signal = "elevator.out" }, { signal = "throttle.out" }]
+targets = [{ signal = "speed.in", value = 60.0 }, { signal = "altitude.in", value = 1000.0 }]
+
+[[linear_points]]
+signal = "elevator.out"
+type = "input"
+
+[[linear_points]]
+signal = "aircraft.V"
+type = "output"
+
+[[linear_points]]
+signal = "aircraft.theta"
+type = "output"
+
+[[blocks]]
+name = "elevator"
+type = "Inport"
+
+[[blocks]]
+name = "throttle"
+type = "Inport"
+
+[[blocks]]
+name = "aircraft"
+type = "Subsystem"
+
+[[blocks.blocks]]
+name = "elevator"
+type = "Inport"
+
+[[blocks.blocks]]
+name = "throttle"
+type = "Inport"
+
+[[blocks.blocks]]
+name = "mass"
+type = "Constant"
+value = { param = "mass" }
+
+[[blocks.blocks]]
+name = "Cma"
+type = "Constant"
+value = { param = "Cma" }
+
+[[blocks.blocks]]
+name = "alpha"
+type = "Sum"
+signs = "+-"
+
+[[blocks.blocks]]
+name = "lift"
+type = "Formula"
+expression = "9.8 * V^2 * (0.3 + 5*a + 0.4*e)"
+inputs = "V, a, e"
+
+[[blocks.blocks]]
+name = "thrust"
+type = "Gain"
+k = 3000.0
+
+[[blocks.blocks]]
+name = "drag"
+type = "Formula"
+expression = "0.294 * V^2 + 0.054 * L^2 / (9.8 * V^2)"
+inputs = "V, L"
+
+[[blocks.blocks]]
+name = "moment"
+type = "Formula"
+expression = "14.7 * V^2 * (0.04 + Cma*a - 1.2*e - 9*q/V)"
+inputs = "V, a, e, q, Cma"
+
+[[blocks.blocks]]
+name = "path_rate"
+type = "Formula"
+expression = "(L + T*sin(a)) / (m*V) - 9.81*cos(g)/V"
+inputs = "L, T, a, m, V, g"
+
+[[blocks.blocks]]
+name = "speed_rate"
+type = "Formula"
+expression = "(T*cos(a) - D)/m - 9.81*sin(g)"
+inputs = "T, a, D, m, g"
+
+[[blocks.blocks]]
+name = "inertia"
+type = "Gain"
+k = 0.0005555555555555556
+
+[[blocks.blocks]]
+name = "path"
+type = "Integrator"
+
+[[blocks.blocks]]
+name = "speed"
+type = "Integrator"
+x0 = 50.0
+
+[[blocks.blocks]]
+name = "pitch_rate"
+type = "Integrator"
+
+[[blocks.blocks]]
+name = "pitch"
+type = "Integrator"
+
+[[blocks.blocks]]
+name = "climb"
+type = "Formula"
+expression = "V * sin(g)"
+inputs = "V, g"
+
+[[blocks.blocks]]
+name = "altitude"
+type = "Integrator"
+x0 = 1000.0
+
+[[blocks.blocks]]
+name = "V"
+type = "Outport"
+
+[[blocks.blocks]]
+name = "a"
+type = "Outport"
+
+[[blocks.blocks]]
+name = "theta"
+type = "Outport"
+
+[[blocks.blocks]]
+name = "h"
+type = "Outport"
+
+[[blocks.blocks]]
+name = "rate_of_climb"
+type = "Outport"
+
+[[blocks.connections]]
+from = "pitch.out"
+to = "alpha.in1"
+
+[[blocks.connections]]
+from = "path.out"
+to = "alpha.in2"
+
+[[blocks.connections]]
+from = "speed.out"
+to = "lift.V"
+
+[[blocks.connections]]
+from = "alpha.out"
+to = "lift.a"
+
+[[blocks.connections]]
+from = "elevator.out"
+to = "lift.e"
+
+[[blocks.connections]]
+from = "throttle.out"
+to = "thrust.in"
+
+[[blocks.connections]]
+from = "speed.out"
+to = "drag.V"
+
+[[blocks.connections]]
+from = "lift.out"
+to = "drag.L"
+
+[[blocks.connections]]
+from = "speed.out"
+to = "moment.V"
+
+[[blocks.connections]]
+from = "alpha.out"
+to = "moment.a"
+
+[[blocks.connections]]
+from = "elevator.out"
+to = "moment.e"
+
+[[blocks.connections]]
+from = "pitch_rate.out"
+to = "moment.q"
+
+[[blocks.connections]]
+from = "Cma.out"
+to = "moment.Cma"
+
+[[blocks.connections]]
+from = "lift.out"
+to = "path_rate.L"
+
+[[blocks.connections]]
+from = "thrust.out"
+to = "path_rate.T"
+
+[[blocks.connections]]
+from = "alpha.out"
+to = "path_rate.a"
+
+[[blocks.connections]]
+from = "mass.out"
+to = "path_rate.m"
+
+[[blocks.connections]]
+from = "speed.out"
+to = "path_rate.V"
+
+[[blocks.connections]]
+from = "path.out"
+to = "path_rate.g"
+
+[[blocks.connections]]
+from = "thrust.out"
+to = "speed_rate.T"
+
+[[blocks.connections]]
+from = "alpha.out"
+to = "speed_rate.a"
+
+[[blocks.connections]]
+from = "drag.out"
+to = "speed_rate.D"
+
+[[blocks.connections]]
+from = "mass.out"
+to = "speed_rate.m"
+
+[[blocks.connections]]
+from = "path.out"
+to = "speed_rate.g"
+
+[[blocks.connections]]
+from = "moment.out"
+to = "inertia.in"
+
+[[blocks.connections]]
+from = "path_rate.out"
+to = "path.in"
+
+[[blocks.connections]]
+from = "speed_rate.out"
+to = "speed.in"
+
+[[blocks.connections]]
+from = "inertia.out"
+to = "pitch_rate.in"
+
+[[blocks.connections]]
+from = "pitch_rate.out"
+to = "pitch.in"
+
+[[blocks.connections]]
+from = "speed.out"
+to = "climb.V"
+
+[[blocks.connections]]
+from = "path.out"
+to = "climb.g"
+
+[[blocks.connections]]
+from = "climb.out"
+to = "altitude.in"
+
+[[blocks.connections]]
+from = "speed.out"
+to = "V.in"
+
+[[blocks.connections]]
+from = "alpha.out"
+to = "a.in"
+
+[[blocks.connections]]
+from = "pitch.out"
+to = "theta.in"
+
+[[blocks.connections]]
+from = "altitude.out"
+to = "h.in"
+
+[[blocks.connections]]
+from = "climb.out"
+to = "rate_of_climb.in"
+
+[blocks.layout.elevator]
+x = 40
+y = 120
+
+[blocks.layout.throttle]
+x = 40
+y = 260
+
+[blocks.layout.mass]
+x = 560
+y = 330
+
+[blocks.layout.Cma]
+x = 40
+y = 380
+
+[blocks.layout.alpha]
+x = 160
+y = 60
+
+[blocks.layout.lift]
+x = 240
+y = 100
+
+[blocks.layout.thrust]
+x = 240
+y = 250
+
+[blocks.layout.drag]
+x = 520
+y = 200
+
+[blocks.layout.moment]
+x = 240
+y = 340
+
+[blocks.layout.path_rate]
+x = 820
+y = 60
+
+[blocks.layout.speed_rate]
+x = 820
+y = 230
+
+[blocks.layout.inertia]
+x = 820
+y = 390
+
+[blocks.layout.path]
+x = 1080
+y = 90
+
+[blocks.layout.speed]
+x = 1080
+y = 260
+
+[blocks.layout.pitch_rate]
+x = 1080
+y = 390
+
+[blocks.layout.pitch]
+x = 1200
+y = 390
+
+[blocks.layout.climb]
+x = 1200
+y = 100
+
+[blocks.layout.altitude]
+x = 1380
+y = 105
+
+[blocks.layout.V]
+x = 1500
+y = 260
+
+[blocks.layout.a]
+x = 1500
+y = 20
+
+[blocks.layout.theta]
+x = 1500
+y = 390
+
+[blocks.layout.h]
+x = 1500
+y = 110
+
+[blocks.layout.rate_of_climb]
+x = 1500
+y = 180
+
+[[blocks]]
+name = "speed"
+type = "Outport"
+
+[[blocks]]
+name = "alpha"
+type = "Outport"
+
+[[blocks]]
+name = "pitch"
+type = "Outport"
+
+[[blocks]]
+name = "altitude"
+type = "Outport"
+
+[[blocks]]
+name = "climb"
+type = "Outport"
+
+[[blocks]]
+name = "view"
+type = "Scope"
+
+[[connections]]
+from = "elevator.out"
+to = "aircraft.elevator"
+
+[[connections]]
+from = "throttle.out"
+to = "aircraft.throttle"
+
+[[connections]]
+from = "aircraft.V"
+to = "speed.in"
+
+[[connections]]
+from = "aircraft.a"
+to = "alpha.in"
+
+[[connections]]
+from = "aircraft.theta"
+to = "pitch.in"
+
+[[connections]]
+from = "aircraft.h"
+to = "altitude.in"
+
+[[connections]]
+from = "aircraft.rate_of_climb"
+to = "climb.in"
+
+[[connections]]
+from = "aircraft.V"
+to = "view.in"
+
+[layout.elevator]
+x = 60
+y = 100
+
+[layout.throttle]
+x = 60
+y = 170
+
+[layout.aircraft]
+x = 240
+y = 90
+
+[layout.speed]
+x = 460
+y = 40
+
+[layout.alpha]
+x = 460
+y = 90
+
+[layout.pitch]
+x = 460
+y = 140
+
+[layout.altitude]
+x = 460
+y = 190
+
+[layout.climb]
+x = 460
+y = 240
+
+[layout.view]
+x = 460
+y = 290

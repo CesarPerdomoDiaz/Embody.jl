@@ -155,5 +155,40 @@ sides of every jump. It may change `z`, and even its length, to remember the pas
 """
 accept!(z, ::AbstractBlock, x, u, t) = nothing
 
+"""
+    linear_form(block)
+
+The block to use in place of this one when a model is trimmed or linearised. Blocks
+that depend on the past need one without that memory.
+"""
+linear_form(b::AbstractBlock) = b
+
+"""
+    save_state(block, x, z, y, u)
+
+The states `(x, z)` that `linear_form(block)` has when this block has these states,
+outputs and inputs.
+"""
+save_state(::AbstractBlock, x, z, y, u) = copy(x), copy(z)
+
+"""
+    restore_state!(x, z, block, saved_x, saved_z, t)
+
+The opposite of `save_state`, for a run that begins at time `t`.
+"""
+function restore_state!(x, z, ::AbstractBlock, saved_x, saved_z, t)
+    copyto!(x, saved_x)
+    copyto!(z, saved_z)
+    return nothing
+end
+
+"""
+How many of the discrete states mean something to a user. Any others come after them.
+"""
+main_states(b::AbstractBlock) = length(initial_discrete(b))
+
+"Move states to the nearest ones allowed, such as within the limits of an integrator."
+limit_state!(x, ::AbstractBlock) = nothing
+
 "The longest step, in seconds, the solver may take because of this block."
 largest_step(::AbstractBlock) = Inf

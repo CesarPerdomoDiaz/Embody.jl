@@ -54,11 +54,22 @@ end
     @test simulate(m; stop = 1, reltol = 1e-9)["s.y"][end] ≈ exp(-1) atol = 1e-7
 end
 
-@testset "mistakes" begin
-    m = Model("m")
-    add!(m, "in", Inport()); add!(m, "g", Gain(1)); connect!(m, "in.out" => "g.in")
-    @test_throws "port of a subsystem" simulate(m; stop = 1)
+@testset "ports in the top diagram" begin
+    for with_subsystem in (false, true)
+        m = Model("m")
+        add!(m, "u", Inport(size = (2,))); add!(m, "y", Outport(size = (2,))); add!(m, "g", Gain(2; size = (2,)))
+        connect_all!(m, "u.out" => "g.in", "g.out" => "y.in")
+        if with_subsystem
+            inner = Model("inner"); add!(inner, "a", Inport()); add!(inner, "b", Outport()); connect!(inner, "a.out" => "b.in")
+            add!(m, "c", Constant(1)); add!(m, "s", inner); add!(m, "top", Outport())
+            connect_all!(m, "c.out" => "s.a", "s.b" => "top.in")
+        end
+        r = simulate(m; stop = 1)
+        @test all(==(0), r["y.in"]) && (!with_subsystem || all(==(1), r["top.in"]))
+    end
+end
 
+@testset "mistakes" begin
     inner = Model("inner"); add!(inner, "u", Inport()); add!(inner, "g", Gain(1))
     m = Model("m"); add!(m, "c", Constant(1)); add!(m, "s", inner); connect!(m, "c.out" => "s.u")
     @test_throws "s/g.in" simulate(m; stop = 1)

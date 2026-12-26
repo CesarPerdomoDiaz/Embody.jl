@@ -3,6 +3,9 @@
 
 An input of a [`Subsystem`](@ref). Its name in the inner model is the name of the port.
 
+In the top diagram it is an input of the whole model. It is 0 in a run, unless
+[`trim`](@ref) has given it a value, and [`linearise`](@ref) uses it as an input.
+
 Ports: output `out`, of the given `size`.
 """
 struct Inport{N} <: AbstractBlock
@@ -15,6 +18,8 @@ end
 
 An output of a [`Subsystem`](@ref). Its name in the inner model is the name of the port.
 
+In the top diagram it is an output of the whole model, which [`linearise`](@ref) uses.
+
 Ports: input `in`, of the given `size`.
 """
 struct Outport{N} <: AbstractBlock
@@ -24,6 +29,7 @@ end
 
 outports(b::Inport) = (Port(:out; size = b.size),)
 inports(b::Outport) = (Port(:in; size = b.size),)
+outputs!(y, ::Inport, x, z, u, t) = (fill!(y[1], 0); nothing)     # only in the top diagram
 
 """
     Subsystem(model)

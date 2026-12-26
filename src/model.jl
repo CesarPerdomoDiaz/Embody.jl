@@ -21,12 +21,28 @@ struct Model
     blocks::Vector{AbstractBlock}
     numbers::Dict{String,Int}           # block name => block number
     sources::Dict{PortIndex,PortIndex}  # input => the output that drives it
+    points::Vector{LinearPoint}         # marked for `linearise`
 end
 
 Model(name::AbstractString) =
-    Model(name, String[], AbstractBlock[], Dict{String,Int}(), Dict{PortIndex,PortIndex}())
+    Model(name, String[], AbstractBlock[], Dict{String,Int}(), Dict{PortIndex,PortIndex}(), LinearPoint[])
 
-Base.copy(m::Model) = Model(m.name, copy(m.names), copy(m.blocks), copy(m.numbers), copy(m.sources))
+Base.copy(m::Model) = Model(m.name, copy(m.names), copy(m.blocks), copy(m.numbers), copy(m.sources), copy(m.points))
+
+"""
+    setlinio!(model, points)
+
+Mark signals of `model` as linear analysis points, replacing earlier ones. `points` is a
+[`linio`](@ref) or a list of them. They are saved with the model, and `linearise` uses them.
+"""
+function setlinio!(m::Model, points)
+    points = points isa LinearPoint ? [points] : collect(LinearPoint, points)
+    copyto!(resize!(m.points, length(points)), points)
+    return m
+end
+
+"The linear analysis points marked in a model, as a list to change or to pass to `linearise`."
+getlinio(m::Model) = copy(m.points)
 
 Base.show(io::IO, m::Model) = print(io, "Model(", repr(m.name), ") with ",
     length(m.blocks), " block(s) and ", length(m.sources), " connection(s)")
@@ -92,10 +108,6 @@ function check_model(m::Model)
         for (level, prefix) in all_levels(m) for (i, j) in unconnected_inputs(level)]
     isempty(missing_inputs) || throw(ArgumentError(
         "model $(repr(m.name)) has unconnected inputs: $(quoted_list(missing_inputs; limit = typemax(Int)))"))
-    for (name, b) in zip(m.names, m.blocks)
-        b isa Union{Inport,Outport} && throw(ArgumentError(
-            "`$name` is a port of a subsystem, so it cannot be used in the top diagram"))
-    end
     sorted_blocks(flatten(m)[1])
     return true
 end

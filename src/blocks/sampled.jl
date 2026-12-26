@@ -89,6 +89,7 @@ outports(b::DiscreteIntegrator) = (Port(:out; size = size(b.x0)),)
 feedthrough(b::DiscreteIntegrator) = (b.now != 0, map(_ -> true, reset_ports(b))...)
 sample_time(b::DiscreteIntegrator) = b.rate
 # State: the total so far, then whether the reset signal was positive (-1 if unknown).
+main_states(b::DiscreteIntegrator) = length(b.x0)       # the last one is for the reset
 initial_discrete(b::DiscreteIntegrator) = [vec(collect(Float64, b.x0 isa Real ? [b.x0] : b.x0)); -1.0]
 
 function output_element(b::DiscreteIntegrator, z, u, k)

@@ -2,7 +2,7 @@
 import { byId, html, svg } from "./dom.js";
 
 const layer = byId("scopes");
-const MOST_LINES = 8;      // as many as there are colours that can be told apart
+export const MOST_LINES = 8;      // as many as there are colours that can be told apart
 const windows = new Map(); // scope name => its open window
 let results = new Map(), stale = false, front = 1;
 
@@ -56,14 +56,20 @@ export function openScope(name) {
   watcher.observe(body);
 }
 
-function ticks(low, high, count) {
+// Whole powers of ten, given as exponents, or every few of them if there are many.
+function decades(low, high, most) {
+  const first = Math.ceil(low - 1e-9), last = Math.floor(high + 1e-9), every = Math.max(1, Math.ceil((last - first + 1) / most));
+  return Array.from({ length: Math.max(0, Math.floor((last - first) / every) + 1) }, (_, k) => first + k * every);
+}
+
+function ticks(low, high, count, steps = []) {
   const rough = (high - low) / count, power = 10 ** Math.floor(Math.log10(rough));
-  const step = [1, 2, 5, 10].map(m => m * power).find(s => s >= rough);
+  const step = steps.find(s => s >= rough) ?? [1, 2, 5, 10].map(m => m * power).find(s => s >= rough);
   const first = Math.ceil(low / step - 1e-9), last = Math.floor(high / step + 1e-9);
   return Array.from({ length: last - first + 1 }, (_, k) => (first + k) * step);
 }
 
-const show = v => v == null ? "–" : Number(v.toPrecision(5)).toString();
+export const show = v => v == null ? "–" : Number(v.toPrecision(5)).toString();
 
 function drawScope(body, note, clock, name) {
   const scope = results.get(name) ?? { name, time: [0, 10], lines: [] };
@@ -76,16 +82,19 @@ function drawScope(body, note, clock, name) {
     html("div", { class: "legend" }, lines.map((line, k) => html("span", {},
       html("span", { class: "key", style: `border-top: 3px ${k < 4 ? "solid" : "dashed"} var(--s${k + 1})` }), line.label || name, " ", readouts[k]))),
     chart);
-  drawChart(chart, scope, lines, k => {
+  drawChart(chart, scope.time, lines, (k = scope.time.length - 1) => {
     clock.textContent = lines.length ? `T = ${show(scope.time[k])}` : "";
     lines.forEach((line, i) => { readouts[i].textContent = show(line.values[k]); });
   });
 }
 
-function drawChart(chart, scope, lines, readOut) {
+// Draw lines with `values` at the numbers `across`. `readOut(k)` is told which point the pointer is at, or
+// nothing when it leaves. Returns a function that puts the crosshair at a point.
+export function drawChart(chart, across, lines, readOut, { xLabel = "Time (s)", yLabel, log = false, stairs = false, steps } = {}) {
   const w = chart.clientWidth, h = chart.clientHeight;
-  if (w < 80 || h < 60) return;
-  const m = { left: 52, right: 14, top: 8, bottom: 34 }, time = scope.time;
+  if (w < 80 || h < 60) return () => {};
+  const m = { left: yLabel ? 66 : 52, right: 14, top: 8, bottom: xLabel ? 34 : 20 };
+  const time = log ? across.map(Math.log10) : across;
   let low = Infinity, high = -Infinity;
   for (const line of lines) for (const v of line.values) if (v !== null) { low = Math.min(low, v); high = Math.max(high, v); }
   if (low > high) { low = 0; high = 1; }
@@ -96,38 +105,44 @@ function drawChart(chart, scope, lines, readOut) {
   const y = v => h - m.bottom - (v - low) / (high - low) * (h - m.top - m.bottom);
 
   chart.append(svg("rect", { class: "screen", x: m.left, y: m.top, width: w - m.left - m.right, height: h - m.top - m.bottom }));
-  for (const v of ticks(low, high, Math.max(2, h / 40))) {
+  for (const v of ticks(low, high, Math.max(2, h / 40), steps)) {
     chart.append(svg("line", { class: "rule", x1: m.left, x2: w - m.right, y1: y(v), y2: y(v) }),
       svg("text", { x: m.left - 7, y: y(v) + 4, "text-anchor": "end" }, show(v)));
   }
-  for (const t of ticks(t0, t1, Math.max(2, w / 80))) {
+  for (const t of log ? decades(t0, t1, w / 60) : ticks(t0, t1, Math.max(2, w / 80))) {
     chart.append(svg("line", { class: "rule", x1: x(t), x2: x(t), y1: m.top, y2: h - m.bottom }),
-      svg("text", { x: x(t), y: h - m.bottom + 15, "text-anchor": "middle" }, show(t)));
+      svg("text", { x: x(t), y: h - m.bottom + 15, "text-anchor": "middle" }, show(log ? 10 ** t : t)));
   }
-  chart.append(svg("text", { x: (m.left + w - m.right) / 2, y: h - 4, "text-anchor": "middle" }, "Time (s)"));
+  if (xLabel) chart.append(svg("text", { x: (m.left + w - m.right) / 2, y: h - 4, "text-anchor": "middle" }, xLabel));
+  if (yLabel) chart.append(svg("text", { transform: `translate(13 ${(m.top + h - m.bottom) / 2}) rotate(-90)`, "text-anchor": "middle" }, yLabel));
 
   lines.forEach((line, k) => {
     let d = "", down = false;
     line.values.forEach((v, i) => {
-      if (v !== null) d += `${down ? "L" : "M"}${x(time[i]).toFixed(1)} ${y(v).toFixed(1)}`;
+      if (v !== null) d += `${down ? stairs ? `H${x(time[i]).toFixed(1)}L` : "L" : "M"}${x(time[i]).toFixed(1)} ${y(v).toFixed(1)}`;
       down = v !== null;
     });
     chart.append(svg("path", { class: "curve", d, "stroke-dasharray": k < 4 ? null : "7 3", style: `stroke: var(--s${k + 1})` }));
   });
 
-  readOut(time.length - 1);
-  if (lines.length === 0) return;
+  readOut();
+  if (lines.length === 0) return () => {};
   const crosshair = svg("line", { class: "crosshair", y1: m.top, y2: h - m.bottom, visibility: "hidden" });
   chart.append(crosshair);
+  const point = k => {
+    crosshair.setAttribute("visibility", k === undefined ? "hidden" : "visible");
+    if (k === undefined) return;
+    crosshair.setAttribute("x1", x(time[k]));
+    crosshair.setAttribute("x2", x(time[k]));
+  };
   chart.addEventListener("pointermove", event => {
     const t = t0 + (event.clientX - chart.getBoundingClientRect().left - m.left) / (w - m.left - m.right) * (t1 - t0);
     let a = 0, b = time.length - 1;
     while (b - a > 1) { const c = (a + b) >> 1; if (time[c] <= t) a = c; else b = c; }
     const k = t - time[a] < time[b] - t ? a : b;
-    crosshair.setAttribute("x1", x(time[k]));
-    crosshair.setAttribute("x2", x(time[k]));
-    crosshair.setAttribute("visibility", "visible");
+    point(k);
     readOut(k);
   });
-  chart.addEventListener("pointerleave", () => { crosshair.setAttribute("visibility", "hidden"); readOut(time.length - 1); });
+  chart.addEventListener("pointerleave", () => { point(); readOut(); });
+  return point;
 }

@@ -1,0 +1,84 @@
+# A complete aircraft with six degrees of freedom: trim it, linearise it, look at its
+# stability, and fly it.
+#
+# The model is built only from basic blocks and wires. See the diagrams with
+# `open_editor("examples/six_dof_aircraft.toml")`, and double-click a subsystem to go inside.
+#
+# - Units are SI, and angles are in radians.
+# - Body axes point forward, right and down. The Earth is flat, with axes north, east and down.
+# - The attitude is bank, pitch and heading angles, so the model fails when pointing straight up or down.
+# - Air density is constant, at its sea level value, and there is no wind.
+# - Positive elevator is trailing edge down (nose down). Positive aileron rolls right. Positive rudder
+#   yaws left.
+#
+# The aircraft is the Navion, a light aircraft, at 53.64 m/s. Its data are those of examples 8.1 and
+# 9.1 in the lectures of E. G. Tulapurkara, Flight Dynamics II, IIT Madras (NPTEL). The effects
+# of the controls are not given there, and are only typical values.
+
+using JuliaLink
+
+file = joinpath(@__DIR__, "six_dof_aircraft.toml")
+
+# What is common to both trims below: a speed, no sideslip, and a constant altitude.
+function steady_flight(speed)
+    spec = operspec(file)
+    for name in ("north_state", "east_state")               # it may move over the ground
+        spec.states["aircraft/navigation/$name"].steady = false
+        spec.states["aircraft/navigation/$name"].known = true
+    end
+    spec.states["aircraft/navigation/altitude_state"].known = true
+    spec.outputs["speed"].y = speed
+    spec.outputs["speed"].known = true
+    spec.outputs["beta"].y = 0
+    spec.outputs["beta"].known = true
+    spec.inputs["throttle"].min = 0
+    spec.inputs["throttle"].max = 1
+    return spec
+end
+
+# ---- Trim: straight and level ----
+
+spec = steady_flight(53.64)
+spec.states["aircraft/attitude/angle_state"].known = [false, false, true]       # the heading
+level = findop(file, spec)
+display(level)
+
+# ---- Trim: a level turn, banked 30 degrees ----
+
+spec = steady_flight(53.64)
+angles = spec.states["aircraft/attitude/angle_state"]
+angles.x = [deg2rad(30), 0, 0]
+angles.known = [true, false, true]
+angles.steady = [true, true, false]                         # the heading keeps changing
+turn = findop(file, spec)
+turning = turn["body_rates"][3] / (cos(turn["bank"]) * cos(turn["pitch"]))
+println("\nIn the turn, the heading changes by ", round(rad2deg(turning); digits = 2), " degrees per second")
+
+# ---- Linearise, and look at the stability ----
+
+function modes(sys)
+    for p in sort(sys.poles; by = abs)
+        imag(p) < 0 && continue                             # one of each pair
+        println("  ", rpad(round(p; digits = 4), 22), imag(p) == 0 ? "time constant $(round(-1 / real(p); sigdigits = 3)) s" :
+            "period $(round(2pi / imag(p); sigdigits = 3)) s, damping ratio $(round(-real(p) / abs(p); sigdigits = 3))")
+    end
+end
+
+sys = linearise(file, level)                                # between the points marked in the model
+println("\nStraight and level: spiral, phugoid, Dutch roll, short period and roll")
+modes(sys)
+println("In the turn:")
+modes(linearise(file, turn))
+
+bode = frequency_response(sys)
+elevator, pitch = findfirst(==("elevator.out"), sys.inputs), findfirst(==("aircraft.pitch"), sys.outputs)
+peak = argmax(bode.magnitude[:, pitch, elevator])
+println("The pitch angle reacts most to the elevator at ", round(bode.frequency[peak]; digits = 3), " rad/s, the phugoid")
+
+# ---- Fly it: aileron one way and back, from level flight ----
+
+t = 0:0.02:20
+u = [level["throttle"] .+ 0 .* t  level["elevator"] .+ 0 .* t  [1 <= x < 1.5 ? 0.05 : 1.5 <= x < 2 ? -0.05 : 0.0 for x in t]  0 .* t]
+out = simulate(file; inputs = [t u], from = level, stop = 20)
+println("\nAfter the aileron moves, the largest bank angle is ", round(rad2deg(maximum(abs, out["bank"])); digits = 1), " degrees")
+save_csv(joinpath(tempdir(), "six_dof_aircraft.csv"), out, ["speed.in", "bank.in", "pitch.in", "heading.in", "altitude.in"])

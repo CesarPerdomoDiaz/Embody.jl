@@ -133,6 +133,10 @@ function tidyDocument(doc) {
   for (const key of doc === app.root ? ["simulation", "variables", "layout"] : ["layout"]) {
     if (typeof doc[key] !== "object" || Array.isArray(doc[key])) doc[key] = {};
   }
+  if (doc === app.root && doc.linear_points) {
+    doc.linear_points = [doc.linear_points].flat().filter(p => typeof p?.signal === "string" && typeof p.type === "string");
+  }
+  if (doc === app.root && (typeof doc.analysis !== "object" || Array.isArray(doc.analysis))) delete doc.analysis;
   const before = count();
   doc.blocks = doc.blocks.filter(b => typeof b?.name === "string" && typeof b.type === "string"
     && !names.has(b.name) && names.add(b.name));
@@ -230,13 +234,32 @@ export function connect(from, to) {
   return replaced;
 }
 
+// The choices for trimming and linearising name signals and blocks in full, so they must
+// follow when a name such as "controller/gain" changes. `port` renames only that signal.
+function moveAnalysis(root, from, to, port = false) {
+  const move = name => typeof name !== "string" ? name : name === from ? to
+    : !port && name.startsWith(from) && "./[".includes(name[from.length]) ? to + name.slice(from.length) : name;
+  for (const list of [root.linear_points, ...Object.values(root.analysis ?? {})]) {
+    if (Array.isArray(list)) list.forEach((entry, k) => { if (entry?.signal) entry.signal = move(entry.signal); else list[k] = move(entry); });
+  }
+}
+
+// Drop the linear analysis points whose signal is gone. `gone` tells that from its name.
+function dropPoints(root, gone) {
+  root.linear_points = (root.linear_points ?? []).filter(p => !gone(p.signal));
+  if (root.linear_points.length === 0) delete root.linear_points;
+}
+
 // Port blocks are the ports of the subsystem they are in, so its own wires must follow
 // when one is renamed, or removed (`to` is null).
 function movePort(root, from, to) {
   if (app.path.length === 0) return;
   const outside = levelAt(app.path.slice(0, -1)), old = `${app.path.at(-1)}.${from}`;
+  if (to === null) dropPoints(root, signal => signal === `${app.path.join("/")}.${from}`);
   if (to === null) outside.connections = outside.connections.filter(c => c.from !== old && c.to !== old);
   else for (const c of outside.connections) for (const end of ["from", "to"]) if (c[end] === old) c[end] = `${app.path.at(-1)}.${to}`;
+  const whole = app.path.join("/");
+  if (to !== null) moveAnalysis(root, `${whole}.${from}`, `${whole}.${to}`, true);
 }
 const isPort = block => block.type === "Inport" || block.type === "Outport";
 
@@ -245,6 +268,7 @@ export function deleteSelection() {
   edit((doc, root) => {
     for (const b of doc.blocks) if (gone.has(b.name) && isPort(b)) movePort(root, b.name, null);
     doc.blocks = doc.blocks.filter(b => !gone.has(b.name));
+    dropPoints(root, signal => [...gone].some(name => signal.startsWith(fullName(name)) && "./".includes(signal[fullName(name).length] ?? ".")));
     doc.connections = doc.connections.filter(c => c.to !== app.wire
       && !gone.has(split(c.from)[0]) && !gone.has(split(c.to)[0]));
   });
@@ -259,6 +283,7 @@ export function rename(from, to) {
     findBlock(from).name = to;
     doc.layout[to] = doc.layout[from];
     delete doc.layout[from];
+    moveAnalysis(root, fullName(from), fullName(to));
     const move = path => split(path)[0] === from ? to + path.slice(from.length) : path;
     for (const c of doc.connections) { c.from = move(c.from); c.to = move(c.to); }
   });
@@ -294,11 +319,12 @@ async function applySettings(name, values) {
     problems = answer.problems.filter(p => p.level === "error" && p.blocks.includes(full)).map(p => p.message);
   } catch { /* the normal check after the edit reports this */ }
   if (fullName(name) !== full || !findBlock(name)) return [];     // the user has moved on
-  edit(doc => {
+  edit((doc, root) => {
     set(findBlock(name));
     if (!ports) return;                    // the value is wrong; keep the wires while it is fixed
     app.ports[full] = ports;
     const exists = (path, list) => split(path)[0] !== name || list.some(p => p.name === split(path)[1]);
+    dropPoints(root, signal => signal.startsWith(full + ".") && ![...ports.outputs, ...ports.inputs].some(p => signal === `${full}.${p.name}`));
     doc.connections = doc.connections.filter(c => exists(c.from, ports.outputs) && exists(c.to, ports.inputs));
   });
   return problems;
@@ -347,7 +373,7 @@ export function paste() {
 export function groupSelection() {
   const doc = app.doc, chosen = doc.blocks.filter(b => app.selection.has(b.name));
   if (chosen.length === 0) return { problem: "Select the blocks to group first." };
-  if (chosen.some(isPort)) return { problem: "Inport and Outport blocks belong to this subsystem, so they cannot be grouped." };
+  if (chosen.some(isPort)) return { problem: "Inport and Outport blocks belong to this diagram, so they cannot be grouped." };
   const isInside = path => app.selection.has(split(path)[0]);
   const spots = chosen.map(b => place(b.name));
   const left = Math.min(...spots.map(at => at.x)), right = Math.max(...spots.map(at => at.x)), top = Math.min(...spots.map(at => at.y));
@@ -386,7 +412,8 @@ export function groupSelection() {
   const at = { x: middle(spots.map(s => s.x)), y: middle(spots.map(s => s.y)) };
   app.selection = new Set([name]);
   app.wire = null;
-  edit(level => {
+  edit((level, root) => {
+    for (const b of chosen) moveAnalysis(root, fullName(b.name), fullName(`${name}/${b.name}`));
     level.blocks = [...level.blocks.filter(b => !chosen.includes(b)), inner];
     level.connections = outside;
     level.layout[name] = at;

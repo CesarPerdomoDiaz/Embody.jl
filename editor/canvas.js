@@ -2,6 +2,7 @@
 import { byId, svg, toast } from "./dom.js";
 import { addBlock, app, commit, connect, findBlock, place, portsOf, problemsHere, snapshot, split } from "./model.js";
 import { allPorts, boxOf, drawBlock, GRID, portPosition } from "./shapes.js";
+import { openPointMenu, pointMark, pointOn } from "./points.js";
 import { branchPoints, route, segments } from "./routing.js";
 
 const canvas = byId("canvas");
@@ -37,7 +38,7 @@ function routeWires() {
   return bySource;
 }
 
-function drawWire({ to, points, size, index }, first, wrongWires) {
+function drawWire({ from, to, points, size, index }, first, wrongWires) {
   const wrong = wrongWires.has(index) ? " wrong" : "";
   const end = points.at(-1), before = points.at(-2) ?? end;
   const angle = Math.atan2(end.y - before.y, end.x - before.x) * 180 / Math.PI;
@@ -47,6 +48,7 @@ function drawWire({ to, points, size, index }, first, wrongWires) {
     svg("path", { class: "wire" + (size.length ? " vector" : "") + wrong, d }),
     svg("path", { class: "arrow" + wrong, d: "M0 0L-8 -3.5V3.5Z", transform: `translate(${end.x} ${end.y}) rotate(${angle})` }),
     size.length > 0 && first && svg("text", { class: "wire-size", x: points[0].x + (points[1].x > points[0].x ? 6 : -22), y: points[0].y - 6 }, size.join("×")),
+    first && pointOn(from) && pointMark(pointOn(from), points[0].x + 8, points[0].y),
   ].filter(Boolean);
 }
 
@@ -128,7 +130,7 @@ canvas.addEventListener("pointerdown", event => {
   const point = toModel(event);
   canvas.setPointerCapture(event.pointerId);
   if (event.button !== 0) {
-    gesture = { kind: "pan", x: event.clientX - view.x, y: event.clientY - view.y };
+    gesture = { kind: "pan", x: event.clientX - view.x, y: event.clientY - view.y, startX: event.clientX, startY: event.clientY, wire: event.button === 2 ? under(point).wire : null };
     return;
   }
   const { port, block, wire } = under(point);
@@ -189,7 +191,15 @@ canvas.addEventListener("pointerup", event => {
   const done = gesture;
   gesture = null;
   if (!done) return;
-  if (done.kind === "move" && done.moved) {
+  if (done.kind === "pan") {
+    if (done.wire && Math.hypot(event.clientX - done.startX, event.clientY - done.startY) < 4) {
+      app.selection.clear();
+      app.wire = done.wire.to;
+      app.onChange();
+      openPointMenu(done.wire.from, event.clientX, event.clientY);
+      return;
+    }
+  } else if (done.kind === "move" && done.moved) {
     commit(done.before);
   } else if (done.kind === "move" && !(event.shiftKey || event.ctrlKey || event.metaKey)) {
     app.selection = new Set([done.clicked]);

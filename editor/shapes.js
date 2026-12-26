@@ -83,6 +83,7 @@ function form(block, { inputs, outputs }) {
     case "MinMax": return box([value(block, "which")]);
     case "DotProduct": return box(["a·b"]);
     case "CrossProduct": return box(["a×b"]);
+    case "PID": return box([Number(value(block, "period")) === 0 ? "PID(s)" : "PID(z)"]);
     case "Compare": return box([SHOWN_OPERATOR[value(block, "operator")] ?? value(block, "operator")]);
     case "Logic": return box([value(block, "operator").toUpperCase()]);
     case "Selector": return box([shorten(`u[${value(block, "indices").replace(/^\[|\]$/g, "")}]`, 20)]);

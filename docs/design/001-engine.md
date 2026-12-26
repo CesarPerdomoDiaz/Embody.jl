@@ -11,7 +11,7 @@ signals and timing. They are expensive to change later.
 - Support continuous dynamics and sampled controllers at several rates.
 - Carry vectors and matrices, because flight dynamics needs them.
 - Let users write their own blocks in a few lines of plain Julia.
-- Allow linearisation later (Phase 4) without redesigning blocks.
+- Allow trimming and linearisation without redesigning blocks.
 
 **Not in Phase 1:** solving algebraic loops, variable-size signals, blocks that
 run only when triggered, physical (acausal) components, C code generation.
@@ -157,7 +157,7 @@ nothing changes.
 - A condition that changes and changes back within a single step is missed. Use a
   smaller `maxstep` if a signal has pulses shorter than a step.
 - Some systems switch back and forth without end, such as `x' = -sign(x)` at zero.
-  After 20 events very close together, the engine takes steps of `maxstep / 20` and
+  After 60 crossings very close together, the engine takes steps of `maxstep / 20` and
   accepts their error, until the switching stops.
 
 **Memory of the past.** A time delay or rate limiter needs earlier signals. `accept!`
@@ -165,8 +165,17 @@ is called only for steps that are kept, so a step that is repeated leaves no tra
 
 **Solvers.** DifferentialEquations.jl's component packages do the integration.
 Variable-step is the default, with steps no longer than 1/50 of the run unless
-`maxstep` says otherwise. Fixed-step, for repeatable runs, is still to come; the step
-must divide the base period exactly.
+`maxstep` says otherwise.
+
+`method = "stiff"` uses Rodas5P, chosen from six stiff methods on six models. Among them it was
+the most accurate on five, and on stiff ones took about 1/100 of Tsit5's time. It needs to
+know how the derivatives change with each state. We measure that ourselves, never across a
+switch: a difference across one looks like an almost infinite slope, which stalls the solver.
+
+`simulate(m; step = 0.001)` uses a fixed step instead, with a small Euler, Heun or RK4
+loop of our own. The step must divide the base period exactly. The times of steps are
+whole multiples of the step, rounded once. Samples and known switching times are honoured
+as above, but other switches are not searched for: they take effect at the end of the step.
 
 **Recording.** Every signal is recorded at every solver step. This is simple and
 good for debugging, but memory grows with model size and run length. For large models,
@@ -208,5 +217,49 @@ Models are saved as TOML with a `format_version`, by `save_model` and the editor
 - First and second order step responses match their exact solutions.
 - Two sampled blocks at different rates stay aligned over a long run.
 - A sampled PI controller on a motor matches an exact, independent calculation
-  (`test/test_motor_demo.jl`). The same is to be done for the PID block.
+  (`test/test_motor_demo.jl`), and so does the PID block, with each kind of anti-windup.
+- The stiff solver matches exact answers, and Tsit5 on a model with events and samples.
 - Reordering the blocks in a model does not change its results beyond rounding.
+- Each fixed-step method has its expected order of accuracy.
+- Linearising a state-space block gives back its matrices, and the linear model of the
+  motor demo predicts what the full model does after a small change.
+- A 6-DOF aircraft wired from basic blocks matches separately written equations of motion
+  in violent manoeuvres, and its modes match published ones within 1%
+  (`test/test_six_dof.jl`).
+
+## 8. Trim and linearise
+
+Both work on the compiled model, by asking it for its derivatives, next sampled states and
+signals. Blocks need nothing extra.
+
+- **Trim** searches for states and free signals that make every derivative, change per
+  sample and target error zero. NonlinearSolve does the search: its default method for
+  problems with limits, then `Dogbox` if that fails. In a comparison on 420 difficult trims this
+  solved 43 more than a method of our own, and lost in no group. It brings in
+  LinearSolve, and with it about 500 MB of Intel's MKL. What it added to a
+  free signal is kept in the `OperatingPoint` and applied in later runs, so the model
+  itself does not change.
+- **Derivatives** come from small steps to both sides (a fourth-order formula). If a
+  step makes a condition change, it is made smaller. If the point is exactly at a switch,
+  only one side is used and the result says so. Dual numbers would be exact, but need
+  storage of another type and would exclude user functions that insist on `Float64`.
+- **Linearise** adds a small change to a wire, or cuts it for the open loop. With sampled
+  blocks, the result is the map from one sample to the next, using the matrix exponential
+  for the continuous part. Several sample periods in one model are refused.
+- **Responses** (`src/responses.jl`): frequencies are chosen from the poles and zeros, with extra
+  points close to each, so that a narrow resonance is not missed. The phase begins where
+  that of `k / s^n` would be at low frequency and is then followed without jumps. Step responses
+  use the matrix exponential, so they are exact. Gain and phase margins are not computed: they
+  need to know the sign of the feedback, which a cut loop includes and a plant does not.
+- **Memory of the past** cannot be linearised, so `linear_form` replaces such blocks:
+  a time delay by a second-order approximation, a rate limiter by a wire.
+- States that do not lie between an input and an output are left out, with a note.
+- **Linear analysis points** are stored in the model as `[[linear_points]]`, with the full
+  name of a signal and a type. Each type is a choice of four things done to the signal in
+  order: measure, cut, add an input, measure again. Points on one signal combine.
+- **`findop`** is the same search as `trim`, with limits, which the solver respects. An output with limits counts as an error only outside them.
+- **Input data** replaces `Inport` blocks for one run (`src/inputs.jl`). Times given twice
+  are jumps, as for a `Step`. The variable-step solver ends a step at every other
+  data point too, so it cannot step over a short pulse.
+- Scripts can use a file name in place of a model (`src/scripts.jl`). The file is read at each
+  call and never written.

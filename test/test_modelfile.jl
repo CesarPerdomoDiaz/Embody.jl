@@ -45,6 +45,7 @@ function many_blocks!(m)
         "atan2" => Trigonometry("atan2"), "round" => MathFunction("round"), "max" => MinMax("max"; inputs = 3), "dot" => DotProduct(3),
         "cross" => CrossProduct(), "formula" => Formula("a > 0.5 ? b[2] : t; pi"; inputs = "a, b[3]"),
         "julia" => JuliaFunction(identity; inputs = "v[3]", outputs = "w[3]"), "rate" => Derivative(0.2; size = (3,)),
+        "pid" => PID(1, 2, 3; lower = -4, anti_windup = "clamping", size = (3,)), "pid2" => PID(1, 2; period = 0.1, tracking = 5, filter = Inf),
         "smooth" => LowPassFilter(3), "smooth2" => LowPassFilter(3, 0.1), "late" => TimeDelay(0.3; x0 = [1, 2, 3]),
         "limited" => Integrator(1; lower = -1, upper = 2, reset = "either"),
         "dint" => DiscreteIntegrator(0.1; x0 = [1, 2, 3], method = "trapezoidal", upper = 5, reset = "rising"),

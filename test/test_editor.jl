@@ -43,6 +43,62 @@ end
     @test "motor_speed" in r["examples"]
 end
 
+@testset "fixed step, trim and linearise" begin
+    lag = [block("u", "Inport"), block("e", "Sum"; signs = "+-"), block("x", "Integrator"), block("y", "Outport"), block("view", "Scope")]
+    wires = [wire("u.out", "e.in1"), wire("x.out", "e.in2"), wire("e.out", "x.in"), wire("x.out", "y.in"), wire("x.out", "view.in")]
+    # One Euler step of 0.5 s at a time, from 2 with nothing coming in, halves x.
+    lag[3]["x0"] = 2
+    _, r = call(session, "simulate", doc(lag, wires; simulation = Dict("stop" => 1.0, "solver" => "euler", "step" => 0.5)))
+    @test r["scopes"][1]["lines"][1]["values"] == [2, 1, 0.5]
+    for (setting, message) in (("solver" => "rk5") => "unknown solver", ("step" => 0) => "positive")
+        _, r = call(session, "simulate", doc(lag, wires; simulation = Dict("stop" => 1, "solver" => "rk4", setting)))
+        @test occursin(message, r["problems"][1]["message"])
+    end
+
+    workspace = Module(:AnalysisWorkspace)
+    Core.eval(workspace, :(height = 3))
+    s = start_editor(; workspace)
+    try
+        analysis = Dict("free" => [Dict("signal" => "u.out")], "targets" => [Dict("signal" => "x.out", "value" => Dict("param" => "height"))])
+        _, r = call(s, "trim", doc(lag, wires; analysis))
+        @test r["free"] == [Dict("name" => "u.out", "value" => "3.0")] && r["states"][1]["value"] == "3.0" && isempty(r["not_set"])
+        @test Base.invokelatest(getglobal, workspace, :op) isa OperatingPoint
+        _, r = call(s, "linearise", doc(lag, wires; analysis))
+        @test r["matrices"][1] == Dict("name" => "A", "rows" => [["-1.0"]]) && r["stable"]
+        @test r["poles"] == [Dict("value" => "-1.0", "frequency" => "1.0", "damping" => "1.0")]
+        @test Base.invokelatest(getglobal, workspace, :lin) isa LinearModel
+        _, r = call(s, "simulate", doc(lag, wires; analysis, simulation = Dict("stop" => 1, "from" => "trim")))
+        @test all(≈(3), r["scopes"][1]["lines"][1]["values"])
+
+        _, r = call(s, "linearise", doc(lag, wires; analysis))
+        curve = only(r["plots"]["curves"])
+        @test curve["output"] == r["outputs"][1] && curve["input"] == r["inputs"][1]
+        @test length(curve["magnitude"]) == length(curve["phase"]) == length(r["plots"]["frequency"])
+        @test length(curve["step"]) == length(r["plots"]["time"])
+        _, r = call(s, "linearise", doc(lag, wires; analysis = merge(analysis, Dict("step_time" => 3))))
+        @test r["plots"]["time"][end] == 3
+
+        analysis["free"] = []
+        _, r = call(s, "trim", doc(lag, wires; analysis))
+        @test occursin("no steady point", r["error"])
+        _, r = call(s, "linearise", doc(lag, wires; analysis = Dict("at" => "start", "inputs" => ["nothing.out"])))
+        @test occursin("no signal named", r["error"])
+        _, r = call(s, "linearise", doc([block("c", "Constant")]; analysis = Dict("at" => "start")))
+        @test occursin("Inport", r["error"])
+        _, r = call(s, "trim", doc([block("g", "Gain")]))
+        @test haskey(r, "problems") || haskey(r, "error")
+    finally
+        close(s)
+    end
+
+    # The choices are saved with the model.
+    analysis = Dict("free" => [Dict("value" => 0.5, "signal" => "u.out")], "open_loop" => true)
+    _, r = call(session, "format", doc(lag, wires; analysis))
+    @test occursin("free = [{ signal = \"u.out\", value = 0.5 }]", r["text"])
+    _, back = call(session, "parse", Dict("text" => r["text"]))
+    @test back["document"]["analysis"] == analysis
+end
+
 @testset "check" begin
     _, r = call(session, "check", doc([block("s", "Sum"; signs = "+-+"), block("c", "Constant"; value = [1, 2])],
         [wire("c.out", "s.in1")]))
@@ -104,8 +160,8 @@ end
     @test only(filter(p -> p["level"] == "error", r["problems"]))["blocks"] == ["s/k"]
     _, r = call(session, "check", whole(3, [wire("s.y", "s.u"), wire("s.y", "view.in")]))
     @test only(filter(p -> p["level"] == "error", r["problems"]))["blocks"] == ["s/k"]
-    _, r = call(session, "check", doc([block("u", "Inport")]))
-    @test occursin("inside a subsystem", r["problems"][1]["message"])
+    _, r = call(session, "check", doc([block("u", "Inport"), block("y", "Outport")], [wire("u.out", "y.in")]))
+    @test isempty(r["problems"])
 
     _, r = call(session, "format", whole(3))
     @test occursin("[[blocks.connections]]", r["text"]) && occursin("[blocks.layout.k]", r["text"])
@@ -160,7 +216,7 @@ end
         @test !isempty(r["scopes"])
         # Every example settles on its target.
         lines = r["scopes"][1]["lines"]
-        @test lines[end]["values"][end] ≈ Dict("feedback_loop" => 1, "motor_speed" => 10, "digital_motor_control" => 100)[name] rtol = 0.02
+        @test lines[end]["values"][end] ≈ Dict("feedback_loop" => 1, "motor_speed" => 10, "digital_motor_control" => 100, "aircraft_trim_harness" => 60, "six_dof_aircraft" => 53.64)[name] rtol = 0.02
     end
     @test call(session, "example", Dict("name" => "../Project"))[1] == 400
 end

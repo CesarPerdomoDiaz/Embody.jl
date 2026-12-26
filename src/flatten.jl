@@ -2,7 +2,7 @@
 # docs/design/001-engine.md, section 3.
 
 # One diagram within a model. `flat` gives each block's number in the flat model, or 0
-# for a subsystem or port block.
+# for a subsystem or one of its port blocks. Those of the top diagram are plain blocks.
 struct Level
     model::Model
     prefix::String
@@ -17,7 +17,7 @@ Returns a model without subsystems, and a dictionary from the names of ports tha
 longer exist, such as `controller.command`, to the output that drives them.
 """
 function flatten(m::Model)
-    any(b -> b isa Union{Subsystem,Inport,Outport}, m.blocks) || return m, Dict{String,PortIndex}()
+    any(b -> b isa Subsystem, m.blocks) || return m, Dict{String,PortIndex}()
     flat = Model(m.name)
     levels = Level[]
     top = add_level!(flat, levels, m, "", nothing, 0)
@@ -46,7 +46,7 @@ function add_level!(flat, levels, m, prefix, parent, number)
         name = prefix * m.names[i]
         if b isa Subsystem
             level.children[i] = add_level!(flat, levels, b.model, name * "/", level, i)
-        elseif !(b isa Union{Inport,Outport})
+        elseif parent === nothing || !(b isa Union{Inport,Outport})
             push!(flat.names, name)
             push!(flat.blocks, b)
             flat.numbers[name] = length(flat.blocks)
@@ -66,8 +66,7 @@ function find_output(level::Level, (i, j)::PortIndex, steps = 0)
     b = level.model.blocks[i]
     if b isa Subsystem
         return find_source(level.children[i], inner_ports(b, Outport)[j], 1, steps + 1)
-    elseif b isa Inport
-        level.parent === nothing && return nothing
+    elseif b isa Inport && level.parent !== nothing
         k = findfirst(==(i), inner_ports(level.parent.model.blocks[level.number], Inport))
         return find_source(level.parent, level.number, k, steps + 1)
     end

@@ -1,25 +1,26 @@
 // The panel on the right: settings of the selected block, or of the model.
 import { byId, control, html } from "./dom.js";
 import { allBlocks, app, changeSettings, edit, enter, findBlock, fullName, isSubsystem, rename, typeOf, usedFromWorkspace } from "./model.js";
+import { POINT_TYPES, pointChoice, setPoint } from "./points.js";
 import { formatValue, NAME, parseValue } from "./values.js";
 
 const panel = byId("inspector");
 let shown = "";
 
 const SHORTCUTS = [["Drag port to port", "Connect"], ["Double-click", "Parameters, scope or subsystem"], ["Wheel", "Zoom"],
-  ["Right-drag", "Move the view"], ["Shift+click", "Select several"], ["F", "Flip"], ["Ctrl+G", "Group into a subsystem"], ["Esc", "Leave a subsystem"], ["Delete", "Delete"],
+  ["Right-drag", "Move the view"], ["Right-click wire", "Linear analysis point"], ["Shift+click", "Select several"], ["F", "Flip"], ["Ctrl+G", "Group into a subsystem"], ["Esc", "Leave a subsystem"], ["Delete", "Delete"],
   ["Ctrl+C, V, D", "Copy, paste, duplicate"], ["Ctrl+Z, Y", "Undo, redo"], ["Ctrl+Enter", "Run"], ["Space", "Fit to window"]];
 
 export function drawInspector() {
   const block = app.selection.size === 1 && !app.wire ? findBlock([...app.selection][0]) : null;
   const messages = block ? app.problems.filter(p => p.blocks.includes(fullName(block.name))).map(p => p.message) : [];
   // Rebuild only when something shown here has changed, to keep what is being typed.
-  const now = JSON.stringify([block, messages, app.selection.size, app.wire, app.path, !block && app.root.variables, !block && app.root.name,
+  const now = JSON.stringify([block, messages, app.selection.size, app.wire, app.path, app.root.linear_points, !block && app.root.variables, !block && app.root.name,
     !block && [app.workspace, app.sharesWorkspace, usedFromWorkspace()]]);
   if (now === shown) return;
   shown = now;
   const focused = panel.contains(document.activeElement) ? document.activeElement.dataset.key : null;
-  panel.replaceChildren(...(block ? blockPanel(block, messages) : app.selection.size > 1
+  panel.replaceChildren(...(block ? blockPanel(block, messages) : app.wire ? wirePanel() : app.selection.size > 1
     ? [html("h1", {}, `${app.selection.size} blocks selected`)] : modelPanel()));
   if (focused) panel.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus();
 }
@@ -74,10 +75,33 @@ function blockPanel(block, messages) {
   ].filter(Boolean);
 }
 
+function wirePanel() {
+  const wire = app.doc.connections.find(c => c.to === app.wire);
+  if (!wire) return modelPanel();
+  return [
+    html("h1", {}, "Properties: signal"),
+    html("p", {}, `${wire.from} → ${wire.to}`),
+    html("div", { class: "field" }, html("label", { for: "field-point" }, "Linear analysis point"),
+      pointChoice(wire.from, { id: "field-point", "data-key": "point" }),
+      html("small", {}, "Where a linear model begins or ends. Used by linearise, here and in scripts.")),
+  ];
+}
+
+function pointsPanel() {
+  const points = app.root.linear_points ?? [];
+  if (points.length === 0) return [];
+  return [html("h2", {}, "Linear analysis points"), ...points.map(({ signal, type }) => html("div", { class: "point" },
+    html("span", {}, `${signal}: ${(POINT_TYPES[type] ?? type).toLowerCase()}`),
+    html("button", { onclick: () => setPoint(signal, ""), title: "Remove", "aria-label": `Remove the point on ${signal}` }, "×")))];
+}
+
 function renameVariable(doc, from, to) {
   doc.variables = Object.fromEntries(Object.entries(doc.variables).map(([k, v]) => [k === from ? to : k, v]));
   for (const { block } of allBlocks(doc)) for (const value of Object.values(block)) {
     if (value?.param === from) value.param = to;
+  }
+  for (const list of Object.values(doc.analysis ?? {})) if (Array.isArray(list)) for (const entry of list) {
+    if (entry?.value?.param === from) entry.value.param = to;
   }
 }
 
@@ -131,6 +155,7 @@ function modelPanel() {
     html("p", {}, "Saved with the model. Type a name in any block to use it."),
     ...Object.keys(app.root.variables).map(variableRow),
     html("button", { onclick: addVariable }, "Add variable"),
+    ...pointsPanel(),
     ...workspacePanel(),
     html("h2", {}, "Shortcuts"),
     html("table", { class: "shortcuts" }, html("tbody", {}, SHORTCUTS.map(([keys, what]) =>

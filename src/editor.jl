@@ -16,7 +16,7 @@ mutable struct EditorSession
     workspace::Union{Nothing,Module}  # where variables are read and `out` is set
     server::Any
     @atomic stop_run::Bool
-    @atomic last_request::Float64
+    @atomic requests::Int              # how many have arrived
     closed::Base.Event
 end
 
@@ -77,7 +77,7 @@ function start_editor(path = nothing; workspace = nothing)
         end
     end
     token = bytes2hex(rand(Random.RandomDevice(), UInt8, 16))
-    session = EditorSession(token, path, text, workspace, nothing, false, time(), Base.Event())
+    session = EditorSession(token, path, text, workspace, nothing, false, 0, Base.Event())
     session.server = HTTP.serve!(request -> respond(session, request), "127.0.0.1", 0)
     return session
 end
@@ -132,7 +132,7 @@ end
 reply_json(value; status = 200) = reply(status, "application/json", JSON.json(value))
 
 function respond(s::EditorSession, request)
-    @atomic s.last_request = time()
+    @atomic s.requests += 1
     path = first(split(request.target, '?'))
     startswith(path, "/api/") || return respond_file(request, path)
     request.method == "POST" || return reply_json((; error = "use POST"); status = 405)
@@ -167,6 +167,8 @@ function respond_api(s::EditorSession, action, body)
             workspace = workspace_variables(s.workspace), shares_workspace = s.workspace !== nothing))
     elseif action == "simulate"
         return reply_json(run_document(s, get_document(body)))
+    elseif action in ("trim", "linearise")
+        return reply_json(analyse_document(s, get_document(body), action))
     elseif action == "stop"
         @atomic s.stop_run = true
         return reply_json((; ok = true))
@@ -204,10 +206,10 @@ end
 # A page says goodbye both when it is closed and when it is reloaded. Only a
 # reloaded page sends another request.
 function close_unless_reopened(s::EditorSession; seconds = 4)
-    goodbye = @atomic s.last_request
+    goodbye = @atomic s.requests
     errormonitor(@async begin
         sleep(seconds)
-        (@atomic s.last_request) == goodbye && close(s)
+        (@atomic s.requests) == goodbye && close(s)
     end)
 end
 
@@ -279,8 +281,6 @@ function check_document(doc, workspace = nothing)
         end
         for (name, b) in zip(level.names, level.blocks)
             blocks[prefix*name] = describe_block(b)
-            prefix == "" && b isa Union{Inport,Outport} && push!(found, (; level = "error",
-                message = "a port block belongs inside a subsystem", connection = nothing, at = "", blocks = [name]))
         end
     end
     try
@@ -318,12 +318,20 @@ function run_document(s::EditorSession, doc)
     stop = settings isa Table ? get(settings, "stop", 10.0) : nothing
     stop isa Real && isfinite(stop) && stop > 0 || return failure("the stop time must be a positive number")
 
+    options = try
+        solver_options(settings, stop)
+    catch e
+        e isa ArgumentError || rethrow()
+        return failure(e.msg)
+    end
+
     @atomic s.stop_run = false
     # Yielding lets the server hear a request to stop while the run continues.
     after_step() = (yield(); (@atomic s.stop_run) && throw(RunStopped()); nothing)
     result = try
+        from = get(settings, "from", nothing) == "trim" ? trim_document(m, doc, s.workspace) : nothing
         # The model may call functions defined after the editor started.
-        Base.invokelatest(simulate, m; stop, maxstep = stop / 500, after_step)
+        Base.invokelatest(simulate, m; stop, from, after_step, options...)
     catch e
         e isa RunStopped && return (; stopped = true)
         e isa InterruptException && rethrow()
@@ -337,6 +345,15 @@ function run_document(s::EditorSession, doc)
     end
     not_set = [name for (name, value) in variables if !set_variable(s.workspace, name, value)]
     return (; scopes, not_set)
+end
+
+# The solver chosen in the model file, as options for `simulate`.
+function solver_options(settings, stop)
+    solver, step = get(settings, "solver", "variable"), get(settings, "step", 0.001)
+    solver in VARIABLE_METHODS && return (; maxstep = stop / 500, method = solver)
+    solver in FIXED_METHODS || throw(ArgumentError("unknown solver `$solver`; use one of $(quoted_list([VARIABLE_METHODS; FIXED_METHODS]))"))
+    step isa Real && isfinite(step) && step > 0 || throw(ArgumentError("the step must be a positive number of seconds"))
+    return (; step, method = solver)
 end
 
 function scope_data(r::SimulationResult, name)

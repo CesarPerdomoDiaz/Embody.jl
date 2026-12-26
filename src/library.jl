@@ -237,6 +237,20 @@ register_block!(LowPassFilter; category = "Dynamics", summary = "Smooths a signa
     build = (cutoff, period, size) -> LowPassFilter(cutoff, period; size),
     values = b -> (b.cutoff, b.rate isa Periodic ? Float64(b.rate.period) : 0.0, b.size))
 
+register_block!(PID; category = "Control", summary = "A PID controller, continuous or sampled, with limits",
+    settings = [Setting("Kp", :number, 1.0, "Acts on the error itself"; label = "Proportional gain"),
+        Setting("Ki", :number, 0.0, "Acts on the error added up over time"; label = "Integral gain"),
+        Setting("Kd", :number, 0.0, "Acts on how fast the error changes"; label = "Derivative gain"),
+        Setting("filter", :number, 100.0, "Smooths the derivative; lower is smoother"; label = "Derivative filter (rad/s)"),
+        Setting("period", :number, 0.0, "Seconds between samples, or 0 for a continuous controller"; label = "Sample time (s)"),
+        limit_settings()...,
+        choice("anti_windup", "back-calculation", ANTI_WINDUP, "How to stop the integral growing at a limit", "Anti-windup"),
+        Setting("tracking", :number, 0.0, "For back-calculation, or 0 to choose it"; label = "Tracking gain (1/s)"), size_setting()],
+    build = (Kp, Ki, Kd, filter, period, lower, upper, anti_windup, tracking, size) ->
+        PID(Kp, Ki, Kd; filter, period, lower, upper, anti_windup, tracking, size),
+    values = b -> (b.kp, b.ki, b.kd, b.filter, b.rate isa Periodic ? Float64(b.rate.period) : 0.0, b.lower, b.upper,
+        b.anti_windup, b.tracking, b.size))
+
 register_block!(TimeDelay; category = "Dynamics", summary = "Outputs its input from some time earlier",
     settings = [Setting("delay", :number, 1.0, "Seconds"; label = "Delay (s)"),
         Setting("x0", :number, 0.0, "Output until the delay has passed, which also sets the signal size"; label = "Initial output")],
@@ -319,8 +333,8 @@ register_block!(BusSelector; category = "Routing", summary = "Takes signals out 
     build = BusSelector,
     values = b -> (write_signals(b.signals), b.selected == b.signals ? "" : join(first.(b.selected), ", ")))
 
-sized_block(Inport; category = "Subsystems", summary = "An input of a subsystem")
-sized_block(Outport; category = "Subsystems", summary = "An output of a subsystem")
+sized_block(Inport; category = "Subsystems", summary = "An input of a subsystem, or of the whole model")
+sized_block(Outport; category = "Subsystems", summary = "An output of a subsystem, or of the whole model")
 
 # The contents of a subsystem are not settings; model files treat them separately.
 function example_subsystem()

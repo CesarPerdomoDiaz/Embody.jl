@@ -58,6 +58,17 @@ The rules follow Simulink, and are in `src/workspace.jl`.
 - Only plain numbers, vectors and matrices are used. Names are looked up, never run
   as code.
 
+## Trim and linearise
+
+The window's choices are stored in the model as `[analysis]`, and the solver in
+`[simulation]`, so that the file repeats the same work. `simulation.from = "trim"` finds the
+point anew at each run. The page follows block names when they change. Results go to the
+workspace as `op` and `lin`. Bode and step plots are drawn by
+`editor/responses.js` with the same code as scopes, from curves sent along with the linear model. The server side is `src/analysis.jl`.
+
+Linear analysis points are marked by right-clicking a wire, or in the panel when a wire is
+selected. They follow names in the same way, and go when their signal does.
+
 ## Safety
 
 - The server only accepts connections from this computer.

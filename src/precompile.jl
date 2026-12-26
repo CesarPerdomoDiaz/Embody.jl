@@ -7,9 +7,23 @@ using PrecompileTools: @compile_workload
         doc = JSON.parse(JSON.json(to_json(read_document(joinpath(EXAMPLE_FILES, "$name.toml")))); dicttype = Dict{String,Any})
         body = Dict{String,Any}("document" => doc)
         JSON.json(check_document(get_document(body)))
-        session = EditorSession("", nothing, nothing, nothing, nothing, false, 0.0, Base.Event())
+        session = EditorSession("", nothing, nothing, nothing, nothing, false, 0, Base.Event())
         JSON.json(run_document(session, get_document(body)))
+        for solver in ("rk4", "stiff")
+            doc["simulation"]["solver"] = solver
+            JSON.json(run_document(session, get_document(body)))
+        end
         parse_document(format_document(doc))
+    end
+    # A small loop, trimmed and linearised.
+    let entry(name, type; more...) = Dict{String,Any}("name" => name, "type" => type, (string(k) => v for (k, v) in more)...),
+        wire(from, to) = Dict{String,Any}("from" => from, "to" => to)
+        doc = Dict{String,Any}("name" => "t", "blocks" => Any[entry("u", "Inport"), entry("e", "Sum"; signs = "+-"), entry("x", "Integrator"), entry("y", "Outport")],
+            "connections" => Any[wire("u.out", "e.in1"), wire("x.out", "e.in2"), wire("e.out", "x.in"), wire("x.out", "y.in")],
+            "analysis" => Dict{String,Any}("free" => Any[Dict{String,Any}("signal" => "u.out")], "targets" => Any[Dict{String,Any}("signal" => "x.out", "value" => 1.0)]))
+        session = EditorSession("", nothing, nothing, nothing, nothing, false, 0, Base.Event())
+        JSON.json(analyse_document(session, doc, "trim"))
+        JSON.json(analyse_document(session, doc, "linearise"))
     end
     JSON.json(library_description())
     # The first use of each block, so that placing one in the editor is quick.

@@ -2,6 +2,7 @@
 // that is shortest and straightest, and crosses the fewest blocks.
 
 const STUB = 15;
+const LANES = [0, 10, 20, 30, 40, 50];
 
 const inside = (a, b, low, high) => Math.max(a, b) > low && Math.min(a, b) < high;
 
@@ -23,11 +24,17 @@ function simplify(points) {
 
 export const segments = points => points.slice(1).map((q, k) => [points[k], q]);
 
-// Whether two straight pieces lie on top of each other for some distance.
+// Whether two straight pieces lie on top of each other, or touch end to end and look like one.
 function overlap([a, b], [c, d]) {
-  if (a.x === b.x && c.x === d.x && a.x === c.x) return inside(a.y, b.y, Math.min(c.y, d.y), Math.max(c.y, d.y));
-  if (a.y === b.y && c.y === d.y && a.y === c.y) return inside(a.x, b.x, Math.min(c.x, d.x), Math.max(c.x, d.x));
+  if (a.x === b.x && c.x === d.x && a.x === c.x) return inside(a.y, b.y, Math.min(c.y, d.y) - 5, Math.max(c.y, d.y) + 5);
+  if (a.y === b.y && c.y === d.y && a.y === c.y) return inside(a.x, b.x, Math.min(c.x, d.x) - 5, Math.max(c.x, d.x) + 5);
   return false;
+}
+
+// Whether one goes across and the other up, and they cross.
+function meets([a, b], [c, d]) {
+  if (a.y === b.y) return c.x === d.x && inside(a.x, b.x, c.x, c.x) && inside(c.y, d.y, a.y, a.y);
+  return c.y === d.y && inside(a.y, b.y, c.y, c.y) && inside(c.x, d.x, a.x, a.x);
 }
 
 // Whether going from a port to `p` leaves in the direction the port faces.
@@ -44,14 +51,17 @@ export function route(from, to, boxes, others) {
     const top = b.y - (b.nameAbove ? 25 : 15), bottom = b.y + b.h + (b.nameAbove ? 15 : 25);
     ys.add(top).add(top - 10).add(bottom).add(bottom + 10);
   }
+  // Lanes beside both ports, so that wires fanning out from one block need not overlap either.
+  const starts = LANES.map(n => start.x + n * from.dx), ends = to.dy === 0 ? LANES.map(n => end.x + n * to.dx) : [to.x];
+  for (const x of [...starts, ...ends]) xs.add(x);
   const shapes = [];
   if (to.dy === 0) {
     for (const x of xs) shapes.push([from, { x, y: from.y }, { x, y: to.y }, to]);
-    for (const y of ys) shapes.push([from, start, { x: start.x, y }, { x: end.x, y }, end, to]);
+    for (const y of ys) starts.forEach((x, k) => shapes.push([from, { x, y: from.y }, { x, y }, { x: ends[k], y }, { x: ends[k], y: to.y }, to]));
   } else {
     shapes.push([from, { x: to.x, y: from.y }, to]);
     for (const x of xs) shapes.push([from, { x, y: from.y }, { x, y: end.y }, end, to]);
-    for (const y of ys) shapes.push([from, start, { x: start.x, y }, { x: to.x, y }, to]);
+    for (const y of ys) for (const a of starts) shapes.push([from, { x: a, y: from.y }, { x: a, y }, { x: to.x, y }, to]);
   }
 
   let best, bestCost = Infinity;
@@ -63,7 +73,7 @@ export function route(from, to, boxes, others) {
       cost += Math.abs(p.x - q.x) + Math.abs(p.y - q.y);
       if (cost >= bestCost) break;
       for (const box of boxes) if (crosses(p, q, box) && !atItsPort(p, q, box, from, to)) cost += 1000;
-      for (const other of others) if (overlap([p, q], other)) cost += 300;
+      for (const other of others) cost += overlap([p, q], other) ? 300 : meets([p, q], other) ? 15 : 0;
     }
     if (cost < bestCost) { best = points; bestCost = cost; }
   }

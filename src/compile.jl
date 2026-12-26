@@ -1,3 +1,12 @@
+# A number added to an element of a signal, or put in its place, right after it is
+# computed. Trimming and linearising use this to act on a wire.
+mutable struct SignalChange
+    const index::Int
+    const value::Float64
+    const replace::Bool
+    before::Float64                 # the signal without this change
+end
+
 # One block with views of everything it reads and writes. Keeping the views and
 # the clock here lets a block run without allocating memory.
 struct BlockRunner{B<:AbstractBlock,Y,X,Z,U,C}
@@ -12,11 +21,20 @@ struct BlockRunner{B<:AbstractBlock,Y,X,Z,U,C}
     every::Int                      # ticks between samples, or 0 for a continuous block
     on::C                           # its conditions now
     due::Base.RefValue{Bool}        # whether to run now; always true for a continuous block
+    signals::Vector{Float64}        # the storage that `y` is part of
+    changes::Vector{SignalChange}   # made to the outputs, normally none
 end
 
 # A sampled block that is not due keeps its last outputs, which stay in storage.
-run_outputs!(r::BlockRunner) =
-    (r.due[] && outputs!(r.y, r.block, r.x, r.z, r.u, r.clock[]); nothing)
+function run_outputs!(r::BlockRunner)
+    r.due[] || return nothing
+    outputs!(r.y, r.block, r.x, r.z, r.u, r.clock[])
+    for change in r.changes
+        change.before = r.signals[change.index]
+        r.signals[change.index] = change.replace ? change.value : change.before + change.value
+    end
+    return nothing
+end
 run_derivatives!(r::BlockRunner) =
     (derivatives!(r.dx, r.block, r.x, r.z, r.u, r.clock[]); nothing)
 
@@ -56,11 +74,18 @@ struct CompiledModel
     was_on::Vector{Bool}              # the same, after the last event
     watchers::Vector{Tuple{BlockRunner,UnitRange{Int}}}   # blocks with conditions
     largest_step::Float64
+    names::Vector{String}             # of the block of each runner
+    owner::Vector{Int}                # the runner that computes each signal
 end
 
-function compile(m::Model)
+# `form` is applied to every block: `linear_form` when trimming or linearising.
+function compile(m::Model; form = identity)
     check_model(m)
     m, aliases = flatten(m)
+    if form !== identity
+        m = copy(m)
+        map!(form, m.blocks, m.blocks)
+    end
     periods = unique(sample_time(b).period for b in m.blocks if sample_time(b) isa Periodic)
     base, multiples = common_ticks(periods)
 
@@ -90,7 +115,8 @@ function compile(m::Model)
 
     runners = BlockRunner[]
     watchers = Tuple{BlockRunner,UnitRange{Int}}[]
-    for i in sorted_blocks(m)
+    order, owner = sorted_blocks(m), zeros(Int, signal_count)
+    for i in order
         b, range = m.blocks[i], state_ranges[i]
         y = ntuple(j -> port_view(signals, output_slots[(i, j)]), length(outports(b)))
         u = ntuple(j -> port_view(signals, output_slots[m.sources[(i, j)]]), length(inports(b)))
@@ -98,7 +124,8 @@ function compile(m::Model)
         every = rate isa Periodic ? multiples[findfirst(==(rate.period), periods)] : 0
         push!(runners, BlockRunner(b, y, view(dx, range), view(x, range),
             z, copy(z), u, clock, every,
-            view(on, condition_ranges[i]), Ref(every == 0)))
+            view(on, condition_ranges[i]), Ref(every == 0), signals, SignalChange[]))
+        foreach(j -> owner[output_slots[(i, j)].range] .= length(runners), eachindex(outports(b)))
         isempty(condition_ranges[i]) || push!(watchers, (runners[end], condition_ranges[i]))
     end
 
@@ -120,7 +147,8 @@ function compile(m::Model)
 
     times = Float64[t for b in m.blocks for t in switch_times(b)]
     return CompiledModel(runners, signals, x, dx, clock, slots, sort!(unique!(times)), base, multiples,
-        on, copy(on), watchers, minimum(largest_step, m.blocks; init = Inf))
+        on, copy(on), watchers, minimum(largest_step, m.blocks; init = Inf),
+        m.names[order], owner)
 end
 
 port_view(signals, slot::SignalSlot) = port_view(signals, slot.range, slot.size)
@@ -151,6 +179,22 @@ function start_states!(c::CompiledModel, t)
         run_start!(r)
         run_outputs!(r)
     end
+end
+
+# Change the elements of a signal from the next evaluation on. Returns the changes.
+function change_signal!(c::CompiledModel, slot::SignalSlot, values; replace)
+    return map(slot.range, values) do i, value
+        change = SignalChange(i, value, replace, 0.0)
+        push!(c.runners[c.owner[i]].changes, change)
+        change
+    end
+end
+
+function find_signal(c::CompiledModel, name)
+    key = signal_key(c.slots, name)
+    key === nothing && throw(ArgumentError(
+        "no signal named `$name`; the model has $(quoted_list(sort!(collect(keys(c.slots)))))"))
+    return c.slots[key]
 end
 
 # Evaluate the model and all conditions. Returns whether any has changed.

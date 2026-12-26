@@ -29,7 +29,21 @@ function sample_ticks(base, multiples, t0, t1)
         append!(ticks, n .* (0:floor(Int, count(n))))
     end
     sort!(unique!(ticks))
-    # One rounding only, so that tick 3 of 0.1 s is exactly 0.3.
-    time(k) = min(t0 + Float64(Int128(k) * numerator(base)) / denominator(base), t1)
-    return ticks, map(time, ticks)
+    return ticks, [tick_time(base, k, t0, t1) for k in ticks]
+end
+
+# One rounding only, so that tick 3 of 0.1 s is exactly 0.3.
+tick_time(base, k, t0, t1) = min(t0 + Float64(Int128(k) * numerator(base)) / denominator(base), t1)
+
+"Times from `t0` to `t1` every `step` seconds, which must fit the sample periods. The last step may be shorter."
+function step_times(step, base, multiples, t0, t1)
+    h = Periodic(step).period
+    isempty(multiples) || isinteger(base // h) || throw(ArgumentError("the step of $(Float64(h)) s does not " *
+        "fit the sample times; use $(Float64(base)) s divided by a whole number"))
+    count = (t1 - t0) / Float64(h)
+    count <= MOST_SAMPLES || throw(ArgumentError(
+        "this run needs about $(round(count; sigdigits = 2)) steps, and the limit is $MOST_SAMPLES; use a longer step"))
+    times = [tick_time(h, k, t0, t1) for k in 0:floor(Int, count * (1 + 4eps()))]
+    t1 - last(times) > 16eps(t1) ? push!(times, t1) : (times[end] = t1)
+    return times
 end
