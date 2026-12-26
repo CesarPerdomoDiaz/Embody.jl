@@ -1,8 +1,8 @@
 module MoreBlockTests
 
 # Sine, Sum, Product, Saturation, Mux and Demux.
-using JuliaLink, Test
-using JuliaLink: inports, outports, outputs!
+using SimulationLink, Test
+using SimulationLink: inports, outports, outputs!
 
 # All outputs of a stateless block, for number type T.
 function outputs(b, inputs...; t = 0.0, T = Float64)

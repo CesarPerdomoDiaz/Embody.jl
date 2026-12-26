@@ -1,7 +1,7 @@
 module EventTests
 
-using JuliaLink, Test
-using JuliaLink: inports
+using SimulationLink, Test
+using SimulationLink: inports
 
 function build(blocks, connections)
     m = Model("test")

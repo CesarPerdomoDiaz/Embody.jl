@@ -1,17 +1,32 @@
-# JuliaLink
+# SimulationLink
 
 An open source block-diagram modelling and simulation tool in Julia, aimed at
 aerospace control systems and flight dynamics.
 
-**Status:** early development. Small models, continuous or sampled at fixed
-rates, can be built in the graphical editor or in Julia code, simulated, trimmed and
-linearised. A discrete
-PID block and flight dynamics do not exist yet, and the interface may change.
+**Status:** early development, and the interface may change. Models, continuous or sampled
+at fixed rates, can be built in the graphical editor or in Julia code, simulated, trimmed and
+linearised. A six degree of freedom aircraft is included as an example.
+
+SimulationLink is an independent project, not connected with or endorsed by MathWorks.
+MATLAB and Simulink are trademarks of The MathWorks, Inc.
+
+## Install
+
+You need [Julia](https://julialang.org/downloads/) 1.10 or later. At the Julia prompt:
+
+```julia
+using Pkg
+Pkg.add(url = "https://github.com/aryanptel/SimulationLink.jl")
+```
+
+The first time takes several minutes, while Julia downloads and compiles packages. They need
+about 1 GB of disk space. To get a newer version later, use `Pkg.update("SimulationLink")`.
 
 ## The editor
 
-```
-julia --project=. -i -e "using JuliaLink; open_editor()"
+```julia
+using SimulationLink
+open_editor()
 ```
 
 This opens the editor in its own window, using Edge or Chrome if installed and
@@ -37,15 +52,12 @@ the values a model needs in the model if others should be able to run it.
 Everything stays on your computer. Models are saved as readable TOML files, which
 also work from Julia: `simulate(load_model("motor.toml"); stop = 5)`.
 
-The first start on a new computer takes several minutes, while Julia downloads and
-compiles packages. They need about 1 GB of disk space.
-
 ## Example in code
 
 A step that switches on at 1 second, fed into an integrator, gives a ramp:
 
 ```julia
-using JuliaLink
+using SimulationLink
 
 m = Model("ramp")
 add!(m, "step", Step(time = 1))
@@ -134,7 +146,8 @@ The error is then not controlled, so compare with a shorter step.
 and `D` for small changes about it. Use **Trim / linearise** in the toolbar, or code:
 
 ```julia
-m = load_model("examples/digital_motor_control.toml")
+examples = joinpath(pkgdir(SimulationLink), "examples")     # the models that come with the package
+m = load_model(joinpath(examples, "digital_motor_control.toml"))
 p = trim(m; free = ["target.out"], targets = ["motor.speed" => 90])
 p["controller.voltage"]                                 # what it takes to hold 90 rad/s
 
@@ -166,7 +179,7 @@ for each output. Right-click a wire to mark it as a **linear analysis point**. T
 rest in a script, by the name of the file:
 
 ```julia
-harness = "examples/aircraft_trim_harness.toml"
+harness = joinpath(pkgdir(SimulationLink), "examples", "aircraft_trim_harness.toml")
 parameters = (mass = 1200,)                      # replaces values for these calls only
 
 spec = operspec(harness; parameters)
@@ -193,7 +206,7 @@ a banked turn, finds the natural motions of the aircraft, and flies an aileron i
 at the diagram, open the editor and pick **Examples → six dof aircraft**. The motions agree with
 published values within 1%. The effects of the controls are typical values, not measured ones.
 
-| MATLAB | JuliaLink |
+| MATLAB | SimulationLink |
 |---|---|
 | `opspec = operspec(mdl)` | `spec = operspec(mdl)` |
 | `opspec.States(1).SteadyState = false` | `spec.states["block"].steady = false` |
@@ -233,7 +246,8 @@ Design notes: [the engine](docs/design/001-engine.md) and [the editor](docs/desi
 
 ## Development
 
-Requires Julia 1.10 or later. From the repository root, run the tests with:
+Download the repository with git. From its folder, open the editor with
+`julia --project=. -i -e "using SimulationLink; open_editor()"`, and run the tests with:
 
 ```
 julia --project=. -e "using Pkg; Pkg.test()"
@@ -244,7 +258,7 @@ file and reload the window.
 
 ## Safety
 
-JuliaLink is intended for research, education and early design. It is not
+SimulationLink is intended for research, education and early design. It is not
 certified or qualified for producing flight software.
 
 ## Licence

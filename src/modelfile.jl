@@ -60,9 +60,9 @@ function parse_document(text::AbstractString)
     doc isa TOML.ParserError && throw(ArgumentError(
         "this is not a valid model file: $(sprint(showerror, doc))"))
     version = get(doc, "format_version", nothing)
-    version isa Integer || throw(ArgumentError("this is not a JuliaLink model: it has no `format_version`"))
+    version isa Integer || throw(ArgumentError("this is not a SimulationLink model: it has no `format_version`"))
     version <= FORMAT_VERSION || throw(ArgumentError(
-        "this model uses file format $version, but this version of JuliaLink only reads up to " *
+        "this model uses file format $version, but this version of SimulationLink only reads up to " *
         "$FORMAT_VERSION; a newer version is needed"))
     return doc
 end

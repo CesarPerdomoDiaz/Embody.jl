@@ -1,14 +1,14 @@
 module OrderTests
 
-using JuliaLink, Test
+using SimulationLink, Test
 
 # One output and several inputs, each with a chosen feedthrough.
 struct Node <: AbstractBlock
     ft::Tuple
 end
-JuliaLink.inports(b::Node) = ntuple(i -> Port(Symbol(:in, i)), length(b.ft))
-JuliaLink.outports(::Node) = (Port(:out),)
-JuliaLink.feedthrough(b::Node) = b.ft
+SimulationLink.inports(b::Node) = ntuple(i -> Port(Symbol(:in, i)), length(b.ft))
+SimulationLink.outports(::Node) = (Port(:out),)
+SimulationLink.feedthrough(b::Node) = b.ft
 
 function build(blocks, connections)
     m = Model("test")

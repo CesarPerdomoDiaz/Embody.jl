@@ -55,7 +55,7 @@ function open_editor(path::Union{Nothing,AbstractString} = nothing; workspace::U
     if window
         open_window(editor_url(session)) || println("Open this address in a browser:")
     end
-    window || println("JuliaLink editor: ", editor_url(session))
+    window || println("SimulationLink editor: ", editor_url(session))
     if wait
         try
             Base.wait(session)

@@ -1,7 +1,7 @@
 module BasicBlockTests
 
-using JuliaLink, LinearAlgebra, Test
-using JuliaLink: inports, outports, feedthrough, initial_continuous, outputs!, derivatives!
+using SimulationLink, LinearAlgebra, Test
+using SimulationLink: inports, outports, feedthrough, initial_continuous, outputs!, derivatives!
 
 # Evaluate a block with one output, for number type T.
 function output(b, inputs...; x = initial_continuous(b), T = Float64)

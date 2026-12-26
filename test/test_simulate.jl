@@ -1,7 +1,7 @@
 module SimulateTests
 
-using JuliaLink, Test
-using JuliaLink: compile, evaluate_derivatives!
+using SimulationLink, Test
+using SimulationLink: compile, evaluate_derivatives!
 
 function build(blocks, connections)
     m = Model("test")
@@ -18,18 +18,18 @@ decay(; rate = -1, x0 = 1) = build(["x" => Integrator(x0), "k" => Gain(rate)],
 
 # Two inputs added together.
 struct Add <: AbstractBlock end
-JuliaLink.inports(::Add) = (Port(:a), Port(:b))
-JuliaLink.outports(::Add) = (Port(:out),)
-JuliaLink.outputs!(y, ::Add, x, z, u, t) = (y[1][] = u[1][] + u[2][]; nothing)
+SimulationLink.inports(::Add) = (Port(:a), Port(:b))
+SimulationLink.outports(::Add) = (Port(:out),)
+SimulationLink.outputs!(y, ::Add, x, z, u, t) = (y[1][] = u[1][] + u[2][]; nothing)
 
 struct Square <: AbstractBlock end
-JuliaLink.inports(::Square) = (Port(:in),)
-JuliaLink.outports(::Square) = (Port(:out),)
-JuliaLink.outputs!(y, ::Square, x, z, u, t) = (y[1][] = u[1][]^2; nothing)
+SimulationLink.inports(::Square) = (Port(:in),)
+SimulationLink.outports(::Square) = (Port(:out),)
+SimulationLink.outputs!(y, ::Square, x, z, u, t) = (y[1][] = u[1][]^2; nothing)
 
 struct Clock <: AbstractBlock end
-JuliaLink.outports(::Clock) = (Port(:out),)
-JuliaLink.outputs!(y, ::Clock, x, z, u, t) = (y[1][] = t; nothing)
+SimulationLink.outports(::Clock) = (Port(:out),)
+SimulationLink.outputs!(y, ::Clock, x, z, u, t) = (y[1][] = t; nothing)
 
 @testset "Step and Scope" begin
     @test check_block(Step())

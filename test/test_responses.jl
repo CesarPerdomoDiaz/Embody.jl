@@ -1,6 +1,6 @@
 module TestResponses
 
-using JuliaLink, Test
+using SimulationLink, Test
 
 model(A, B, C, D = zeros(size(C, 1), size(B, 2)); period = 0.0) = LinearModel(A, B, C, D, period,
     ["x$k" for k in axes(A, 1)], ["u$k" for k in axes(B, 2)], ["y$k" for k in axes(C, 1)], String[])
@@ -102,7 +102,7 @@ end
 end
 
 @testset "against a run of the full model" begin
-    m = load_model(joinpath(pkgdir(JuliaLink), "examples", "aircraft_trim_harness.toml"))
+    m = load_model(joinpath(pkgdir(SimulationLink), "examples", "aircraft_trim_harness.toml"))
     spec = operspec(m)
     spec.states["aircraft/altitude"].known = true
     spec.outputs["speed"].y = 60

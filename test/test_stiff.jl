@@ -1,6 +1,6 @@
 module TestStiff
 
-using JuliaLink, Test
+using SimulationLink, Test
 
 function build(blocks, connections)
     m = Model("test")

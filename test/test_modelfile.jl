@@ -1,7 +1,7 @@
 module ModelFileTests
 
-using JuliaLink, Test
-using JuliaLink: inports, LIBRARY, parse_document, format_document, build_model, document
+using SimulationLink, Test
+using SimulationLink: inports, LIBRARY, parse_document, format_document, build_model, document
 
 function pid_like()
     m = Model("everything \"quoted\"")
@@ -66,7 +66,7 @@ end
 
 @testset "a saved model gives identical results" begin
     m = many_blocks!(pid_like())
-    @test Set(typeof(b).name.wrapper for (level, _) in JuliaLink.all_levels(m) for b in level.blocks) == Set(t.type for t in LIBRARY)
+    @test Set(typeof(b).name.wrapper for (level, _) in SimulationLink.all_levels(m) for b in level.blocks) == Set(t.type for t in LIBRARY)
     path = joinpath(mktempdir(), "model.toml")
     save_model(path, m)
     copy = load_model(path)

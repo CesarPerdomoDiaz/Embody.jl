@@ -1,6 +1,6 @@
 module SubsystemTests
 
-using JuliaLink, Test
+using SimulationLink, Test
 
 function connect_all!(m, connections...)
     foreach(c -> connect!(m, c), connections)

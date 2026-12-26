@@ -1,6 +1,6 @@
 module TrimTests
 
-using JuliaLink, Test
+using SimulationLink, Test
 
 function build(blocks, connections)
     m = Model("test")
@@ -57,7 +57,7 @@ end
     @test trim(m; guess = operating_point(m; time = 3))["x.out"] == 2
 
     # The motor demo: at 100 rad/s with a load of 0.2 Nm, the current is (0.2 + b w) / Kt.
-    demo = load_model(joinpath(pkgdir(JuliaLink), "examples", "digital_motor_control.toml"))
+    demo = load_model(joinpath(pkgdir(SimulationLink), "examples", "digital_motor_control.toml"))
     p = trim(demo; time = 2)
     @test p["motor.speed"] ≈ 100 && p["motor.current"] ≈ 2.1 && p["controller.voltage"] ≈ 12.1
     r = simulate(demo; from = p, start = 2, stop = 3)

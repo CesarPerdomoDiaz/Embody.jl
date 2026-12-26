@@ -1,14 +1,14 @@
 module ModelTests
 
-using JuliaLink, Test
+using SimulationLink, Test
 
 # A block with whatever ports a test needs.
 struct Ports <: AbstractBlock
     ins::Tuple
     outs::Tuple
 end
-JuliaLink.inports(b::Ports) = b.ins
-JuliaLink.outports(b::Ports) = b.outs
+SimulationLink.inports(b::Ports) = b.ins
+SimulationLink.outports(b::Ports) = b.outs
 
 source(; kw...) = Ports((), (Port(:out; kw...),))
 sink(; kw...) = Ports((Port(:in; kw...),), ())

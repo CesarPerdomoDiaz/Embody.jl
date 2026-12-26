@@ -1,6 +1,6 @@
 module TestPID
 
-using JuliaLink, Test
+using SimulationLink, Test
 using LinearAlgebra: I
 
 function build(blocks, connections)
@@ -21,9 +21,9 @@ const METHODS = ("back-calculation", "clamping", "none")
     @test r["c.out"] ≈ (@. 2 * r.time + 1.5 * r.time^2 + 0.5 * (1 - exp(-20 * r.time))) atol = 1e-5
 
     # Parts that are not used have no state, and only P and D act at once.
-    states(b) = length(JuliaLink.initial_continuous(b))
+    states(b) = length(SimulationLink.initial_continuous(b))
     @test map(states, (PID(1), PID(1, 1), PID(1, 0, 1), PID(0, 1, 1))) == (0, 1, 1, 2)
-    @test JuliaLink.feedthrough(PID(0, 1)) == (false,) && JuliaLink.feedthrough(PID(0, 0, 1)) == (true,)
+    @test SimulationLink.feedthrough(PID(0, 1)) == (false,) && SimulationLink.feedthrough(PID(0, 0, 1)) == (true,)
 end
 
 @testset "sampled" begin

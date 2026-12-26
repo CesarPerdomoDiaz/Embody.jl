@@ -1,7 +1,7 @@
 module SignalTests
 
 # Vector and matrix signals through whole models.
-using JuliaLink, Test
+using SimulationLink, Test
 
 function build(blocks, connections)
     m = Model("test")

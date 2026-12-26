@@ -1,10 +1,10 @@
 module TestSixDof
 
 # The aircraft in examples/six_dof_aircraft.toml, built from basic blocks.
-using JuliaLink, Test
+using SimulationLink, Test
 using LinearAlgebra: cross, norm
 
-const FILE = joinpath(pkgdir(JuliaLink), "examples", "six_dof_aircraft.toml")
+const FILE = joinpath(pkgdir(SimulationLink), "examples", "six_dof_aircraft.toml")
 
 # The same aircraft, written separately with rotation matrices. The state is velocity, body rates,
 # bank, pitch and heading, and position north, east and up.
@@ -54,7 +54,7 @@ end
 # Runs the example, which must work as printed.
 const example = Module()
 redirect_stdout(devnull) do
-    Base.include(example, joinpath(pkgdir(JuliaLink), "examples", "six_dof_aircraft.jl"))
+    Base.include(example, joinpath(pkgdir(SimulationLink), "examples", "six_dof_aircraft.jl"))
 end
 
 @testset "trim" begin
@@ -83,7 +83,7 @@ end
 end
 
 @testset "only basic blocks" begin
-    names = [string(nameof(typeof(b))) for b in JuliaLink.flatten(load_model(FILE))[1].blocks]
+    names = [string(nameof(typeof(b))) for b in SimulationLink.flatten(load_model(FILE))[1].blocks]
     @test isempty(intersect(names, ["JuliaFunction", "Formula"]))
 end
 

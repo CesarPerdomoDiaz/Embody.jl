@@ -49,7 +49,7 @@ app.onChange = () => {
   byId("run").disabled = running;
   byId("stop").disabled = !running;
   keepScopes(new Set([...allBlocks()].filter(({ block }) => block.type === "Scope").map(({ name }) => name)));
-  document.title = `${isDirty() ? "● " : ""}${app.root.name} – JuliaLink`;
+  document.title = `${isDirty() ? "● " : ""}${app.root.name} – SimulationLink`;
   if (modelOfRun !== null) setStale(essentials() !== modelOfRun);
 };
 
@@ -139,7 +139,7 @@ function group() {
 // ---- Files ----
 
 const pickers = "showOpenFilePicker" in window;     // Edge and Chrome
-const fileTypes = { types: [{ description: "JuliaLink model", accept: { "application/toml": [".toml"] } }] };
+const fileTypes = { types: [{ description: "SimulationLink model", accept: { "application/toml": [".toml"] } }] };
 const mayDiscard = () => !isDirty() || confirm("Discard the unsaved changes to this model?");
 
 function show(doc, newFile) {

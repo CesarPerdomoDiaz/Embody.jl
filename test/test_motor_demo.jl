@@ -1,11 +1,11 @@
 module MotorDemoTests
 
-using JuliaLink, Test
+using SimulationLink, Test
 using LinearAlgebra: exp
 
-const FILE = joinpath(pkgdir(JuliaLink), "examples", "digital_motor_control.toml")
+const FILE = joinpath(pkgdir(SimulationLink), "examples", "digital_motor_control.toml")
 
-# The same system without JuliaLink. Between samples the motor is linear with constant
+# The same system without SimulationLink. Between samples the motor is linear with constant
 # inputs, so a matrix exponential gives its exact motion.
 function reference(; Kp, Ki, T, samples)
     L, R, J, b, Kt = 0.005, 1.0, 0.001, 0.0001, 0.1
@@ -51,7 +51,7 @@ end
 
 @testset "the file is as the editor would save it" begin
     text = replace(read(FILE, String), "\r\n" => "\n")
-    @test JuliaLink.format_document(JuliaLink.parse_document(text)) == text
+    @test SimulationLink.format_document(SimulationLink.parse_document(text)) == text
 end
 
 end

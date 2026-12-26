@@ -1,7 +1,7 @@
 module LinearTests
 
-using JuliaLink, Test
-using JuliaLink: feedthrough, initial_continuous, outports, inports, outputs!, derivatives!
+using SimulationLink, Test
+using SimulationLink: feedthrough, initial_continuous, outports, inports, outputs!, derivatives!
 
 function response(block; stop = 5, kw...)
     m = Model("test")

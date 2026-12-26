@@ -1,6 +1,6 @@
 module FixedStepTests
 
-using JuliaLink, Test
+using SimulationLink, Test
 
 function build(blocks, connections)
     m = Model("test")
@@ -39,7 +39,7 @@ end
     @test count(==(0.3), r.time) == 2 && count(==(0.4), r.time) == 2
 
     # The motor demo, compared with the variable-step solver.
-    demo = load_model(joinpath(pkgdir(JuliaLink), "examples", "digital_motor_control.toml"))
+    demo = load_model(joinpath(pkgdir(SimulationLink), "examples", "digital_motor_control.toml"))
     fixed, exact = simulate(demo; stop = 2, step = 0.0005), simulate(demo; stop = 2, reltol = 1e-10, abstol = 1e-10)
     at(r, t) = r["motor.speed"][findlast(==(t), r.time)]
     @test all(k -> isapprox(at(fixed, k / 100), at(exact, k / 100); atol = 1e-4), 0:200)

@@ -1,7 +1,7 @@
-name = "JuliaLink"
+name = "SimulationLink"
 uuid = "33b00003-9b64-4d13-a48c-3241dd56351c"
-version = "0.1.0-DEV"
-authors = ["JuliaLink contributors"]
+version = "0.1.0"
+authors = ["SimulationLink contributors"]
 
 [deps]
 HTTP = "cd3eb016-35fb-5094-929b-558a96fad6f3"

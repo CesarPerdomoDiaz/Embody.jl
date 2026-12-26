@@ -1,6 +1,6 @@
 module HarnessTests
 
-using JuliaLink, Test
+using SimulationLink, Test
 using LinearAlgebra: eigvals
 
 function build(blocks, connections)
@@ -11,7 +11,7 @@ function build(blocks, connections)
 end
 near(a, b; atol = 1e-8) = size(a) == size(b) && isapprox(a, b; atol)
 
-const HARNESS = joinpath(pkgdir(JuliaLink), "examples", "aircraft_trim_harness.toml")
+const HARNESS = joinpath(pkgdir(SimulationLink), "examples", "aircraft_trim_harness.toml")
 
 # The aircraft written out by hand: states [path, speed, pitch rate, pitch, altitude].
 function flight(x, u; m = 1100, Cma = -0.9)
@@ -286,7 +286,7 @@ end
     out = joinpath(mktempdir(), "log.txt")
     script = Module(:Script)
     open(out, "w") do io
-        redirect_stdout(() -> Base.include(script, joinpath(pkgdir(JuliaLink), "examples", "aircraft_trim.jl")), io)
+        redirect_stdout(() -> Base.include(script, joinpath(pkgdir(SimulationLink), "examples", "aircraft_trim.jl")), io)
     end
     r, op, sys = (Base.invokelatest(getglobal, script, name) for name in (:out, :op, :sys))
     @test op.converged && length(sys.states) == 4 && occursin("Every requirement is met", op.report)

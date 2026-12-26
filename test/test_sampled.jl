@@ -1,7 +1,7 @@
 module SampledTests
 
-using JuliaLink, Test
-using JuliaLink: common_ticks, sample_ticks, compile, set_due!, update_states!, evaluate_outputs!
+using SimulationLink, Test
+using SimulationLink: common_ticks, sample_ticks, compile, set_due!, update_states!, evaluate_outputs!
 
 function build(blocks, connections)
     m = Model("test")

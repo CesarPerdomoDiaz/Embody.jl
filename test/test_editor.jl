@@ -1,8 +1,8 @@
 module EditorTests
 
-using JuliaLink, Test
+using SimulationLink, Test
 import HTTP, JSON
-using JuliaLink: start_editor, points_to_plot, example_names
+using SimulationLink: start_editor, points_to_plot, example_names
 
 call(s, action, body = Dict(); token = s.token) = begin
     r = HTTP.post("http://127.0.0.1:$(HTTP.port(s.server))/api/$action", ["Content-Type" => "application/json"],
@@ -256,8 +256,8 @@ end
 
     blocked = Module(:Blocked)
     Core.eval(blocked, :(const out = 1))
-    @test !JuliaLink.set_variable(blocked, "out", "x")
-    @test JuliaLink.set_variable(nothing, "out", "x")
+    @test !SimulationLink.set_variable(blocked, "out", "x")
+    @test SimulationLink.set_variable(nothing, "out", "x")
 end
 
 @testset "closing" begin

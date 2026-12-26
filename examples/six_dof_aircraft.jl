@@ -15,7 +15,7 @@
 # 9.1 in the lectures of E. G. Tulapurkara, Flight Dynamics II, IIT Madras (NPTEL). The effects
 # of the controls are not given there, and are only typical values.
 
-using JuliaLink
+using SimulationLink
 
 file = joinpath(@__DIR__, "six_dof_aircraft.toml")
 

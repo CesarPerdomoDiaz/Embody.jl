@@ -1,43 +1,43 @@
 module InterfaceTests
 
-using JuliaLink, Test
+using SimulationLink, Test
 import InteractiveUtils
-using JuliaLink: inports, outports, feedthrough, sample_time,
+using SimulationLink: inports, outports, feedthrough, sample_time,
     initial_continuous, initial_discrete, outputs!, derivatives!, update!
 
 struct Empty <: AbstractBlock end
 
 # The Julia prompt loads InteractiveUtils. A name exported by both works in neither.
 @testset "exported names are free at the Julia prompt" begin
-    @test isempty(intersect(names(JuliaLink), names(InteractiveUtils)))
-    @test isempty(intersect(names(JuliaLink), names(Base)))
+    @test isempty(intersect(names(SimulationLink), names(InteractiveUtils)))
+    @test isempty(intersect(names(SimulationLink), names(Base)))
 end
 
 # One output, one input; reads the input whatever `ft` claims.
 struct Reader <: AbstractBlock
     ft::Tuple
 end
-JuliaLink.inports(::Reader) = (Port(:in),)
-JuliaLink.outports(::Reader) = (Port(:out),)
-JuliaLink.feedthrough(b::Reader) = b.ft
-JuliaLink.outputs!(y, ::Reader, x, z, u, t) = (y[1][] = u[1][]; nothing)
+SimulationLink.inports(::Reader) = (Port(:in),)
+SimulationLink.outports(::Reader) = (Port(:out),)
+SimulationLink.feedthrough(b::Reader) = b.ft
+SimulationLink.outputs!(y, ::Reader, x, z, u, t) = (y[1][] = u[1][]; nothing)
 
 struct PeriodicWithState <: AbstractBlock end
-JuliaLink.sample_time(::PeriodicWithState) = Periodic(0.1)
-JuliaLink.initial_continuous(::PeriodicWithState) = [0.0]
+SimulationLink.sample_time(::PeriodicWithState) = Periodic(0.1)
+SimulationLink.initial_continuous(::PeriodicWithState) = [0.0]
 
 struct DuplicatePorts <: AbstractBlock end
-JuliaLink.inports(::DuplicatePorts) = (Port(:in), Port(:in))
+SimulationLink.inports(::DuplicatePorts) = (Port(:in), Port(:in))
 
 # A user-defined sampled block: output is the previous input.
 struct Delay <: AbstractBlock end
-JuliaLink.inports(::Delay) = (Port(:in),)
-JuliaLink.outports(::Delay) = (Port(:out),)
-JuliaLink.feedthrough(::Delay) = (false,)
-JuliaLink.sample_time(::Delay) = Periodic(0.1)
-JuliaLink.initial_discrete(::Delay) = [0.0]
-JuliaLink.outputs!(y, ::Delay, x, z, u, t) = (y[1][] = z[1]; nothing)
-JuliaLink.update!(znext, ::Delay, x, z, u, t) = (znext[1] = u[1][]; nothing)
+SimulationLink.inports(::Delay) = (Port(:in),)
+SimulationLink.outports(::Delay) = (Port(:out),)
+SimulationLink.feedthrough(::Delay) = (false,)
+SimulationLink.sample_time(::Delay) = Periodic(0.1)
+SimulationLink.initial_discrete(::Delay) = [0.0]
+SimulationLink.outputs!(y, ::Delay, x, z, u, t) = (y[1][] = z[1]; nothing)
+SimulationLink.update!(znext, ::Delay, x, z, u, t) = (znext[1] = u[1][]; nothing)
 
 @testset "Port" begin
     p = Port(:omega; size = (3,), unit = "rad/s", frame = "body")

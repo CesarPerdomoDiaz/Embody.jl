@@ -1,12 +1,12 @@
 """
-    JuliaLink
+    SimulationLink
 
 Block-diagram modelling and simulation of dynamic systems.
 
 Models can be built in code or in the graphical editor (`open_editor()`), then simulated.
 See `docs/design/001-engine.md` for the design.
 """
-module JuliaLink
+module SimulationLink
 
 using LinearAlgebra: I, eigvals, issuccess, lu, mul!, norm
 import HTTP, JSON, Random, TOML

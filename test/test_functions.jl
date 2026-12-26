@@ -1,7 +1,7 @@
 module FunctionTests
 
-using JuliaLink, Test
-using JuliaLink: inports, outports, compile, evaluate_outputs!
+using SimulationLink, Test
+using SimulationLink: inports, outports, compile, evaluate_outputs!
 
 # The output of a block for constant inputs.
 function result(b, inputs...; out = String(outports(b)[1].name))
