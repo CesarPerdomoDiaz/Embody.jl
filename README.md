@@ -1,7 +1,7 @@
 # SimulationLink
 
-A block-diagram modelling and simulation tool in Julia, aimed at aerospace control
-systems and flight dynamics. It is free for noncommercial use; [companies need a licence](#licence).
+An open source block-diagram modelling and simulation tool in Julia, aimed at
+aerospace control systems and flight dynamics.
 
 **Status:** early development, and the interface may change. Models, continuous or sampled
 at fixed rates, can be built in the graphical editor or in Julia code, simulated, trimmed and
@@ -131,13 +131,4 @@ certified or qualified for producing flight software.
 
 ## Licence
 
-**Free for noncommercial use:** personal projects, study, teaching, and work at universities, public research
-organisations, charities and government institutions. You may change it and share it under the same terms. The
-licence is [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0); see
-[LICENSE](LICENSE).
-
-**Companies need a paid licence** to use it for their business, or to use C code that it generates in a product. To
-ask for one, [open an issue](https://github.com/aryanptel/SimulationLink.jl/issues) with the title "Commercial
-licence". Issues are public, so leave out confidential details.
-
-The source is available, but this is not "open source" as usually defined. Your models and their results are yours.
+MIT. See [LICENSE](LICENSE).

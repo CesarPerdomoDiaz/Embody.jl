@@ -491,8 +491,6 @@ The test needs a C compiler: gcc or clang in the path, or on Windows gcc in WSL.
 A pass shows that the C does what the model does, in the cases you ran. It does not show that the design is
 right, or how fast the code runs. Your processor, timing and wiring are not part of it, so try those on the bench.
 
-Generated C code is free for noncommercial use. To use it in a commercial product, see the [licence](../README.md#licence).
-
 ## Examples
 
 Open these from the **Examples** list in the editor.
