@@ -1,0 +1,5 @@
+# To format the code: using JuliaFormatter; format(".")
+style = "sciml"
+margin = 92
+always_for_in = true
+whitespace_in_kwargs = true

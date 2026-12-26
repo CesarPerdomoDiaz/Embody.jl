@@ -3,11 +3,11 @@
 
 guarded(f, inside) = x -> inside(x) ? f(x) : oftype(float(x), NaN)
 
-const TRIGONOMETRY = Dict{String,Any}("sin" => sin, "cos" => cos, "tan" => tan,
+const TRIGONOMETRY = Dict{String, Any}("sin" => sin, "cos" => cos, "tan" => tan,
     "asin" => guarded(asin, x -> abs(x) <= 1), "acos" => guarded(acos, x -> abs(x) <= 1),
     "atan" => atan, "atan2" => atan, "sinh" => sinh, "cosh" => cosh, "tanh" => tanh)
 
-const MATH_FUNCTIONS = Dict{String,Any}("exp" => exp, "log" => guarded(log, >=(0)),
+const MATH_FUNCTIONS = Dict{String, Any}("exp" => exp, "log" => guarded(log, >=(0)),
     "log10" => guarded(log10, >=(0)), "square" => abs2, "reciprocal" => inv, "sign" => sign,
     "floor" => floor, "ceil" => ceil, "round" => round)
 
@@ -26,19 +26,21 @@ to every element. Angles are in radians.
 Ports: input `in` and output `out`, of the given `size`. `"atan2"` has the inputs `y`
 and `x` instead, and gives the angle of the point `(x, y)` in the right quadrant.
 """
-struct Trigonometry{F,N} <: AbstractBlock
+struct Trigonometry{F, N} <: AbstractBlock
     f::F
     name::String
     size::Dims{N}
 
     function Trigonometry(name::AbstractString = "sin"; size::Dims{N} = ()) where {N}
         f = find_function(TRIGONOMETRY, name)
-        return new{typeof(f),N}(f, name, size)
+        return new{typeof(f), N}(f, name, size)
     end
 end
 
-inports(b::Trigonometry) = b.name == "atan2" ? (Port(:y; size = b.size), Port(:x; size = b.size)) :
+function inports(b::Trigonometry)
+    b.name == "atan2" ? (Port(:y; size = b.size), Port(:x; size = b.size)) :
     (Port(:in; size = b.size),)
+end
 
 """
     MathFunction(name = "exp"; size = ())
@@ -49,24 +51,26 @@ Applies `exp`, `log`, `log10`, `square`, `reciprocal`, `sign`, `floor`, `ceil` o
 
 Ports: input `in` and output `out`, both of the given `size`.
 """
-struct MathFunction{F,N} <: AbstractBlock
+struct MathFunction{F, N} <: AbstractBlock
     f::F
     name::String
     size::Dims{N}
 
     function MathFunction(name::AbstractString = "exp"; size::Dims{N} = ()) where {N}
         f = find_function(MATH_FUNCTIONS, name)
-        return new{typeof(f),N}(f, name, size)
+        return new{typeof(f), N}(f, name, size)
     end
 end
 
 # These jump, so the solver must find out when.
-condition_count(b::MathFunction) = b.name in ("sign", "floor", "ceil", "round") ? 2 * prod(b.size) : 0
+function condition_count(b::MathFunction)
+    b.name in ("sign", "floor", "ceil", "round") ? 2 * prod(b.size) : 0
+end
 function conditions!(on, b::MathFunction, x, z, u, t)
     isempty(on) && return nothing
     i = 0
     for v in u[1]
-        on[i+1], on[i+2] = b.name == "sign" ? (v > 0, v < 0) : (isodd(b.f(v)), false)
+        on[i + 1], on[i + 2] = b.name == "sign" ? (v > 0, v < 0) : (isodd(b.f(v)), false)
         i += 2
     end
     return nothing
@@ -85,7 +89,9 @@ struct Abs{N} <: AbstractBlock
 end
 
 condition_count(b::Abs) = prod(b.size)
-conditions!(on, ::Abs, x, z, u, t) = (foreach(((k, v),) -> on[k] = v > 0, enumerate(u[1])); nothing)
+function conditions!(on, ::Abs, x, z, u, t)
+    (foreach(((k, v),) -> on[k] = v > 0, enumerate(u[1])); nothing)
+end
 
 """
     Sqrt(; size = ())
@@ -100,12 +106,12 @@ struct Sqrt{N} <: AbstractBlock
 end
 
 const safe_sqrt = guarded(sqrt, >=(0))
-the_function(b::Union{Trigonometry,MathFunction}) = b.f
+the_function(b::Union{Trigonometry, MathFunction}) = b.f
 the_function(::Abs) = abs
 the_function(::Sqrt) = safe_sqrt
 
-const ElementFunction = Union{Trigonometry,MathFunction,Abs,Sqrt}
-inports(b::Union{MathFunction,Abs,Sqrt}) = (Port(:in; size = b.size),)
+const ElementFunction = Union{Trigonometry, MathFunction, Abs, Sqrt}
+inports(b::Union{MathFunction, Abs, Sqrt}) = (Port(:in; size = b.size),)
 outports(b::ElementFunction) = (Port(:out; size = b.size),)
 outputs!(y, b::ElementFunction, x, z, u, t) = (y[1] .= the_function(b).(u...); nothing)
 
@@ -116,14 +122,15 @@ The smallest or largest of its inputs, element by element.
 
 Ports: inputs `in1`, `in2`, … and output `out`, all of the given `size`.
 """
-struct MinMax{M,N} <: AbstractBlock
+struct MinMax{M, N} <: AbstractBlock
     largest::Bool
     size::Dims{N}
 
     function MinMax(which::AbstractString = "min"; inputs::Integer = 2, size::Dims{N} = ()) where {N}
-        which in ("min", "max") || throw(ArgumentError("choose `min` or `max`; got `$which`"))
+        which in ("min", "max") ||
+            throw(ArgumentError("choose `min` or `max`; got `$which`"))
         inputs >= 1 || throw(ArgumentError("at least one input is needed"))
-        return new{Int(inputs),N}(which == "max", size)
+        return new{Int(inputs), N}(which == "max", size)
     end
 end
 
@@ -146,7 +153,9 @@ Ports: inputs `in1` and `in2`, and the scalar output `out`.
 """
 struct DotProduct <: AbstractBlock
     n::Int
-    DotProduct(n::Integer = 3) = n >= 1 ? new(n) : throw(ArgumentError("a vector needs at least one element"))
+    function DotProduct(n::Integer = 3)
+        n >= 1 ? new(n) : throw(ArgumentError("a vector needs at least one element"))
+    end
 end
 
 inports(b::DotProduct) = (Port(:in1; size = (b.n,)), Port(:in2; size = (b.n,)))

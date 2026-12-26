@@ -12,9 +12,9 @@ function common_ticks(periods)
         base = reduce(gcd, periods)
         return base, [Int(p // base) for p in periods]
     catch e
-        e isa Union{OverflowError,InexactError} || rethrow()
+        e isa Union{OverflowError, InexactError} || rethrow()
         throw(ArgumentError("the sample periods $(join(Float64.(periods), ", ")) s have no " *
-            "practical common period; use simpler values, such as multiples of 0.001"))
+                            "practical common period; use simpler values, such as multiples of 0.001"))
     end
 end
 
@@ -22,8 +22,9 @@ end
 function sample_ticks(base, multiples, t0, t1)
     count(n) = (t1 - t0) / (n * Float64(base)) * (1 + 4eps())
     total = sum(count, multiples; init = 0.0)
-    total <= MOST_SAMPLES || throw(ArgumentError("this run needs about $(round(total; sigdigits = 2)) " *
-        "samples, and the limit is $MOST_SAMPLES; use a shorter run or longer sample periods"))
+    total <= MOST_SAMPLES ||
+        throw(ArgumentError("this run needs about $(round(total; sigdigits = 2)) " *
+                            "samples, and the limit is $MOST_SAMPLES; use a shorter run or longer sample periods"))
     ticks = Int[]
     for n in multiples
         append!(ticks, n .* (0:floor(Int, count(n))))
@@ -33,13 +34,16 @@ function sample_ticks(base, multiples, t0, t1)
 end
 
 # One rounding only, so that tick 3 of 0.1 s is exactly 0.3.
-tick_time(base, k, t0, t1) = min(t0 + Float64(Int128(k) * numerator(base)) / denominator(base), t1)
+function tick_time(base, k, t0, t1)
+    min(t0 + Float64(Int128(k) * numerator(base)) / denominator(base), t1)
+end
 
 "Times from `t0` to `t1` every `step` seconds, which must fit the sample periods. The last step may be shorter."
 function step_times(step, base, multiples, t0, t1)
     h = Periodic(step).period
-    isempty(multiples) || isinteger(base // h) || throw(ArgumentError("the step of $(Float64(h)) s does not " *
-        "fit the sample times; use $(Float64(base)) s divided by a whole number"))
+    isempty(multiples) || isinteger(base // h) ||
+        throw(ArgumentError("the step of $(Float64(h)) s does not " *
+                            "fit the sample times; use $(Float64(base)) s divided by a whole number"))
     count = (t1 - t0) / Float64(h)
     count <= MOST_SAMPLES || throw(ArgumentError(
         "this run needs about $(round(count; sigdigits = 2)) steps, and the limit is $MOST_SAMPLES; use a longer step"))

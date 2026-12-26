@@ -21,11 +21,17 @@ function flight(x, u; m = 1100, Cma = -0.9)
     L = 9.8V^2 * (0.3 + 5a + 0.4e)
     D = 0.294V^2 + 0.054L^2 / (9.8V^2)
     M = 14.7V^2 * (0.04 + Cma * a - 1.2e - 9q / V)
-    return [(L + T * sin(a)) / (m * V) - 9.81cos(g) / V, (T * cos(a) - D) / m - 9.81sin(g), M / 1800, q, V * sin(g)]
+    return [(L + T * sin(a)) / (m * V) - 9.81cos(g) / V,
+        (T * cos(a) - D) / m - 9.81sin(g), M / 1800, q, V * sin(g)]
 end
 # Exact derivatives, by a tiny step along the imaginary axis.
-exact(f, v) = reduce(hcat, [imag.(f([v[i] + (i == k) * 1e-30im for i in eachindex(v)])) ./ 1e-30 for k in eachindex(v)])
-states(p) = [p["aircraft/$name"] for name in ("path", "speed", "pitch_rate", "pitch", "altitude")]
+function exact(f, v)
+    reduce(hcat, [imag.(f([v[i] + (i == k) * 1e-30im for i in eachindex(v)])) ./ 1e-30
+                  for k in eachindex(v)])
+end
+function states(p)
+    [p["aircraft/$name"] for name in ("path", "speed", "pitch_rate", "pitch", "altitude")]
+end
 
 function level_flight(; speed = 60, options...)
     spec = operspec(HARNESS; options...)
@@ -39,7 +45,8 @@ end
     spec = operspec(HARNESS)
     @test [e.name for e in spec.inputs] == ["elevator", "throttle"]
     @test [e.name for e in spec.outputs] == ["speed", "alpha", "pitch", "altitude", "climb"]
-    @test length(spec.states) == 5 && spec.states["aircraft/speed"].x == 50 && spec.states[1].steady
+    @test length(spec.states) == 5 && spec.states["aircraft/speed"].x == 50 &&
+          spec.states[1].steady
 
     for parameters in ((;), (mass = 1300,), Dict("mass" => 900, "Cma" => -0.5))
         op = findop(HARNESS, level_flight(; parameters); parameters)
@@ -51,15 +58,19 @@ end
 
         sys = linearise(HARNESS, op; parameters)
         # The marked points: elevator to speed and pitch. Altitude does not matter to them.
-        order = [findfirst(==("aircraft/$n"), sys.states) for n in ("path", "speed", "pitch_rate", "pitch")]
+        order = [findfirst(==("aircraft/$n"), sys.states)
+                 for n in ("path", "speed", "pitch_rate", "pitch")]
         A = exact(x -> aircraft(x, u), states(op))[1:4, 1:4]
         B = exact(u -> aircraft(states(op), u), u)[1:4, 1:1]
-        @test near(sys.A[order, order], A; atol = 1e-7) && near(sys.B[order, :], B; atol = 1e-7)
-        @test sys.inputs == ["elevator.out"] && sys.outputs == ["aircraft.V", "aircraft.theta"]
+        @test near(sys.A[order, order], A; atol = 1e-7) &&
+              near(sys.B[order, :], B; atol = 1e-7)
+        @test sys.inputs == ["elevator.out"] &&
+              sys.outputs == ["aircraft.V", "aircraft.theta"]
         @test near(sys.C[:, order], [0 1 0 0; 0 0 0 1])
 
         r = simulate(HARNESS; from = op, stop = 5, parameters)
-        @test all(≈(60; atol = 1e-6), r["speed"]) && all(≈(1000; atol = 1e-5), r["altitude"])
+        @test all(≈(60; atol = 1e-6), r["speed"]) &&
+              all(≈(1000; atol = 1e-5), r["altitude"])
     end
 end
 
@@ -68,7 +79,8 @@ end
     spec = level_flight()
     spec.states["aircraft/altitude"].steady = false
     climb = spec.outputs["climb"]
-    climb.y = 3; climb.known = true
+    climb.y = 3
+    climb.known = true
     op = findop(HARNESS, spec)
     @test op.converged && op["climb"] ≈ 3 && op["speed"] ≈ 60
     @test simulate(HARNESS; from = op, stop = 10)["altitude"][end] ≈ 1030 atol = 1e-4
@@ -77,7 +89,8 @@ end
     spec = level_flight()
     spec.inputs["throttle"].max = 0.3
     op = @test_logs (:warn, r"could not meet every requirement") findop(HARNESS, spec)
-    @test !op.converged && op["throttle"] <= 0.3 && occursin("NOT every requirement", op.report)
+    @test !op.converged && op["throttle"] <= 0.3 &&
+          occursin("NOT every requirement", op.report)
     # Let the speed go, within limits, and it can.
     spec.outputs["speed"].known = false
     spec.outputs["speed"].min, spec.outputs["speed"].max = 25, 45
@@ -91,7 +104,8 @@ end
     spec.inputs["elevator"].u = -0.02
     spec.inputs["elevator"].known = true
     op = findop(HARNESS, spec)
-    @test op.converged && op["elevator"] == -0.02 && maximum(abs, flight(states(op), [-0.02, op["throttle"]])) < 1e-8
+    @test op.converged && op["elevator"] == -0.02 &&
+          maximum(abs, flight(states(op), [-0.02, op["throttle"]])) < 1e-8
 
     # A speed sweep, each search starting from the last answer.
     m, op = load_model(HARNESS), nothing
@@ -106,7 +120,8 @@ end
     @test issorted(elevators)          # faster needs the nose further down
 
     # From far away: nearly stopped, much too fast, or pointing the wrong way.
-    for (speed, pitch, path) in ((3, 0, 0), (400, 0.5, -1), (100, -1.5, 1.4), (20, 1.5, -1.4))
+    for (speed, pitch, path) in ((3, 0, 0), (400, 0.5, -1), (100, -1.5, 1.4), (
+        20, 1.5, -1.4))
         spec = level_flight()
         spec.states["aircraft/speed"].x = speed
         spec.states["aircraft/pitch"].x = pitch
@@ -125,7 +140,11 @@ end
 end
 
 @testset "specification entries" begin
-    m = build(["u" => Inport(size = (2,)), "x" => StateSpace([0 1; -2 -3], [1 0; 0 1], [1 0; 0 1]), "y" => Outport(size = (2,))], ["u.out" => "x.in", "x.out" => "y.in"])
+    m = build(
+        ["u" => Inport(size = (2,)),
+            "x" => StateSpace([0 1; -2 -3], [1 0; 0 1], [1 0; 0 1]),
+            "y" => Outport(size = (2,))],
+        ["u.out" => "x.in", "x.out" => "y.in"])
     spec = operspec(m)
     spec.outputs["y"].y = [3, 4]
     spec.outputs[1].known = true
@@ -138,26 +157,32 @@ end
     @test_throws "has no `x`; it has `y`" spec.outputs["y"].x
     @test_throws "must be one value, or 2" spec.outputs["y"].y = [1, 2, 3]
     @test_throws "true or false" spec.outputs["y"].known = 1
-    spec.inputs["u"].min = 5; spec.inputs["u"].max = 1
+    spec.inputs["u"].min = 5
+    spec.inputs["u"].max = 1
     @test_throws "`min` is above `max`" findop(m, spec)
     @test_throws "does not fit" findop(load_model(HARNESS), operspec(m))
     @test occursin("required", sprint(show, MIME("text/plain"), operspec(m)))
 
     # Equal limits are the same as a known value.
     spec = operspec(m)
-    spec.inputs["u"].min = [-4, -Inf]; spec.inputs["u"].max = [-4, Inf]
-    spec.outputs["y"].y = [3, 4]; spec.outputs["y"].known = true
+    spec.inputs["u"].min = [-4, -Inf]
+    spec.inputs["u"].max = [-4, Inf]
+    spec.outputs["y"].y = [3, 4]
+    spec.outputs["y"].known = true
     @test (op = findop(m, spec)).converged && op["u"] ≈ [-4, 18]
 
     # Nothing is defined where the search starts.
-    bad = build(["u" => Inport(), "f" => Formula("log(u - 5)"; inputs = "u"), "x" => Integrator()], ["u.out" => "f.u", "f.out" => "x.in"])
+    bad = build(
+        ["u" => Inport(), "f" => Formula("log(u - 5)"; inputs = "u"), "x" => Integrator()],
+        ["u.out" => "f.u", "f.out" => "x.in"])
     @test_throws "infinite or undefined" findop(bad, operspec(bad))
     spec = operspec(bad)
     spec.inputs["u"].u = 5.5
     @test findop(bad, spec)["u"] ≈ 6
 
     # A sampled integrator is one state, although it stores more.
-    m = build(["u" => Inport(), "i" => DiscreteIntegrator(0.1; x0 = 2), "y" => Outport()], ["u.out" => "i.in", "i.out" => "y.in"])
+    m = build(["u" => Inport(), "i" => DiscreteIntegrator(0.1; x0 = 2), "y" => Outport()],
+        ["u.out" => "i.in", "i.out" => "y.in"])
     spec = operspec(m)
     @test spec.states["i"].x == 2
     spec.states["i"].x, spec.states["i"].known = 5, true
@@ -168,16 +193,22 @@ end
 
 @testset "linear analysis points" begin
     # r - x through gain 5 into x' = -x + u: loop gain 5 / (s + 1).
-    m = build(["r" => Inport(), "e" => Sum("+-"), "k" => Gain(5), "x" => StateSpace(-1, 1, 1), "y" => Outport()],
-        ["r.out" => "e.in1", "x.out" => "e.in2", "e.out" => "k.in", "k.out" => "x.in", "x.out" => "y.in"])
+    m = build(
+        ["r" => Inport(), "e" => Sum("+-"), "k" => Gain(5),
+            "x" => StateSpace(-1, 1, 1), "y" => Outport()],
+        ["r.out" => "e.in1", "x.out" => "e.in2",
+            "e.out" => "k.in", "k.out" => "x.in", "x.out" => "y.in"])
     G(l, s) = only(l.C * ((s * one(l.A) - l.A) \ l.B) + l.D)
     s = 0.7im
     L = 5 / (s + 1)
     @test G(linearise(m), s) ≈ L / (1 + L)
-    @test G(linearise(m, [linio("k", "input"), linio("x", "output")]), s) ≈ 1 / (s + 1) / (1 + L)
+    @test G(linearise(m, [linio("k", "input"), linio("x", "output")]), s) ≈
+          1 / (s + 1) / (1 + L)
     @test G(linearise(m, [linio("k", "openinput"), linio("x", "output")]), s) ≈ 1 / (s + 1)
     @test G(linearise(m, [linio("r", "input"), linio("x", "openoutput")]), s) ≈ L
-    @test G(linearise(m, [linio("e", "input"), linio("k", "output"), linio("x", "loopbreak")]), s) ≈ 5
+    @test G(
+        linearise(m, [
+            linio("e", "input"), linio("k", "output"), linio("x", "loopbreak")]), s) ≈ 5
     @test G(linearise(m, linio("k", "looptransfer")), s) ≈ -L
     @test G(linearise(m, linio("k", "sensitivity")), s) ≈ 1 / (1 + L)
     @test G(linearise(m, linio("k", "compsensitivity")), s) ≈ -L / (1 + L)
@@ -192,13 +223,17 @@ end
     save_model(path, m)
     @test getlinio(load_model(path)) == getlinio(m) && G(linearise(path), s) ≈ -L
     @test_throws "unknown type" linio("k", "inputs")
-    @test_throws "input twice" linearise(m, [linio("k", "input"), linio("x.in", "openinput"), linio("x", "output")])
+    @test_throws "input twice" linearise(
+        m, [linio("k", "input"), linio("x.in", "openinput"), linio("x", "output")])
     write(path, replace(read(path, String), "signal = \"k\"" => "signal = \"kk\""))
     @test_throws "there is no signal `kk`" load_model(path)
 
     # The same with a sampled controller: the loop is cut at its held output.
-    m = build(["r" => Inport(), "e" => Sum("+-"), "h" => ZeroOrderHold(0.1), "k" => Gain(3), "x" => StateSpace(-1, 1, 1)],
-        ["r.out" => "e.in1", "x.out" => "e.in2", "e.out" => "h.in", "h.out" => "k.in", "k.out" => "x.in"])
+    m = build(
+        ["r" => Inport(), "e" => Sum("+-"), "h" => ZeroOrderHold(0.1),
+            "k" => Gain(3), "x" => StateSpace(-1, 1, 1)],
+        ["r.out" => "e.in1", "x.out" => "e.in2",
+            "e.out" => "h.in", "h.out" => "k.in", "k.out" => "x.in"])
     z = exp(0.05im)
     L = 3 * (1 - exp(-0.1)) / (z - exp(-0.1))
     for signal in ("h", "k", "e")
@@ -208,7 +243,9 @@ end
 end
 
 @testset "inputs from data" begin
-    m = build(["a" => Inport(), "b" => Inport(size = (2,)), "xa" => Integrator(), "xb" => Integrator([0, 0]), "ya" => Outport(), "yb" => Outport(size = (2,))],
+    m = build(
+        ["a" => Inport(), "b" => Inport(size = (2,)), "xa" => Integrator(),
+            "xb" => Integrator([0, 0]), "ya" => Outport(), "yb" => Outport(size = (2,))],
         ["a.out" => "xa.in", "b.out" => "xb.in", "xa.out" => "ya.in", "xb.out" => "yb.in"])
     # A triangle, whose integral is known exactly at the end and at its peak.
     t, u = [0, 1, 1.25, 1.5, 9], [0, 0, 4, 0, 0]
@@ -224,7 +261,8 @@ end
     @test r["ya"][end] ≈ 4 && count(==(1), r.time) == 2
     r = simulate(m; stop = 2, inputs = (a = ([0, 0.5, 1], [1, 2, 3]),), interpolate = false)
     @test r["ya"][end] ≈ 4.5
-    @test simulate(m; stop = 2, step = 0.25, inputs = (a = ([0, 0.5, 1], [1, 2, 3]),), interpolate = false)["ya"][end] ≈ 4.5
+    @test simulate(m; stop = 2, step = 0.25,
+        inputs = (a = ([0, 0.5, 1], [1, 2, 3]),), interpolate = false)["ya"][end] ≈ 4.5
     # Functions and constants.
     r = simulate(m; stop = 2, inputs = ["a" => cos, "b" => [1, 2]])
     @test r["ya"][end] ≈ sin(2) atol = 1e-6
@@ -233,13 +271,17 @@ end
 
     @test_throws "no `Inport` named `c`" simulate(m; stop = 1, inputs = ["c" => 1])
     @test_throws "needs 4 columns" simulate(m; stop = 1, inputs = [0 1; 1 1])
-    @test_throws "increasing order" simulate(m; stop = 1, inputs = ["a" => ([1, 0], [1, 1])])
-    @test_throws "one row of 2 value(s)" simulate(m; stop = 1, inputs = ["b" => ([0, 1], [1, 1])])
-    @test_throws "at most twice" simulate(m; stop = 1, inputs = ["a" => ([0, 0, 0], [1, 2, 3])])
+    @test_throws "increasing order" simulate(m; stop = 1, inputs = ["a" =>
+        ([1, 0], [1, 1])])
+    @test_throws "one row of 2 value(s)" simulate(m; stop = 1, inputs = ["b" =>
+        ([0, 1], [1, 1])])
+    @test_throws "at most twice" simulate(m; stop = 1, inputs = ["a" =>
+        ([0, 0, 0], [1, 2, 3])])
     @test_throws "given twice" simulate(m; stop = 1, inputs = ["a" => 1, "a.out" => 2])
 
     # Data gives whole values, also when starting from an operating point.
-    lag = build(["u" => Inport(), "x" => StateSpace(-1, 1, 1), "y" => Outport()], ["u.out" => "x.in", "x.out" => "y.in"])
+    lag = build(["u" => Inport(), "x" => StateSpace(-1, 1, 1), "y" => Outport()],
+        ["u.out" => "x.in", "x.out" => "y.in"])
     spec = operspec(lag)
     spec.outputs["y"].y, spec.outputs["y"].known = 3, true
     op = findop(lag, spec)
@@ -248,7 +290,8 @@ end
     @test simulate(lag; from = op, stop = 2, inputs = ["u" => 0])["y"][end] ≈ 3exp(-2) atol = 1e-5
     # A point reached with data can be left without it, and keeps the input's value.
     later = findop(lag, 40; inputs = ["u" => 7])
-    @test later["u"] == 7 && all(≈(7; atol = 1e-5), simulate(lag; from = later, stop = 1)["y"])
+    @test later["u"] == 7 &&
+          all(≈(7; atol = 1e-5), simulate(lag; from = later, stop = 1)["y"])
 end
 
 @testset "a model file by name" begin
@@ -286,12 +329,15 @@ end
     out = joinpath(mktempdir(), "log.txt")
     script = Module(:Script)
     open(out, "w") do io
-        redirect_stdout(() -> Base.include(script, joinpath(pkgdir(SimulationLink), "examples", "aircraft_trim.jl")), io)
+        redirect_stdout(
+            () -> Base.include(script, joinpath(pkgdir(SimulationLink), "examples", "aircraft_trim.jl")),
+            io)
     end
     r, op, sys = (Base.invokelatest(getglobal, script, name) for name in (:out, :op, :sys))
-    @test op.converged && length(sys.states) == 4 && occursin("Every requirement is met", op.report)
+    @test op.converged && length(sys.states) == 4 &&
+          occursin("Every requirement is met", op.report)
     # Before the pulse nothing happens, and it raises the nose after.
-    @test all(≈(60; atol = 1e-5), r["speed"][r.time.<1])
+    @test all(≈(60; atol = 1e-5), r["speed"][r.time .< 1])
     @test maximum(r["pitch"]) > op["pitch"] + 0.01
 end
 

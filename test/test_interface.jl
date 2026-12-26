@@ -3,7 +3,7 @@ module InterfaceTests
 using SimulationLink, Test
 import InteractiveUtils
 using SimulationLink: inports, outports, feedthrough, sample_time,
-    initial_continuous, initial_discrete, outputs!, derivatives!, update!
+                      initial_continuous, initial_discrete, outputs!, derivatives!, update!
 
 struct Empty <: AbstractBlock end
 

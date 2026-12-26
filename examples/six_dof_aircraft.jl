@@ -59,7 +59,9 @@ println("\nIn the turn, the heading changes by ", round(rad2deg(turning); digits
 function modes(sys)
     for p in sort(sys.poles; by = abs)
         imag(p) < 0 && continue                             # one of each pair
-        println("  ", rpad(round(p; digits = 4), 22), imag(p) == 0 ? "time constant $(round(-1 / real(p); sigdigits = 3)) s" :
+        println("  ",
+            rpad(round(p; digits = 4), 22),
+            imag(p) == 0 ? "time constant $(round(-1 / real(p); sigdigits = 3)) s" :
             "period $(round(2pi / imag(p); sigdigits = 3)) s, damping ratio $(round(-real(p) / abs(p); sigdigits = 3))")
     end
 end
@@ -71,14 +73,21 @@ println("In the turn:")
 modes(linearise(file, turn))
 
 bode = frequency_response(sys)
-elevator, pitch = findfirst(==("elevator.out"), sys.inputs), findfirst(==("aircraft.pitch"), sys.outputs)
+elevator, pitch = findfirst(==("elevator.out"), sys.inputs),
+findfirst(==("aircraft.pitch"), sys.outputs)
 peak = argmax(bode.magnitude[:, pitch, elevator])
-println("The pitch angle reacts most to the elevator at ", round(bode.frequency[peak]; digits = 3), " rad/s, the phugoid")
+println("The pitch angle reacts most to the elevator at ",
+    round(bode.frequency[peak]; digits = 3), " rad/s, the phugoid")
 
 # ---- Fly it: aileron one way and back, from level flight ----
 
 t = 0:0.02:20
-u = [level["throttle"] .+ 0 .* t  level["elevator"] .+ 0 .* t  [1 <= x < 1.5 ? 0.05 : 1.5 <= x < 2 ? -0.05 : 0.0 for x in t]  0 .* t]
+u = [
+     level["throttle"] .+ 0 .* t level["elevator"] .+ 0 .* t [1 <= x < 1.5 ? 0.05 :
+                                                              1.5 <= x < 2 ? -0.05 : 0.0
+                                                              for x in t] 0 .* t]
 out = simulate(file; inputs = [t u], from = level, stop = 20)
-println("\nAfter the aileron moves, the largest bank angle is ", round(rad2deg(maximum(abs, out["bank"])); digits = 1), " degrees")
-save_csv(joinpath(tempdir(), "six_dof_aircraft.csv"), out, ["speed.in", "bank.in", "pitch.in", "heading.in", "altitude.in"])
+println("\nAfter the aileron moves, the largest bank angle is ",
+    round(rad2deg(maximum(abs, out["bank"])); digits = 1), " degrees")
+save_csv(joinpath(tempdir(), "six_dof_aircraft.csv"), out,
+    ["speed.in", "bank.in", "pitch.in", "heading.in", "altitude.in"])

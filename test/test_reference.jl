@@ -1,10 +1,14 @@
 module ReferenceTests
 
 using SimulationLink, Test
-using SimulationLink: Place, build_model, check_document, read_document, start_editor, open_reference, run_document
+using SimulationLink: Place, build_model, check_document, read_document, start_editor,
+                      open_reference, run_document
 
 mktempdir() do folder
-    file(name, text) = (path = joinpath(folder, name); mkpath(dirname(path)); write(path, "format_version = 1\n" * text); path)
+    function file(name, text)
+        (path = joinpath(folder, name); mkpath(dirname(path));
+            write(path, "format_version = 1\n" * text); path)
+    end
     ENGINE = """
         name = "engine"
         variables = { gain = 2.0, lag = 0.5 }
@@ -33,21 +37,30 @@ mktempdir() do folder
 
     @testset "in code, and saved" begin
         m = Model("m")
-        add!(m, "c", Constant(1)); add!(m, "e", ModelReference(joinpath(folder, "parts", "engine.toml"); variables = (gain = 5,), runs = "enabled", outputs = "reset"))
-        connect!(m, "c.out" => "e.u"); connect!(m, "c.out" => "e.enable")
-        path = joinpath(folder, "other", "saved.toml"); mkpath(dirname(path))
+        add!(m, "c", Constant(1))
+        add!(m,
+            "e",
+            ModelReference(joinpath(folder, "parts", "engine.toml");
+                variables = (gain = 5,), runs = "enabled", outputs = "reset"))
+        connect!(m, "c.out" => "e.u")
+        connect!(m, "c.out" => "e.enable")
+        path = joinpath(folder, "other", "saved.toml")
+        mkpath(dirname(path))
         save_model(path, m)
         text = read(path, String)
-        @test occursin("file = \"../parts/engine.toml\"", text) && !occursin("Gain", text) && occursin("variables = { gain = 5 }", text)
+        @test occursin("file = \"../parts/engine.toml\"", text) &&
+              !occursin("Gain", text) && occursin("variables = { gain = 5 }", text)
         copy = load_model(path)
         @test copy.blocks[2].runs == "enabled" && simulate(copy; stop = 1)["e.y"][end] == 5
         # A reference inside a reference is looked for beside the file that has it.
-        file("top.toml", """name = "top"\nblocks = [{ name = "s", type = "ModelReference", file = "other/saved.toml" }]""")
+        file("top.toml",
+            """name = "top"\nblocks = [{ name = "s", type = "ModelReference", file = "other/saved.toml" }]""")
         @test simulate(joinpath(folder, "top.toml"); stop = 1)["s/e.y"][end] == 5
     end
 
     @testset "mistakes" begin
-        use(name; more = "") = """name = "x"\nblocks = [{ name = "r", type = "ModelReference", file = "$name"$more }]"""
+        use(name;
+            more = "") = """name = "x"\nblocks = [{ name = "r", type = "ModelReference", file = "$name"$more }]"""
         fails(text, reason) = @test_throws reason load_model(file("wrong.toml", text))
         fails(use("none.toml"), "there is no file `none.toml`")
         fails(use(""), "choose a model file")
@@ -57,11 +70,14 @@ mktempdir() do folder
         file("wrong2.toml", use("wrong.toml"))
         fails(use("wrong2.toml"), "wrong.toml → wrong2.toml → wrong.toml")
         fails(use("parts/engine.toml"; more = ", variables = { size = 1 }"), "no variable `size`")
-        fails(use("parts/engine.toml"; more = ", variables = { gain = { param = \"nowhere\" } }"), "no variable named `nowhere`")
+        fails(
+            use("parts/engine.toml"; more = ", variables = { gain = { param = \"nowhere\" } }"),
+            "no variable named `nowhere`")
         fails(use("parts/engine.toml"; more = ", variables = 3"), "expected names")
         write(joinpath(folder, "notes.toml"), "a = 1")
         fails(use("notes.toml"), "`notes.toml`: this is not a SimulationLink model")
-        file("bad.toml", """name = "bad"\nblocks = [{ name = "g", type = "Gain", size = "x" }, { name = "h", type = "Nothing" }]""")
+        file("bad.toml",
+            """name = "bad"\nblocks = [{ name = "g", type = "Gain", size = "x" }, { name = "h", type = "Nothing" }]""")
         fails(use("bad.toml"), "in `bad.toml`: block `g`")
         file("open.toml", """name = "open"\nblocks = [{ name = "g", type = "Gain" }]""")
         @test_throws "r/g.in" simulate(load_model(file("wrong.toml", use("open.toml"))); stop = 1)
@@ -69,20 +85,24 @@ mktempdir() do folder
         # In the editor, everything is shown on the block that the page has.
         doc = read_document(joinpath(folder, "wrong.toml"))
         problem = only(check_document(doc, nothing, Place(folder)).problems)
-        @test problem.blocks == ["r"] && problem.message == "input `in` is not connected to `r/g`"
+        @test problem.blocks == ["r"] &&
+              problem.message == "input `in` is not connected to `r/g`"
     end
 
     @testset "in the editor" begin
         s = start_editor(main)
         try
-            place = SimulationLink.get_place(s, Dict{String,Any}())
+            place = SimulationLink.get_place(s, Dict{String, Any}())
             doc = read_document(main)
             checked = check_document(doc, nothing, place)
-            @test isempty(checked.problems) && [p.name for p in checked.blocks["b"].inputs] == [:u] && !haskey(checked.blocks, "b/g")
+            @test isempty(checked.problems) &&
+                  [p.name for p in checked.blocks["b"].inputs] == [:u] &&
+                  !haskey(checked.blocks, "b/g")
             r = run_document(s, doc, place)
             @test [x.name for x in r.scopes] == ["o"]       # not those inside the other file
             other = open_reference(s, "parts/engine.toml", place; window = false)
-            @test other.path == realpath(joinpath(folder, "parts", "engine.toml")) || samefile(other.path, joinpath(folder, "parts", "engine.toml"))
+            @test other.path == realpath(joinpath(folder, "parts", "engine.toml")) ||
+                  samefile(other.path, joinpath(folder, "parts", "engine.toml"))
             @test_throws "already open" open_reference(s, "parts/engine.toml", place; window = false)
             close(other)
             again = open_reference(s, "parts/engine.toml", place; window = false)

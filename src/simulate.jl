@@ -12,14 +12,18 @@ Where a signal jumps, the time appears twice, with the values before and after.
 struct SimulationResult
     time::Vector{Float64}
     values::Matrix{Float64}         # signal storage × time
-    slots::Dict{String,SignalSlot}
-    names::Dict{String,String}      # a name given to a signal => its key in `slots`
+    slots::Dict{String, SignalSlot}
+    names::Dict{String, String}      # a name given to a signal => its key in `slots`
 end
-SimulationResult(time, values, slots) = SimulationResult(time, values, slots, Dict{String,String}())
+function SimulationResult(time, values, slots)
+    SimulationResult(time, values, slots, Dict{String, String}())
+end
 
 Base.keys(r::SimulationResult) = sort!(collect(keys(r.slots)))
-Base.show(io::IO, r::SimulationResult) = print(io, "SimulationResult with ",
-    length(r.time), " time points from ", first(r.time), " to ", last(r.time), " s")
+function Base.show(io::IO, r::SimulationResult)
+    print(io, "SimulationResult with ",
+        length(r.time), " time points from ", first(r.time), " to ", last(r.time), " s")
+end
 
 function Base.getindex(r::SimulationResult, name::AbstractString)
     slot = signal_slot(r, name)
@@ -82,7 +86,8 @@ simulate(m::Model; options...) = first(run_simulation(m; options...))
 # Returns the result, the compiled model as it is at the end, and the inputs that had data.
 function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 1e-6,
         abstol::Real = 1e-8, maxstep::Real = (stop - start) / 50, save = nothing,
-        step::Union{Nothing,Real} = nothing, method::Union{Nothing,AbstractString} = nothing, from = nothing, inputs = nothing, interpolate::Bool = true, after_step = () -> nothing)
+        step::Union{Nothing, Real} = nothing, method::Union{Nothing, AbstractString} = nothing, from = nothing,
+        inputs = nothing, interpolate::Bool = true, after_step = () -> nothing)
     isfinite(start) && isfinite(stop) && start < stop || throw(ArgumentError(
         "`stop` must be later than `start`, and both finite; got $start and $stop"))
     maxstep > 0 || throw(ArgumentError("`maxstep` must be positive, got $maxstep"))
@@ -93,8 +98,10 @@ function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 
         knots = filter(t -> start < t < stop, input_times(m))
     end
     method === nothing && (method = step === nothing ? "variable" : "rk4")
-    step === nothing && !(method in VARIABLE_METHODS) && throw(ArgumentError(method in FIXED_METHODS ?
-        "method `$method` needs a `step`" : "unknown method `$method`; use one of $(quoted_list([VARIABLE_METHODS; FIXED_METHODS]))"))
+    step === nothing && !(method in VARIABLE_METHODS) &&
+        throw(ArgumentError(method in FIXED_METHODS ?
+                            "method `$method` needs a `step`" :
+                            "unknown method `$method`; use one of $(quoted_list([VARIABLE_METHODS; FIXED_METHODS]))"))
     c = compile(m)
     given = named_signals(m)
     saved, slots = choose_signals(c.slots, save, given)
@@ -149,7 +156,8 @@ function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 
     conditions_changed!(c, x_start, t0, :decide)
     copyto!(c.was_on, c.on)
     record_jump(x_start, t0)
-    finish() = SimulationResult(time, reshape(values, :, length(time)), slots, given), c, driven
+    finish() = SimulationResult(time, reshape(values, :, length(time)), slots, given), c,
+    driven
 
     if step !== nothing
         times = step_times(step, c.base, c.multiples, t0, t1)
@@ -161,9 +169,12 @@ function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 
             k = searchsortedfirst(jumps, nextfloat(t))
             jumping = k <= length(jumps) && jumps[k] <= next
             limit = max(t, prevfloat(jumping ? jumps[k] : next))
-            advance!((dx, x, t) -> evaluate_derivatives!(dx, c, x, min(t, limit); trying = true), x_start, t, next - t)
-            all(isfinite, x_start) || error("simulation failed at t = $next s. A signal may be growing " *
-                "without limit, or the step may be too long; try a shorter one")
+            advance!(
+                (dx, x, t) -> evaluate_derivatives!(dx, c, x, min(t, limit); trying = true),
+                x_start, t, next - t)
+            all(isfinite, x_start) ||
+                error("simulation failed at t = $next s. A signal may be growing " *
+                      "without limit, or the step may be too long; try a shorter one")
             if !isempty(c.controls) && conditions_changed!(c, x_start, limit)
                 # A subsystem that was switched off during the step holds what it had at the start of it.
                 settle!(x_start, limit)
@@ -194,7 +205,9 @@ function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 
         t - (isempty(stops) ? t0 : last(stops)) > 16eps(t) && push!(stops, t)
     end
     # Times when an input's slope changes are only places to end a step.
-    apart(t, others) = (k = searchsortedfirst(others, t); all(j -> !checkbounds(Bool, others, j) || abs(others[j] - t) > 16eps(t), (k - 1, k)))
+    apart(t, others) = (k = searchsortedfirst(others, t);
+        all(j -> !checkbounds(Bool, others, j) || abs(others[j] - t) > 16eps(t), (
+            k - 1, k)))
     filter!(t -> t - t0 > 16eps(t) && apart(t, stops), knots)
 
     # The solver needs at least one state, so a model without any gets a dummy.
@@ -203,8 +216,13 @@ function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 
     longest = min(Float64(maxstep), c.largest_step)
     stiff = method == "stiff" && has_states
     jac, tgrad = stiff ? rate_slopes(c, seen) : (nothing, nothing)
-    solver = init(ODEProblem(ODEFunction{true}(solver_rhs!; jac, tgrad), has_states ? x_start : [0.0], (t0, t1)), stiff ? Rodas5P() : Tsit5();
-        reltol, abstol, dtmax = longest, tstops = sort!([stops; knots]), maxiters = typemax(Int), calck = true,
+    solver = init(
+        ODEProblem(
+            ODEFunction{true}(solver_rhs!; jac, tgrad), has_states ? x_start :
+                                                        [0.0], (t0, t1)),
+        stiff ? Rodas5P() : Tsit5();
+        reltol, abstol, dtmax = longest, tstops = sort!([stops; knots]),
+        maxiters = typemax(Int), calck = true,
         save_everystep = false, save_start = false, save_end = false, dense = false)
     states() = has_states ? solver.u : c.x
     x_between = copy(c.x)
@@ -261,7 +279,8 @@ function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 
         quiet_steps = 0
         # Switching back and forth without end, as dry friction or on-off control can.
         # Its error never gets small, so accept that, take short steps, and do not go back.
-        close_crossings = abs(after - last_crossing) < 1e-4 * longest ? close_crossings + 1 : 0
+        close_crossings = abs(after - last_crossing) < 1e-4 * longest ?
+                          close_crossings + 1 : 0
         last_crossing = after
         close_crossings > 60 && allow_errors!(true)
         if repeats < 4 && !solver.opts.force_dtmin && after - solver.tprev > 1e-9 * longest
@@ -297,15 +316,16 @@ function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 
             while solver.t < segment_end
                 step!(solver)
                 status = check_error(solver)
-                status in (ReturnCode.Default, ReturnCode.Success) && all(isfinite, solver.u) ||
+                status in (ReturnCode.Default, ReturnCode.Success) &&
+                all(isfinite, solver.u) ||
                     error("simulation failed at t = $(solver.t) s ($status). A signal may be " *
-                        "growing without limit, or changing too fast for the tolerances")
+                          "growing without limit, or changing too fast for the tolerances")
                 finish_step!(segment_end)
                 after_step()
             end
         end
         insorted(segment_end, jumps) ? record_jump(states(), segment_end) :
-            last(time) < segment_end && record(states(), segment_end)
+        last(time) < segment_end && record(states(), segment_end)
         since[] = segment_end
         # The derivative the solver saved belongs to the old segment.
         k < length(ends) && derivative_discontinuity!(solver, true)
@@ -359,7 +379,8 @@ const FIXED_METHODS = ["euler", "heun", "rk4"]
 
 # A function that moves `x` from time t to t + h in one step.
 function fixed_step(method, n)
-    method in FIXED_METHODS || throw(ArgumentError("unknown method `$method`; with a `step`, use one of $(quoted_list(FIXED_METHODS))"))
+    method in FIXED_METHODS ||
+        throw(ArgumentError("unknown method `$method`; with a `step`, use one of $(quoted_list(FIXED_METHODS))"))
     k1, k2, k3, k4, trial = ntuple(_ -> zeros(n), 5)
     return function (rate!, x, t, h)
         rate!(k1, x, t)
@@ -381,7 +402,7 @@ end
 # Where to find the chosen signals, and their new places when only those are kept.
 choose_signals(slots, ::Nothing, given) = nothing, slots
 function choose_signals(slots, names, given)
-    saved, kept = Int[], Dict{String,SignalSlot}()
+    saved, kept = Int[], Dict{String, SignalSlot}()
     for name in names
         key = haskey(given, name) ? given[name] : signal_key(slots, name)
         key === nothing && throw(ArgumentError(

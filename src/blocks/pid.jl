@@ -25,7 +25,7 @@ that of the derivative filter.
 
 Ports: input `in`, the error, and output `out`, both of the given `size`.
 """
-struct PID{R<:SampleTime,N} <: AbstractBlock
+struct PID{R <: SampleTime, N} <: AbstractBlock
     kp::Float64
     ki::Float64
     kd::Float64
@@ -38,19 +38,27 @@ struct PID{R<:SampleTime,N} <: AbstractBlock
     rate::R
     size::Dims{N}
 
-    function PID(Kp::Real, Ki::Real = 0, Kd::Real = 0; period::Real = 0, filter::Real = 100, lower::Real = -Inf,
-            upper::Real = Inf, anti_windup::AbstractString = "back-calculation", tracking::Real = 0, size::Dims{N} = ()) where {N}
-        all(isfinite, (Kp, Ki, Kd)) || throw(ArgumentError("the gains must be finite, got $Kp, $Ki and $Kd"))
+    function PID(Kp::Real, Ki::Real = 0, Kd::Real = 0; period::Real = 0,
+            filter::Real = 100, lower::Real = -Inf,
+            upper::Real = Inf, anti_windup::AbstractString = "back-calculation",
+            tracking::Real = 0, size::Dims{N} = ()) where {N}
+        all(isfinite, (Kp, Ki, Kd)) ||
+            throw(ArgumentError("the gains must be finite, got $Kp, $Ki and $Kd"))
         rate = iszero(period) ? Continuous() : Periodic(period)
         filter > 0 && (isfinite(filter) || rate isa Periodic) || throw(ArgumentError(
             "the derivative filter must be positive, and finite unless the block is sampled; got $filter"))
-        lower < upper || throw(ArgumentError("the lower limit must be below the upper limit, got $lower and $upper"))
-        anti_windup in ANTI_WINDUP || throw(ArgumentError("unknown anti-windup `$anti_windup`; use one of $(quoted_list(ANTI_WINDUP))"))
-        isfinite(tracking) && tracking >= 0 || throw(ArgumentError("`tracking` must be 0 or more, got $tracking"))
-        pull = tracking > 0 ? tracking : Kp != 0 ? abs(Ki / Kp) : Kd != 0 ? sqrt(abs(Ki / Kd)) : filter
+        lower < upper ||
+            throw(ArgumentError("the lower limit must be below the upper limit, got $lower and $upper"))
+        anti_windup in ANTI_WINDUP ||
+            throw(ArgumentError("unknown anti-windup `$anti_windup`; use one of $(quoted_list(ANTI_WINDUP))"))
+        isfinite(tracking) && tracking >= 0 ||
+            throw(ArgumentError("`tracking` must be 0 or more, got $tracking"))
+        pull = tracking > 0 ? tracking :
+               Kp != 0 ? abs(Ki / Kp) : Kd != 0 ? sqrt(abs(Ki / Kd)) : filter
         # Pulling back by more than the whole excess in one sample would overshoot.
         rate isa Periodic && (pull = min(pull, 1 / Float64(rate.period)))
-        return new{typeof(rate),N}(Kp, Ki, Kd, filter, lower, upper, anti_windup, tracking, pull, rate, size)
+        return new{typeof(rate), N}(
+            Kp, Ki, Kd, filter, lower, upper, anti_windup, tracking, pull, rate, size)
     end
 end
 
@@ -69,7 +77,9 @@ filter_gain(b::PID{Periodic}) = 1 / (1 / b.filter + Float64(b.rate.period))
 # For element k: the output before limiting, and the derivative part of it. `s` holds the states.
 function pid_parts(b::PID, s, error, k)
     integral = b.ki != 0 ? s[k] : zero(eltype(s))
-    slope = b.kd != 0 ? filter_gain(b) * (b.kd * error - s[(b.ki != 0) * prod(b.size)+k]) : zero(error)
+    slope = b.kd != 0 ?
+            filter_gain(b) * (b.kd * error - s[(b.ki != 0) * prod(b.size) + k]) :
+            zero(error)
     return b.kp * error + integral + slope, slope
 end
 
@@ -85,7 +95,8 @@ outputs!(y, b::PID{Periodic}, x, z, u, t) = pid_outputs!(y[1], b, z, u[1])
 integral_share(::PID{Periodic}, excess) = excess > 0 ? 0.0 : 1.0
 function integral_share(b::PID{Continuous}, excess)
     excess > 0 || return 1.0
-    range = isfinite(b.upper - b.lower) ? b.upper - b.lower : abs(isfinite(b.upper) ? b.upper : b.lower)
+    range = isfinite(b.upper - b.lower) ? b.upper - b.lower :
+            abs(isfinite(b.upper) ? b.upper : b.lower)
     return max(0.0, 1 - excess / (0.01 * (range > 0 ? range : 1.0)))
 end
 
@@ -102,7 +113,7 @@ function pid_rates!(ds, b, s, u)
             end
             ds[k] = rate
         end
-        b.kd != 0 && (ds[(b.ki!=0)*n+k] = slope)
+        b.kd != 0 && (ds[(b.ki != 0) * n + k] = slope)
     end
 end
 derivatives!(dx, b::PID{Continuous}, x, z, u, t) = pid_rates!(dx, b, x, u[1])
@@ -117,8 +128,8 @@ end
 # At a limit the output bends.
 condition_count(b::PID{Continuous}) = b.lower == -Inf && b.upper == Inf ? 0 : 2prod(b.size)
 function conditions!(on, b::PID{Continuous}, x, z, u, t)
-    for k in 1:length(on)÷2
+    for k in 1:(length(on) ÷ 2)
         wanted, _ = pid_parts(b, x, u[1][k], k)
-        on[2k-1], on[2k] = wanted > b.upper, wanted < b.lower
+        on[2k - 1], on[2k] = wanted > b.upper, wanted < b.lower
     end
 end

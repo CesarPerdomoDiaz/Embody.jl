@@ -1,7 +1,8 @@
 module ModelFileTests
 
 using SimulationLink, Test
-using SimulationLink: inports, LIBRARY, parse_document, format_document, build_model, document
+using SimulationLink: inports, LIBRARY, parse_document, format_document, build_model,
+                      document
 
 function pid_like()
     m = Model("everything \"quoted\"")
@@ -24,12 +25,12 @@ function pid_like()
     add!(m, "ratio", Product("*/"))
     add!(m, "scope", Scope(size = (3,)))
     for c in ("ref.out" => "err.in1", "tf.out" => "err.in2", "wave.out" => "err.in3",
-            "err.out" => "k.in", "k.out" => "sat.in", "sat.out" => "tf.in",
-            "tf.out" => "mux.in1", "ref.out" => "mux.in2", "mux.out" => "mat.in",
-            "mat.out" => "x.in", "x.out" => "split.in", "x.out" => "scope.in",
-            "ref.out" => "ss.in", "x.out" => "ss_wide.in", "ref.out" => "ss_default.in",
-            "wave.out" => "hold.in", "x.out" => "delay.in",
-            "split.out2" => "ratio.in1", "bias.out" => "ratio.in2")
+        "err.out" => "k.in", "k.out" => "sat.in", "sat.out" => "tf.in",
+        "tf.out" => "mux.in1", "ref.out" => "mux.in2", "mux.out" => "mat.in",
+        "mat.out" => "x.in", "x.out" => "split.in", "x.out" => "scope.in",
+        "ref.out" => "ss.in", "x.out" => "ss_wide.in", "ref.out" => "ss_default.in",
+        "wave.out" => "hold.in", "x.out" => "delay.in",
+        "split.out2" => "ratio.in1", "bias.out" => "ratio.in2")
         connect!(m, c)
     end
     return m
@@ -38,28 +39,47 @@ end
 # Every other type of block, with settings that are not the defaults.
 function many_blocks!(m)
     inner = Model("inner")
-    add!(inner, "u", Inport(size = (3,))); add!(inner, "g", Gain(2; size = (3,))); add!(inner, "y", Outport(size = (3,)))
-    connect!(inner, "u.out" => "g.in"); connect!(inner, "g.out" => "y.in")
+    add!(inner, "u", Inport(size = (3,)))
+    add!(inner, "g", Gain(2; size = (3,)))
+    add!(inner, "y", Outport(size = (3,)))
+    connect!(inner, "u.out" => "g.in")
+    connect!(inner, "g.out" => "y.in")
     signals = "a[3], b"
-    blocks = ["clock" => Clock(), "inside" => inner, "abs" => Abs(size = (3,)), "sqrt" => Sqrt(size = (3,)),
-        "atan2" => Trigonometry("atan2"), "round" => MathFunction("round"), "max" => MinMax("max"; inputs = 3), "dot" => DotProduct(3),
-        "cross" => CrossProduct(), "formula" => Formula("a > 0.5 ? b[2] : t; pi"; inputs = "a, b[3]"),
-        "julia" => JuliaFunction(identity; inputs = "v[3]", outputs = "w[3]"), "rate" => Derivative(0.2; size = (3,)),
-        "pid" => PID(1, 2, 3; lower = -4, anti_windup = "clamping", size = (3,)), "pid2" => PID(1, 2; period = 0.1, tracking = 5, filter = Inf),
-        "smooth" => LowPassFilter(3), "smooth2" => LowPassFilter(3, 0.1), "late" => TimeDelay(0.3; x0 = [1, 2, 3]),
+    blocks = ["clock" => Clock(), "inside" => inner,
+        "abs" => Abs(size = (3,)), "sqrt" => Sqrt(size = (3,)),
+        "atan2" => Trigonometry("atan2"), "round" => MathFunction("round"),
+        "max" => MinMax("max"; inputs = 3), "dot" => DotProduct(3),
+        "cross" => CrossProduct(), "formula" =>
+            Formula("a > 0.5 ? b[2] : t; pi"; inputs = "a, b[3]"),
+        "julia" => JuliaFunction(identity; inputs = "v[3]", outputs = "w[3]"), "rate" =>
+            Derivative(0.2; size = (3,)),
+        "pid" => PID(1, 2, 3; lower = -4, anti_windup = "clamping", size = (3,)), "pid2" =>
+            PID(1, 2; period = 0.1, tracking = 5, filter = Inf),
+        "smooth" => LowPassFilter(3), "smooth2" => LowPassFilter(3, 0.1), "late" =>
+            TimeDelay(0.3; x0 = [1, 2, 3]),
         "limited" => Integrator(1; lower = -1, upper = 2, reset = "either"),
-        "dint" => DiscreteIntegrator(0.1; x0 = [1, 2, 3], method = "trapezoidal", upper = 5, reset = "rising"),
-        "dtf" => DiscreteTransferFunction([1, 0.5], [1, -0.2, 0.1], 0.05), "dss" => DiscreteStateSpace([0 1; -0.1 0.2], [0, 1], [1 0], 0, 0.05; x0 = [1, 2]),
-        "slow" => RateLimiter(-0.5, Inf), "zone" => DeadZone(-0.1, 0.2; size = (3,)), "switch" => Switch(0.7; size = (3,)),
-        "compare" => Compare("<="), "logic" => Logic("nor"; inputs = 3), "not" => Logic("not"),
-        "table" => Lookup1D([0, 1, 2], [1, 0, 5]; outside = "extrapolate"), "table2" => Lookup2D([0, 1], [0, 1, 2], [1 2 3; 4 5 6]),
-        "select" => Selector([3, 1], 3), "one" => Selector(2, 3), "make" => BusCreator(signals), "take" => BusSelector(signals, "b"),
+        "dint" => DiscreteIntegrator(
+            0.1; x0 = [1, 2, 3], method = "trapezoidal", upper = 5, reset = "rising"),
+        "dtf" => DiscreteTransferFunction([1, 0.5], [1, -0.2, 0.1], 0.05), "dss" =>
+            DiscreteStateSpace([0 1; -0.1 0.2], [0, 1], [1 0], 0, 0.05; x0 = [1, 2]),
+        "slow" => RateLimiter(-0.5, Inf), "zone" => DeadZone(-0.1, 0.2; size = (3,)), "switch" =>
+            Switch(0.7; size = (3,)),
+        "compare" => Compare("<="), "logic" => Logic("nor"; inputs = 3), "not" =>
+            Logic("not"),
+        "table" => Lookup1D([0, 1, 2], [1, 0, 5]; outside = "extrapolate"), "table2" =>
+            Lookup2D([0, 1], [0, 1, 2], [1 2 3; 4 5 6]),
+        "select" => Selector([3, 1], 3), "one" => Selector(2, 3), "make" =>
+            BusCreator(signals),
+        "take" => BusSelector(signals, "b"),
         "take2" => BusSelector(signals), "keep" => ToWorkspace("kept"; size = (3,)),
-        "send" => Goto("a tag"; scope = "global", size = (3,)), "receive" => From("a tag"; size = (3,))]
+        "send" => Goto("a tag"; scope = "global", size = (3,)), "receive" =>
+            From("a tag"; size = (3,))]
     scalar, vector = "clock.out", "x.out"
     foreach(b -> add!(m, b...), blocks)
-    connect!(m, "make.bus" => "take.bus"); connect!(m, "make.bus" => "take2.bus")
+    connect!(m, "make.bus" => "take.bus")
+    connect!(m, "make.bus" => "take2.bus")
     for (name, _) in blocks, p in inports(m.blocks[m.numbers[name]])
+
         p.name == :bus || connect!(m, (p.size == () ? scalar : vector) => "$name.$(p.name)")
     end
     return m
@@ -67,7 +87,8 @@ end
 
 @testset "a saved model gives identical results" begin
     m = many_blocks!(pid_like())
-    @test Set(typeof(b).name.wrapper for (level, _) in SimulationLink.all_levels(m) for b in level.blocks) == Set(t.type for t in LIBRARY)
+    @test Set(typeof(b).name.wrapper for (level, _) in SimulationLink.all_levels(m)
+    for b in level.blocks) == Set(t.type for t in LIBRARY)
     path = joinpath(mktempdir(), "model.toml")
     save_model(path, m)
     copy = load_model(path)
@@ -129,9 +150,14 @@ end
     workspace = Module(:Workspace)
     set(code) = Core.eval(workspace, Meta.parse(code))
     path = joinpath(mktempdir(), "m.toml")
-    gain_of(setting; kw...) = (write(path, gain(setting)); load_model(path, workspace; kw...).blocks[1].k)
+    gain_of(setting; kw...) = (
+        write(path, gain(setting)); load_model(path, workspace; kw...).blocks[1].k)
 
-    set("K = 5"); set("A = [1 2; 3 4]"); set("v = 1:3"); set("third = 1//3"); set("words = \"hi\"")
+    set("K = 5")
+    set("A = [1 2; 3 4]")
+    set("v = 1:3")
+    set("third = 1//3")
+    set("words = \"hi\"")
     @test gain_of("k = { param = \"K\" }\n") == 5
     set("K = 6")
     @test gain_of("k = { param = \"K\" }\n") == 6
@@ -146,7 +172,8 @@ end
 
     @test_throws "`words` in the Julia workspace is a String" gain_of("k = { param = \"words\" }\n")
     @test_throws "in the model or the Julia workspace" gain_of("k = { param = \"none\" }\n")
-    @test_throws "there is no variable named `K`" load_model((write(path, gain("k = { param = \"K\" }\n")); path), nothing)
+    @test_throws "there is no variable named `K`" load_model(
+        (write(path, gain("k = { param = \"K\" }\n")); path), nothing)
 
     # A model keeps its values when the workspace array changes.
     m = (write(path, gain("k = { param = \"A\" }\n")); load_model(path, workspace))
@@ -158,7 +185,8 @@ end
     workspace = Module(:Workspace)
     text = header * "[[blocks]]\nname = \"f\"\ntype = \"JuliaFunction\"\nfunction = "
     path = joinpath(mktempdir(), "m.toml")
-    get(name, from = workspace) = (write(path, text * "\"$name\"\n"); load_model(path, from))
+    get(name, from = workspace) = (
+        write(path, text * "\"$name\"\n"); load_model(path, from))
     @test_throws "no function `mine`" get("mine")
     Core.eval(workspace, :(mine(u) = 3u))
     Core.eval(workspace, :(number = 3))
@@ -201,8 +229,11 @@ end
     @test load(text).blocks[1].model.blocks[1].k == 4
     @test load(text; K = 5).blocks[1].model.blocks[1].k == 5
     formatted = format_document(parse_document(text))
-    @test format_document(parse_document(formatted)) == formatted && parse_document(formatted) == merge(parse_document(text), Dict("name" => "untitled"))
-    _, problems = build_model(parse_document(replace(text, "type = \"Gain\"" => "type = \"Gian\"", "u.out" => "v.out")))
+    @test format_document(parse_document(formatted)) == formatted &&
+          parse_document(formatted) ==
+          merge(parse_document(text), Dict("name" => "untitled"))
+    _, problems = build_model(parse_document(replace(
+        text, "type = \"Gain\"" => "type = \"Gian\"", "u.out" => "v.out")))
     @test [(p.block, p.connection, p.level) for p in problems] == [("s/g", nothing, "s/")]
 end
 
@@ -210,24 +241,31 @@ end
     @test_throws "not a valid model file" load("a = = 1")
     @test_throws "no `format_version`" load("name = \"x\"")
     @test_throws "newer version is needed" load("format_version = 99")
-    @test_throws "unknown block type `Gian`" load(header * "[[blocks]]\nname = \"g\"\ntype = \"Gian\"\n")
+    @test_throws "unknown block type `Gian`" load(header *
+                                                  "[[blocks]]\nname = \"g\"\ntype = \"Gian\"\n")
     @test_throws "has no setting `gain`; it has `k`, `size`" load(gain("gain = 2\n"))
     @test_throws "setting `k`: expected a number" load(gain("k = \"run(`calc`)\"\n"))
     @test_throws "rows of equal length" load(gain("k = [[1, 2], [3]]\n"))
-    @test_throws "wrong kind of value" load(header * "[[blocks]]\nname=\"s\"\ntype=\"Sine\"\nphase=[1, 2]\n")
+    @test_throws "wrong kind of value" load(header *
+                                            "[[blocks]]\nname=\"s\"\ntype=\"Sine\"\nphase=[1, 2]\n")
     @test_throws "has no name" load(header * "[[blocks]]\ntype = \"Gain\"\n")
     @test_throws "must be a list" load(header * "blocks = 3\n")
-    @test_throws "whole number" load(header * "[[blocks]]\nname=\"m\"\ntype=\"Mux\"\ninputs=1000000000\n")
+    @test_throws "whole number" load(header *
+                                     "[[blocks]]\nname=\"m\"\ntype=\"Mux\"\ninputs=1000000000\n")
 
     # Everything wrong is listed at once.
-    e = try load(gain("k = true\n") * "[[blocks]]\nname=\"g\"\ntype=\"Scope\"\n" *
-        "[[connections]]\nfrom=\"a.out\"\nto=\"b.in\"\n") catch e; e end
+    e = try
+        load(gain("k = true\n") * "[[blocks]]\nname=\"g\"\ntype=\"Scope\"\n" *
+             "[[connections]]\nfrom=\"a.out\"\nto=\"b.in\"\n")
+    catch e
+        e
+    end
     @test occursin("got true", e.msg) && occursin("no block named `a`", e.msg)
 end
 
 @testset "a connection to a broken block is not a second mistake" begin
     doc = parse_document(gain("k = true\n") * "[[blocks]]\nname=\"s\"\ntype=\"Scope\"\n" *
-        "[[connections]]\nfrom=\"g.out\"\nto=\"s.in\"\n")
+                         "[[connections]]\nfrom=\"g.out\"\nto=\"s.in\"\n")
     _, problems = build_model(doc)
     @test length(problems) == 1 && problems[1].block == "g"
 end
@@ -238,7 +276,8 @@ struct Unregistered <: AbstractBlock end
     m = Model("m")
     add!(m, "u", Unregistered())
     @test_throws "see `register_block!`" document(m)
-    @test_throws "already registered" register_block!(Gain; category = "", summary = "", build = Gain, values = b -> ())
+    @test_throws "already registered" register_block!(
+        Gain; category = "", summary = "", build = Gain, values = b -> ())
     @test_throws "cannot be called `type`" Setting("type", :number, 1, "")
 end
 
@@ -247,7 +286,7 @@ end
     include(joinpath(docs, "make_blocks.jl"))
     # Git may have changed the line endings.
     @test replace(read(joinpath(docs, "blocks.md"), String), "\r\n" => "\n") ==
-        Base.invokelatest(Base.invokelatest(getglobal, @__MODULE__, :block_reference))
+          Base.invokelatest(Base.invokelatest(getglobal, @__MODULE__, :block_reference))
 end
 
 end

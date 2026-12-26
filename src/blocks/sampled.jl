@@ -10,7 +10,9 @@ struct ZeroOrderHold{N} <: AbstractBlock
     rate::Periodic
     size::Dims{N}
 
-    ZeroOrderHold(period::Real; size::Dims{N} = ()) where {N} = new{N}(Periodic(period), size)
+    function ZeroOrderHold(period::Real; size::Dims{N} = ()) where {N}
+        new{N}(Periodic(period), size)
+    end
 end
 
 inports(b::ZeroOrderHold) = (Port(:in; size = b.size),)
@@ -30,13 +32,13 @@ algebraic loop.
 
 Ports: input `in` and output `out`, both the size of `x0`.
 """
-struct UnitDelay{R<:SampleTime,V} <: AbstractBlock
+struct UnitDelay{R <: SampleTime, V} <: AbstractBlock
     rate::R
     x0::V
 
-    function UnitDelay(period::Real; x0::Union{Real,AbstractArray{<:Real}} = 0.0)
+    function UnitDelay(period::Real; x0::Union{Real, AbstractArray{<:Real}} = 0.0)
         rate, v = periodic_or_triggered(period), parameter(x0)
-        return new{typeof(rate),typeof(v)}(rate, v)
+        return new{typeof(rate), typeof(v)}(rate, v)
     end
 end
 
@@ -71,15 +73,18 @@ struct DiscreteIntegrator{V} <: AbstractBlock
     upper::Float64
     reset::Symbol
 
-    function DiscreteIntegrator(period::Real; x0::Union{Real,AbstractArray{<:Real}} = 0.0,
+    function DiscreteIntegrator(period::Real; x0::Union{Real, AbstractArray{<:Real}} = 0.0,
             method::AbstractString = "forward", lower::Real = -Inf, upper::Real = Inf,
-            reset::Union{Symbol,AbstractString} = "none")
-        method in METHODS || throw(ArgumentError("unknown method `$method`; use one of $(quoted_list(METHODS))"))
+            reset::Union{Symbol, AbstractString} = "none")
+        method in METHODS ||
+            throw(ArgumentError("unknown method `$method`; use one of $(quoted_list(METHODS))"))
         rate, v = Periodic(period), parameter(x0)
         check_limits(v, lower, upper)
         T = Float64(rate.period)
-        before, now = method == "forward" ? (T, 0.0) : method == "backward" ? (0.0, T) : (T / 2, T / 2)
-        return new{typeof(v)}(rate, v, before, now, method, lower, upper, check_reset(reset))
+        before, now = method == "forward" ? (T, 0.0) :
+                      method == "backward" ? (0.0, T) : (T / 2, T / 2)
+        return new{typeof(v)}(
+            rate, v, before, now, method, lower, upper, check_reset(reset))
     end
 end
 
@@ -91,11 +96,14 @@ feedthrough(b::DiscreteIntegrator) = (b.now != 0, map(_ -> true, reset_ports(b))
 sample_time(b::DiscreteIntegrator) = b.rate
 # State: the total so far, then whether the reset signal was positive (-1 if unknown).
 main_states(b::DiscreteIntegrator) = length(b.x0)       # the last one is for the reset
-initial_discrete(b::DiscreteIntegrator) = [vec(collect(Float64, b.x0 isa Real ? [b.x0] : b.x0)); -1.0]
+function initial_discrete(b::DiscreteIntegrator)
+    [vec(collect(Float64, b.x0 isa Real ? [b.x0] : b.x0)); -1.0]
+end
 
 function output_element(b::DiscreteIntegrator, z, u, k)
     positive = has_reset(b) && u[2][] > 0
-    restarting = has_reset(b) && z[end] >= 0 && positive != (z[end] > 0) && resets(b, positive)
+    restarting = has_reset(b) && z[end] >= 0 && positive != (z[end] > 0) &&
+                 resets(b, positive)
     restarting && return float(b.x0[k])
     total = b.now == 0 ? z[k] : z[k] + b.now * u[1][k]
     return clamp(total, b.lower, b.upper)
@@ -126,11 +134,13 @@ trigger, inside a triggered [`Subsystem`](@ref).
 
 Ports: input `in` and output `out`, both scalars.
 """
-struct DiscreteTransferFunction{F<:TransferFunction,R<:SampleTime} <: AbstractBlock
+struct DiscreteTransferFunction{F <: TransferFunction, R <: SampleTime} <: AbstractBlock
     system::F
     rate::R
 end
-DiscreteTransferFunction(num, den, period::Real) = DiscreteTransferFunction(TransferFunction(num, den), periodic_or_triggered(period))
+function DiscreteTransferFunction(num, den, period::Real)
+    DiscreteTransferFunction(TransferFunction(num, den), periodic_or_triggered(period))
+end
 
 """
     DiscreteStateSpace(A, B, C, D, period; x0 = 0)
@@ -145,15 +155,17 @@ trigger, inside a triggered [`Subsystem`](@ref).
 
 Ports: input `in` and output `out`. A single input or output is a scalar.
 """
-struct DiscreteStateSpace{F<:StateSpace,R<:SampleTime} <: AbstractBlock
+struct DiscreteStateSpace{F <: StateSpace, R <: SampleTime} <: AbstractBlock
     system::F
     rate::R
 end
-DiscreteStateSpace(A, B, C, D, period::Real; x0 = 0.0) = DiscreteStateSpace(StateSpace(A, B, C, D; x0), periodic_or_triggered(period))
+function DiscreteStateSpace(A, B, C, D, period::Real; x0 = 0.0)
+    DiscreteStateSpace(StateSpace(A, B, C, D; x0), periodic_or_triggered(period))
+end
 
 # The continuous blocks compute "rate of change = A x + B u". Here the same sum is the
 # next state.
-const DiscreteSystem = Union{DiscreteTransferFunction,DiscreteStateSpace}
+const DiscreteSystem = Union{DiscreteTransferFunction, DiscreteStateSpace}
 inports(b::DiscreteSystem) = inports(b.system)
 outports(b::DiscreteSystem) = outports(b.system)
 feedthrough(b::DiscreteSystem) = feedthrough(b.system)
@@ -173,15 +185,16 @@ transfer function.
 
 Ports: input `in` and output `out`, both of the given `size`.
 """
-struct LowPassFilter{R<:SampleTime,N} <: AbstractBlock
+struct LowPassFilter{R <: SampleTime, N} <: AbstractBlock
     cutoff::Float64
     rate::R
     size::Dims{N}
 
     function LowPassFilter(cutoff::Real, period::Real = 0; size::Dims{N} = ()) where {N}
-        isfinite(cutoff) && cutoff > 0 || throw(ArgumentError("the cutoff must be positive, got $cutoff"))
+        isfinite(cutoff) && cutoff > 0 ||
+            throw(ArgumentError("the cutoff must be positive, got $cutoff"))
         rate = iszero(period) ? Continuous() : Periodic(period)
-        return new{typeof(rate),N}(cutoff, rate, size)
+        return new{typeof(rate), N}(cutoff, rate, size)
     end
 end
 

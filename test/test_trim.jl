@@ -10,10 +10,15 @@ function build(blocks, connections)
 end
 
 # A pendulum with torque u: a'' = u - sin(a) - 0.2 a'.
-pendulum(; start = 0) = build(["u" => Constant(0), "sum" => Sum("+--"), "rate" => Integrator(), "angle" => Integrator(start),
-        "sin" => Trigonometry("sin"), "friction" => Gain(0.2)],
-    ["u.out" => "sum.in1", "sin.out" => "sum.in2", "friction.out" => "sum.in3", "sum.out" => "rate.in", "rate.out" => "angle.in",
-        "angle.out" => "sin.in", "rate.out" => "friction.in"])
+function pendulum(; start = 0)
+    build(
+        ["u" => Constant(0), "sum" => Sum("+--"),
+            "rate" => Integrator(), "angle" => Integrator(start),
+            "sin" => Trigonometry("sin"), "friction" => Gain(0.2)],
+        ["u.out" => "sum.in1", "sin.out" => "sum.in2", "friction.out" => "sum.in3",
+            "sum.out" => "rate.in", "rate.out" => "angle.in",
+            "angle.out" => "sin.in", "rate.out" => "friction.in"])
+end
 
 @testset "a pendulum" begin
     p = trim(pendulum(); free = ["u.out"], targets = ["angle.out" => 0.5])
@@ -30,14 +35,18 @@ pendulum(; start = 0) = build(["u" => Constant(0), "sum" => Sum("+--"), "rate" =
     @test trim(pendulum(; start = 3))["angle.out"] ≈ pi
     @test trim(pendulum(); guess = trim(pendulum(; start = 3)))["angle.out"] ≈ pi
     @test_throws "no steady point" trim(pendulum(); targets = ["angle.out" => 0.5])
-    @test_throws "u.out" trim(pendulum(); free = ["u.out"], targets = ["u.out" => 2, "rate.out" => 0])
+    @test_throws "u.out" trim(pendulum(); free = ["u.out"], targets = [
+        "u.out" => 2, "rate.out" => 0])
     @test occursin("u.out = 0.479426", sprint(show, MIME("text/plain"), p))
 end
 
 @testset "a moving state" begin
     # A car: force balances drag at a steady speed, while the distance grows.
-    car = build(["force" => Inport(), "net" => Sum("+-"), "speed" => Integrator(1), "drag" => Formula("0.5 * v^2"; inputs = "v"), "distance" => Integrator()],
-        ["force.out" => "net.in1", "drag.out" => "net.in2", "net.out" => "speed.in", "speed.out" => "drag.v", "speed.out" => "distance.in"])
+    car = build(
+        ["force" => Inport(), "net" => Sum("+-"), "speed" => Integrator(1),
+            "drag" => Formula("0.5 * v^2"; inputs = "v"), "distance" => Integrator()],
+        ["force.out" => "net.in1", "drag.out" => "net.in2", "net.out" => "speed.in",
+            "speed.out" => "drag.v", "speed.out" => "distance.in"])
     p = trim(car; free = ["force.out" => 10], targets = ["speed.out" => 20], moving = ["distance"])
     @test p["force.out"] ≈ 200
     r = simulate(car; from = p, stop = 3)
@@ -48,7 +57,9 @@ end
 end
 
 @testset "vectors, limits and samples" begin
-    m = build(["u" => Constant([0, 0]), "s" => StateSpace([0 1; -2 -3], [1 0; 0 1], [1 0; 0 1])], ["u.out" => "s.in"])
+    m = build(
+        ["u" => Constant([0, 0]), "s" => StateSpace([0 1; -2 -3], [1 0; 0 1], [1 0; 0 1])],
+        ["u.out" => "s.in"])
     p = trim(m; free = ["u.out"], targets = ["s.out" => [3, 4]])
     @test p["u.out"] ≈ [-4, 18]
 
@@ -59,7 +70,8 @@ end
     # The motor demo: at 100 rad/s with a load of 0.2 Nm, the current is (0.2 + b w) / Kt.
     demo = load_model(joinpath(pkgdir(SimulationLink), "examples", "digital_motor_control.toml"))
     p = trim(demo; time = 2)
-    @test p["motor.speed"] ≈ 100 && p["motor.current"] ≈ 2.1 && p["controller.voltage"] ≈ 12.1
+    @test p["motor.speed"] ≈ 100 && p["motor.current"] ≈ 2.1 &&
+          p["controller.voltage"] ≈ 12.1
     r = simulate(demo; from = p, start = 2, stop = 3)
     @test all(≈(100), r["motor.speed"])
     # In a run, a later change of a freed source still happens.
@@ -69,8 +81,11 @@ end
 end
 
 @testset "blocks with a memory" begin
-    m = build(["c" => Constant(2), "x" => Integrator(), "e" => Sum("+-"), "d" => TimeDelay(0.2), "r" => RateLimiter(-1, 1), "v" => Derivative()],
-        ["c.out" => "e.in1", "d.out" => "e.in2", "e.out" => "x.in", "x.out" => "r.in", "r.out" => "d.in", "x.out" => "v.in"])
+    m = build(
+        ["c" => Constant(2), "x" => Integrator(), "e" => Sum("+-"),
+            "d" => TimeDelay(0.2), "r" => RateLimiter(-1, 1), "v" => Derivative()],
+        ["c.out" => "e.in1", "d.out" => "e.in2", "e.out" => "x.in",
+            "x.out" => "r.in", "r.out" => "d.in", "x.out" => "v.in"])
     p = trim(m)
     @test p["x.out"] ≈ 2 && p["d.out"] ≈ 2
     r = simulate(m; from = p, stop = 2)

@@ -7,16 +7,20 @@ both(a, b) = truth(!iszero(a) && !iszero(b))
 either(a, b) = truth(!iszero(a) || !iszero(b))
 choose(condition, a, b) = iszero(condition) ? b : a
 
-const FORMULA_TESTS = Dict{Symbol,Any}(:(==) => (a, b) -> truth(a == b), :(!=) => (a, b) -> truth(a != b),
-    :< => (a, b) -> truth(a < b), :<= => (a, b) -> truth(a <= b), :> => (a, b) -> truth(a > b), :>= => (a, b) -> truth(a >= b))
+const FORMULA_TESTS = Dict{Symbol, Any}(
+    :(==) => (a, b) -> truth(a == b), :(!=) => (a, b) -> truth(a != b),
+    :< => (a, b) -> truth(a < b), :<= => (a, b) -> truth(a <= b),
+    :> => (a, b) -> truth(a > b), :>= => (a, b) -> truth(a >= b))
 
 const FORMULA_FUNCTIONS = merge(FORMULA_TESTS,
-    Dict{Symbol,Any}(Symbol(k) => f for (k, f) in [collect(TRIGONOMETRY); collect(MATH_FUNCTIONS)]),
-    Dict{Symbol,Any}(:+ => +, :- => -, :* => *, :/ => /, :^ => power, :! => a -> truth(iszero(a)),
+    Dict{Symbol, Any}(Symbol(k) => f
+    for (k, f) in [collect(TRIGONOMETRY); collect(MATH_FUNCTIONS)]),
+    Dict{Symbol, Any}(
+        :+ => +, :- => -, :* => *, :/ => /, :^ => power, :! => a -> truth(iszero(a)),
         :abs => abs, :sqrt => safe_sqrt, :min => min, :max => max, :hypot => hypot,
         :clamp => clamp, :mod => mod, :rem => rem, :ifelse => choose))
 
-const FORMULA_CONSTANTS = Dict{Symbol,Float64}(:pi => pi, :π => pi, :Inf => Inf)
+const FORMULA_CONSTANTS = Dict{Symbol, Float64}(:pi => pi, :π => pi, :Inf => Inf)
 
 struct NumberNode
     value::Float64
@@ -26,7 +30,7 @@ struct ElementNode{I}                   # one element of a vector or matrix inpu
     k::Int
 end
 struct TimeNode end
-struct CallNode{F,A<:Tuple}
+struct CallNode{F, A <: Tuple}
     f::F
     arguments::A
 end
@@ -37,7 +41,9 @@ evaluate(n::ElementNode{I}, u, t) where {I} = u[I][n.k]
 evaluate(::TimeNode, u, t) = t
 evaluate(n::CallNode, u, t) = n.f(evaluate_all(n.arguments, u, t)...)
 evaluate_all(::Tuple{}, u, t) = ()
-evaluate_all(nodes::Tuple, u, t) = (evaluate(first(nodes), u, t), evaluate_all(Base.tail(nodes), u, t)...)
+function evaluate_all(nodes::Tuple, u, t)
+    (evaluate(first(nodes), u, t), evaluate_all(Base.tail(nodes), u, t)...)
+end
 
 # Turn parsed text into nodes. Comparisons are also collected in `tests`, since the
 # result may jump when one changes.
@@ -48,7 +54,8 @@ function formula_node(e, signals, tests)
     if e isa Symbol
         k = findfirst(==(e) ∘ first, signals)
         if k !== nothing
-            isempty(last(signals[k])) || fail("`$e` is not a scalar; use one element, such as `$e[1]`")
+            isempty(last(signals[k])) ||
+                fail("`$e` is not a scalar; use one element, such as `$e[1]`")
             return InputNode{k}()
         end
         e === :t && return TimeNode()
@@ -61,19 +68,25 @@ function formula_node(e, signals, tests)
         k = findfirst(==(name) ∘ first, signals)
         k === nothing && fail("there is no input `$name`")
         size = last(signals[k])
-        length(indices) == length(size) && all(i -> i isa Int, indices) && checkbounds(Bool, CartesianIndices(size), indices...) ||
+        length(indices) == length(size) && all(i -> i isa Int, indices) &&
+        checkbounds(Bool, CartesianIndices(size), indices...) ||
             fail("`$e` is not an element of `$name`, which is a $(describe_size(size))")
         return ElementNode{k}(LinearIndices(size)[indices...])
     elseif e.head === :call && e.args[1] isa Symbol
         name = e.args[1]
         haskey(FORMULA_FUNCTIONS, name) || fail("unknown function `$name`; available are " *
-            quoted_list(sort!([string(k) for k in keys(FORMULA_FUNCTIONS) if Base.isidentifier(k)]); limit = 50))
+             quoted_list(
+            sort!([string(k) for k in keys(FORMULA_FUNCTIONS) if Base.isidentifier(k)]);
+            limit = 50))
         call = CallNode(FORMULA_FUNCTIONS[name], Tuple(map(node, e.args[2:end])))
-        (haskey(FORMULA_TESTS, name) || name in (:floor, :ceil, :round)) && push!(tests, call)
-        name === :sign && push!(tests, CallNode(FORMULA_TESTS[:>], (call.arguments..., NumberNode(0))))
+        (haskey(FORMULA_TESTS, name) || name in (:floor, :ceil, :round)) &&
+            push!(tests, call)
+        name === :sign &&
+            push!(tests, CallNode(FORMULA_TESTS[:>], (call.arguments..., NumberNode(0))))
         return call
     elseif e.head === :comparison       # a < b < c
-        parts = [node(Expr(:call, e.args[i], e.args[i-1], e.args[i+1])) for i in 2:2:length(e.args)]
+        parts = [node(Expr(:call, e.args[i], e.args[i - 1], e.args[i + 1]))
+                 for i in 2:2:length(e.args)]
         return foldl((a, b) -> CallNode(both, (a, b)), parts)
     elseif e.head in (:&&, :||)
         return CallNode(e.head === :&& ? both : either, Tuple(map(node, e.args)))
@@ -101,9 +114,9 @@ rem ifelse`. For anything more, use [`JuliaFunction`](@ref).
 
 Ports: one input for each name, and output `out`.
 """
-struct Formula{N<:Tuple,T<:Tuple} <: AbstractBlock
+struct Formula{N <: Tuple, T <: Tuple} <: AbstractBlock
     expression::String
-    signals::Vector{Pair{Symbol,Dims}}
+    signals::Vector{Pair{Symbol, Dims}}
     nodes::N
     tests::T
 end
@@ -118,7 +131,8 @@ function Formula(expression::AbstractString; inputs::AbstractString = "u")
     end
     parsed isa Expr && parsed.head in (:incomplete, :error) &&
         throw(ArgumentError("formula: $(repr(expression)) is not complete"))
-    parts = parsed isa Expr && parsed.head === :toplevel ? filter(x -> !(x isa LineNumberNode), parsed.args) : [parsed]
+    parts = parsed isa Expr && parsed.head === :toplevel ?
+            filter(x -> !(x isa LineNumberNode), parsed.args) : [parsed]
     any(isnothing, parts) && throw(ArgumentError("the formula is empty"))
     tests = CallNode[]
     nodes = Tuple(formula_node(p, signals, tests) for p in parts)
@@ -133,7 +147,9 @@ end
 
 inports(b::Formula) = signal_ports(b.signals)
 outports(b::Formula) = (Port(:out; size = port_size(length(b.nodes))),)
-outputs!(y, b::Formula, x, z, u, t) = (store_values!(y[1], evaluate_all(b.nodes, u, t)); nothing)
+function outputs!(y, b::Formula, x, z, u, t)
+    (store_values!(y[1], evaluate_all(b.nodes, u, t)); nothing)
+end
 function store_values!(y, values)
     for k in eachindex(values)
         y[k] = values[k]
@@ -175,16 +191,17 @@ Ports: one input and one output for each name.
 """
 struct JuliaFunction{F} <: AbstractBlock
     f::F
-    inputs::Vector{Pair{Symbol,Dims}}
-    outputs::Vector{Pair{Symbol,Dims}}
+    inputs::Vector{Pair{Symbol, Dims}}
+    outputs::Vector{Pair{Symbol, Dims}}
 end
-JuliaFunction(f; inputs::AbstractString = "u", outputs::AbstractString = "y") =
+function JuliaFunction(f; inputs::AbstractString = "u", outputs::AbstractString = "y")
     JuliaFunction(f, parse_signals(inputs), parse_signals(outputs))
+end
 
 inports(b::JuliaFunction) = signal_ports(b.inputs)
 outports(b::JuliaFunction) = signal_ports(b.outputs)
 
-argument(v::AbstractArray{<:Any,0}) = v[]
+argument(v::AbstractArray{<:Any, 0}) = v[]
 argument(v) = v
 
 function outputs!(y, b::JuliaFunction, x, z, u, t)
@@ -200,9 +217,10 @@ function outputs!(y, b::JuliaFunction, x, z, u, t)
 end
 
 function store_result!(y, value, b, k)
-    value isa Union{Real,AbstractArray{<:Real}} && size(value) == size(y) || throw(ArgumentError(
-        "function `$(b.f)` returned $(value isa Union{Real,AbstractArray} ? "a $(describe_size(size(value)))" : "a $(typeof(value))") " *
-        "for output `$(first(b.outputs[k]))`, which should be a $(describe_size(size(y)))"))
+    value isa Union{Real, AbstractArray{<:Real}} && size(value) == size(y) ||
+        throw(ArgumentError(
+            "function `$(b.f)` returned $(value isa Union{Real,AbstractArray} ? "a $(describe_size(size(value)))" : "a $(typeof(value))") " *
+            "for output `$(first(b.outputs[k]))`, which should be a $(describe_size(size(y)))"))
     y .= value
     return nothing
 end

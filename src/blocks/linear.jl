@@ -14,7 +14,7 @@ The numerator's order must not exceed the denominator's. All states start at zer
 
 Ports: input `in` and output `out`, both scalars.
 """
-struct TransferFunction{T<:Real} <: AbstractBlock
+struct TransferFunction{T <: Real} <: AbstractBlock
     num::Vector{T}
     den::Vector{T}
     # x₁' = u - Σ aₖxₖ, xₖ' = xₖ₋₁ and y = Σ cₖxₖ + du
@@ -22,10 +22,11 @@ struct TransferFunction{T<:Real} <: AbstractBlock
     c::Vector{T}
     d::T
 
-    function TransferFunction(num::Union{Real,AbstractVector{<:Real}},
-            den::Union{Real,AbstractVector{<:Real}})
+    function TransferFunction(num::Union{Real, AbstractVector{<:Real}},
+            den::Union{Real, AbstractVector{<:Real}})
         n, m = map(p -> vec(collect(float.(p))), (num, den))
-        (isempty(n) || isempty(m)) && throw(ArgumentError("a polynomial needs at least one coefficient"))
+        (isempty(n) || isempty(m)) &&
+            throw(ArgumentError("a polynomial needs at least one coefficient"))
         all(isfinite, n) && all(isfinite, m) || throw(ArgumentError(
             "transfer function coefficients must be finite"))
         T = promote_type(eltype(n), eltype(m))
@@ -62,12 +63,12 @@ function derivatives!(dx, b::TransferFunction, x, z, u, t)
         dx[1] -= b.a[k] * x[k]
     end
     for k in 2:length(b.a)
-        dx[k] = x[k-1]
+        dx[k] = x[k - 1]
     end
     return nothing
 end
 
-const RealArray = Union{Real,AbstractVector{<:Real},AbstractMatrix{<:Real}}
+const RealArray = Union{Real, AbstractVector{<:Real}, AbstractMatrix{<:Real}}
 
 """
     StateSpace(A, B, C, D = 0; x0 = 0)
@@ -88,7 +89,7 @@ A single number for `x0` applies to every state.
 Ports: input `in` and output `out`. A single input or output is a scalar, and
 several are a vector.
 """
-struct StateSpace{T<:Real} <: AbstractBlock
+struct StateSpace{T <: Real} <: AbstractBlock
     A::Matrix{T}
     B::Matrix{T}
     C::Matrix{T}
@@ -96,13 +97,15 @@ struct StateSpace{T<:Real} <: AbstractBlock
     x0::Vector{T}
     direct::Bool    # whether D is not zero
 
-    function StateSpace(A::RealArray, B::RealArray, C::RealArray, D::RealArray = 0.0; x0::RealArray = 0.0)
+    function StateSpace(A::RealArray, B::RealArray, C::RealArray,
+            D::RealArray = 0.0; x0::RealArray = 0.0)
         n = size(A, 1)
         n > 0 && size(A, 2) == n || throw(ArgumentError(
             "A must be square, with a row and a column for each state; got a $(describe_size(size(A)))"))
         b = as_matrix("B", B, n, nothing)
         c = as_matrix("C", C, nothing, n)
-        d = D isa Real && iszero(D) ? zeros(size(c, 1), size(b, 2)) : as_matrix("D", D, size(c, 1), size(b, 2))
+        d = D isa Real && iszero(D) ? zeros(size(c, 1), size(b, 2)) :
+            as_matrix("D", D, size(c, 1), size(b, 2))
         start = x0 isa Real ? fill(x0, n) : x0
         size(start) == (n,) || throw(ArgumentError(
             "x0 needs one value for each of the $n state(s); got a $(describe_size(size(start)))"))
@@ -110,21 +113,27 @@ struct StateSpace{T<:Real} <: AbstractBlock
         T = float(promote_type(eltype(A), eltype(b), eltype(c), eltype(d), eltype(start)))
         a = Matrix{T}(reshape(A isa Real ? [A] : A, n, n))
         for (name, values) in (("A", a), ("B", b), ("C", c), ("D", d), ("x0", start))
-            all(isfinite, values) || throw(ArgumentError("$name must hold only finite numbers"))
+            all(isfinite, values) ||
+                throw(ArgumentError("$name must hold only finite numbers"))
         end
         # `Matrix{T}` and `Vector{T}` copy, so later changes to the arguments have no effect.
-        return new{T}(a, Matrix{T}(b), Matrix{T}(c), Matrix{T}(d), Vector{T}(start), !all(iszero, d))
+        return new{T}(
+            a, Matrix{T}(b), Matrix{T}(c), Matrix{T}(d), Vector{T}(start), !all(iszero, d))
     end
 end
 
 # Read a number, vector or matrix as a matrix with the given rows and columns, where
 # `nothing` means any number of them.
 function as_matrix(name, v, rows, columns)
-    fits(size) = (rows === nothing || size[1] == rows) && (columns === nothing || size[2] == columns)
+    fits(size) = (rows === nothing || size[1] == rows) &&
+                 (columns === nothing || size[2] == columns)
     shapes = v isa AbstractMatrix ? [size(v)] : [(length(v), 1), (1, length(v))]
     k = isempty(v) ? nothing : findfirst(fits, shapes)
     if k === nothing
-        need = join(["$count $what(s)" for (count, what) in ((rows, "row"), (columns, "column")) if count !== nothing], " and ")
+        need = join(
+            ["$count $what(s)"
+             for (count, what) in ((rows, "row"), (columns, "column")) if count !== nothing],
+            " and ")
         throw(ArgumentError("$name needs $need to match the other matrices; got a $(describe_size(size(v)))"))
     end
     return reshape(v isa Real ? [v] : v, shapes[k])
@@ -140,6 +149,7 @@ initial_continuous(b::StateSpace) = copy(b.x0)
 # Adds M * v to `result`. Unlike `mul!`, it also takes the array of a scalar port.
 function add_product!(result, M, v)
     for j in axes(M, 2), i in axes(M, 1)
+
         result[i] += M[i, j] * v[j]
     end
 end

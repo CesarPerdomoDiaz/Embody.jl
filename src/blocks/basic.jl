@@ -13,7 +13,7 @@ Ports: output `out`, the size of `value`.
 struct Constant{V} <: AbstractBlock
     value::V
 
-    function Constant(value::Union{Real,AbstractArray{<:Real}})
+    function Constant(value::Union{Real, AbstractArray{<:Real}})
         v = parameter(value)
         return new{typeof(v)}(v)
     end
@@ -38,14 +38,14 @@ To scale each element of a vector differently, use a diagonal matrix:
 
 Ports: input `in` and output `out`.
 """
-struct Gain{K,N} <: AbstractBlock
+struct Gain{K, N} <: AbstractBlock
     k::K
     insize::Dims{N}
     outsize::Dims{N}
 
     function Gain(k::Real; size::Dims{N} = ()) where {N}
         v = parameter(k)
-        return new{typeof(v),N}(v, size, size)
+        return new{typeof(v), N}(v, size, size)
     end
 
     function Gain(k::AbstractMatrix{<:Real}; size::Dims{N} = (Base.size(k, 2),)) where {N}
@@ -54,12 +54,14 @@ struct Gain{K,N} <: AbstractBlock
             "a $(describe_size((rows, columns))) gain cannot multiply a " *
             "$(describe_size(size)) input; the input needs $columns row(s)"))
         v = parameter(k)
-        return new{typeof(v),N}(v, size, (rows, Base.tail(size)...))
+        return new{typeof(v), N}(v, size, (rows, Base.tail(size)...))
     end
 end
 
-Gain(::AbstractVector; kw...) = throw(ArgumentError(
-    "a gain must be a scalar or a matrix; to scale each element of a vector, use `Gain(Diagonal(k))`"))
+function Gain(::AbstractVector; kw...)
+    throw(ArgumentError(
+        "a gain must be a scalar or a matrix; to scale each element of a vector, use `Gain(Diagonal(k))`"))
+end
 
 inports(b::Gain) = (Port(:in; size = b.insize),)
 outports(b::Gain) = (Port(:out; size = b.outsize),)
@@ -87,8 +89,8 @@ struct Integrator{V} <: AbstractBlock
     upper::Float64
     reset::Symbol
 
-    function Integrator(x0::Union{Real,AbstractArray{<:Real}} = 0.0; lower::Real = -Inf,
-            upper::Real = Inf, reset::Union{Symbol,AbstractString} = "none")
+    function Integrator(x0::Union{Real, AbstractArray{<:Real}} = 0.0; lower::Real = -Inf,
+            upper::Real = Inf, reset::Union{Symbol, AbstractString} = "none")
         v = parameter(x0)
         check_limits(v, lower, upper)
         return new{typeof(v)}(v, lower, upper, check_reset(reset))
@@ -96,14 +98,17 @@ struct Integrator{V} <: AbstractBlock
 end
 
 function check_limits(x0, lower, upper)
-    lower < upper || throw(ArgumentError("the lower limit must be below the upper limit; got $lower and $upper"))
+    lower < upper ||
+        throw(ArgumentError("the lower limit must be below the upper limit; got $lower and $upper"))
     all(v -> lower <= v <= upper, x0) || throw(ArgumentError(
         "the starting value must be within the limits, $lower to $upper"))
 end
 
 const RESETS = ["none", "rising", "falling", "either"]
-check_reset(reset) = string(reset) in RESETS ? Symbol(reset) :
+function check_reset(reset)
+    string(reset) in RESETS ? Symbol(reset) :
     throw(ArgumentError("`reset` must be one of $(quoted_list(RESETS)); got `$reset`"))
+end
 
 limit_state!(x, b::Integrator) = (has_limits(b) && clamp!(x, b.lower, b.upper); nothing)
 has_limits(b::Integrator) = isfinite(b.lower) || isfinite(b.upper)
@@ -117,8 +122,10 @@ outports(b::Integrator) = (Port(:out; size = size(b.x0)),)
 feedthrough(b::Integrator) = map(_ -> false, inports(b))
 initial_continuous(b::Integrator) = [v for v in vec(collect(b.x0))]
 
-outputs!(y, b::Integrator, x, z, u, t) =
-    (has_limits(b) ? map!(v -> clamp(v, b.lower, b.upper), y[1], x) : copyto!(y[1], x); nothing)
+function outputs!(y, b::Integrator, x, z, u, t)
+    (has_limits(b) ? map!(v -> clamp(v, b.lower, b.upper), y[1], x) : copyto!(y[1], x);
+        nothing)
+end
 
 function derivatives!(dx, b::Integrator, x, z, u, t)
     copyto!(dx, u[1])
@@ -139,8 +146,8 @@ held(b::Integrator, x, rate) = x == b.upper && rate > 0 || x == b.lower && rate 
 function trial_state!(x, b::Integrator, was_on)
     has_limits(b) || return nothing
     for k in eachindex(x)
-        x[k] == b.lower && !was_on[3k-2] && (x[k] = prevfloat(b.lower))
-        x[k] == b.upper && !was_on[3k-1] && (x[k] = nextfloat(b.upper))
+        x[k] == b.lower && !was_on[3k - 2] && (x[k] = prevfloat(b.lower))
+        x[k] == b.upper && !was_on[3k - 1] && (x[k] = nextfloat(b.upper))
     end
     return nothing
 end
@@ -153,7 +160,8 @@ condition_count(b::Integrator) = limit_conditions(b) + has_reset(b)
 function conditions!(on, b::Integrator, x, z, u, t)
     if has_limits(b)
         for k in eachindex(x)
-            on[3k-2], on[3k-1], on[3k] = x[k] <= b.lower, x[k] >= b.upper, held(b, x[k], u[1][k])
+            on[3k - 2], on[3k - 1], on[3k] = x[k] <= b.lower, x[k] >= b.upper,
+            held(b, x[k], u[1][k])
         end
     end
     has_reset(b) && (on[end] = u[end][] > 0)
@@ -164,7 +172,7 @@ function event!(x, b::Integrator, k, on, z, u, t)
     if k > limit_conditions(b)
         resets(b, on) && copyto!(x, b.x0)
     elseif on && k % 3 != 0      # land exactly on the limit
-        x[(k+2)÷3] = k % 3 == 1 ? b.lower : b.upper
+        x[(k + 2) ÷ 3] = k % 3 == 1 ? b.lower : b.upper
     end
     return nothing
 end
@@ -177,18 +185,18 @@ vectors or matrices, and must have the same size.
 
 Ports: output `out`, the size of `before`.
 """
-struct Step{V,W} <: AbstractBlock
+struct Step{V, W} <: AbstractBlock
     time::Float64
     before::V
     after::W
 
-    function Step(; time::Real = 1.0, before::Union{Real,AbstractArray{<:Real}} = 0.0,
-            after::Union{Real,AbstractArray{<:Real}} = 1.0)
+    function Step(; time::Real = 1.0, before::Union{Real, AbstractArray{<:Real}} = 0.0,
+            after::Union{Real, AbstractArray{<:Real}} = 1.0)
         isfinite(time) || throw(ArgumentError("step time must be finite, got $time"))
         size(before) == size(after) || throw(ArgumentError(
             "`before` and `after` have different sizes, $(size(before)) and $(size(after))"))
         v, w = parameter(before), parameter(after)
-        return new{typeof(v),typeof(w)}(time, v, w)
+        return new{typeof(v), typeof(w)}(time, v, w)
     end
 end
 
@@ -224,7 +232,7 @@ radians per second (use `2π * f` for `f` in hertz) and the phase in radians.
 
 Ports: output `out`, a scalar.
 """
-struct Sine{T<:Real} <: AbstractBlock
+struct Sine{T <: Real} <: AbstractBlock
     amplitude::T
     frequency::T
     phase::T
@@ -259,14 +267,16 @@ Every signal is recorded, so a scope is a convenience, not a requirement.
 
 Ports: input `in`, or inputs `in1`, `in2`, … if there are several.
 """
-struct Scope{S<:Tuple} <: AbstractBlock
+struct Scope{S <: Tuple} <: AbstractBlock
     sizes::S
     layout::String
     labels::Vector{String}
 
     function Scope(sizes::Dims...; layout::AbstractString = "overlay", labels::AbstractString = "")
-        layout in LAYOUTS || throw(ArgumentError("`layout` must be one of $(quoted_list(LAYOUTS)); got `$layout`"))
-        names = isempty(strip(labels)) ? String[] : String[strip(name) for name in split(labels, ',')]
+        layout in LAYOUTS ||
+            throw(ArgumentError("`layout` must be one of $(quoted_list(LAYOUTS)); got `$layout`"))
+        names = isempty(strip(labels)) ? String[] :
+                String[strip(name) for name in split(labels, ',')]
         length(names) in (0, length(sizes)) || throw(ArgumentError(
             "give one label for each input, separated by commas: there are $(length(names)) for $(length(sizes)) input(s)"))
         return new{typeof(sizes)}(sizes, layout, names)
@@ -280,7 +290,9 @@ Scope(; size::Dims = (), options...) = Scope(size; options...)
 
 const LAYOUTS = ["overlay", "separate"]
 
-inports(b::Scope) = length(b.sizes) == 1 ? (Port(:in; size = only(b.sizes)),) : numbered_ports(:in, b.sizes)
+function inports(b::Scope)
+    length(b.sizes) == 1 ? (Port(:in; size = only(b.sizes)),) : numbered_ports(:in, b.sizes)
+end
 
 """
     ToWorkspace(variable; size = ())
@@ -296,7 +308,8 @@ struct ToWorkspace{N} <: AbstractBlock
     size::Dims{N}
 
     function ToWorkspace(variable::AbstractString; size::Dims{N} = ()) where {N}
-        Base.isidentifier(variable) || throw(ArgumentError("$(repr(variable)) is not a valid variable name"))
+        Base.isidentifier(variable) ||
+            throw(ArgumentError("$(repr(variable)) is not a valid variable name"))
         return new{N}(variable, size)
     end
 end

@@ -25,7 +25,8 @@ struct Goto{N} <: AbstractBlock
     size::Dims{N}
 
     function Goto(tag; scope = "local", size::Dims{N} = ()) where {N}
-        string(scope) in SCOPES || throw(ArgumentError("`scope` must be one of $(quoted_list(SCOPES)); got `$scope`"))
+        string(scope) in SCOPES ||
+            throw(ArgumentError("`scope` must be one of $(quoted_list(SCOPES)); got `$scope`"))
         return new{N}(valid_tag(tag), string(scope), size)
     end
 end

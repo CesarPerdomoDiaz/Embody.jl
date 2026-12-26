@@ -13,7 +13,7 @@ vectors too: `Mux((3,), ())` joins a 3-vector and a scalar into a 4-vector.
 
 Ports: inputs `in1`, `in2`, … and output `out`.
 """
-struct Mux{S<:Tuple} <: AbstractBlock
+struct Mux{S <: Tuple} <: AbstractBlock
     sizes::S
 
     Mux(sizes::Dims...) = new{typeof(sizes)}(check_part_sizes("Mux", sizes))
@@ -43,7 +43,7 @@ Splits a vector into parts, the reverse of [`Mux`](@ref). `Demux(3)` splits a
 
 Ports: input `in` and outputs `out1`, `out2`, ….
 """
-struct Demux{S<:Tuple} <: AbstractBlock
+struct Demux{S <: Tuple} <: AbstractBlock
     sizes::S
 
     Demux(sizes::Dims...) = new{typeof(sizes)}(check_part_sizes("Demux", sizes))

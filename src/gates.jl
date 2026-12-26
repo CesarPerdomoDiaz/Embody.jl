@@ -17,7 +17,7 @@ end
 Gate(runs, resets_states) = Gate(runs, resets_states, [], false, false, true, false, 0.0)
 is_triggered(g::Gate) = g.runs in (:rising, :falling, :either)
 
-always_on() = (g = Gate(:always, false); g.on = g.active = true; g)
+always_on() = (g = Gate(:always, false); g.on =  g.active = true ; g)
 
 # In the flat model, this block takes the place of the subsystem's own port.
 struct GateControl <: AbstractBlock
@@ -46,7 +46,7 @@ What cannot run where it is, as pairs of a block's name and the reason. A trigge
 subsystem runs at single moments, so nothing in it can depend on the time between them.
 """
 function misplaced_blocks(flat)
-    found = Pair{String,String}[]
+    found = Pair{String, String}[]
     for (i, b) in enumerate(flat.blocks)
         triggered, k = false, i
         while haskey(flat.gates, k)
@@ -55,11 +55,16 @@ function misplaced_blocks(flat)
         end
         rate = sample_time(b)
         if rate isa Triggered
-            triggered || push!(found, flat.names[i] => "a sample time of 0 works only inside a triggered subsystem")
+            triggered ||
+                push!(found, flat.names[i] => "a sample time of 0 works only inside a triggered subsystem")
         elseif triggered && rate isa Periodic
-            push!(found, flat.names[i] => "it has its own sample time, so it cannot be inside a triggered subsystem; " *
-                "a `UnitDelay` with a sample time of 0 runs at each trigger")
-        elseif triggered && !(isempty(initial_continuous(b)) && isempty(initial_discrete(b)) && largest_step(b) == Inf)
+            push!(found,
+                flat.names[i] =>
+                    "it has its own sample time, so it cannot be inside a triggered subsystem; " *
+                    "a `UnitDelay` with a sample time of 0 runs at each trigger")
+        elseif triggered &&
+               !(isempty(initial_continuous(b)) && isempty(initial_discrete(b)) &&
+                 largest_step(b) == Inf)
             push!(found, flat.names[i] => "it works continuously, so it cannot be inside a triggered subsystem")
         end
     end

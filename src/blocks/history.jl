@@ -17,7 +17,8 @@ struct Derivative{N} <: AbstractBlock
     size::Dims{N}
 
     function Derivative(filter::Real = 0.01; size::Dims{N} = ()) where {N}
-        isfinite(filter) && filter > 0 || throw(ArgumentError("the filter time must be positive, got $filter"))
+        isfinite(filter) && filter > 0 ||
+            throw(ArgumentError("the filter time must be positive, got $filter"))
         return new{N}(filter, size)
     end
 end
@@ -65,7 +66,7 @@ initial_discrete(b::RateLimiter) = zeros(1 + 2 * prod(b.size))
 function start!(x, z, b::RateLimiter, u, t)
     z[1] = t
     for k in 1:prod(b.size)
-        z[2k], z[2k+1] = u[1][k], 0
+        z[2k], z[2k + 1] = u[1][k], 0
     end
 end
 
@@ -88,18 +89,19 @@ resume!(z, ::RateLimiter, time_off) = (z[1] += time_off; nothing)
 
 condition_count(b::RateLimiter) = prod(b.size)
 function limited(b::RateLimiter, z, k, u, t)
-    t > z[1] || return z[2k+1] > 0      # no time has passed, so nothing has changed
+    t > z[1] || return z[2k + 1] > 0      # no time has passed, so nothing has changed
     low, high = reach(b, z, k, t)
     return !(low <= u[1][k] <= high)
 end
-conditions!(on, b::RateLimiter, x, z, u, t) =
+function conditions!(on, b::RateLimiter, x, z, u, t)
     (foreach(k -> on[k] = limited(b, z, k, u, t), eachindex(on)); nothing)
+end
 
 function accept!(z, b::RateLimiter, x, u, t)
     for k in 1:prod(b.size)
         now_limited = limited(b, z, k, u, t)
         z[2k] = clamp(u[1][k], reach(b, z, k, t)...)
-        z[2k+1] = now_limited
+        z[2k + 1] = now_limited
     end
     z[1] = t
     return nothing
@@ -119,8 +121,9 @@ struct TimeDelay{V} <: AbstractBlock
     delay::Float64
     x0::V
 
-    function TimeDelay(delay::Real; x0::Union{Real,AbstractArray{<:Real}} = 0.0)
-        isfinite(delay) && delay > 0 || throw(ArgumentError("the delay must be positive, got $delay"))
+    function TimeDelay(delay::Real; x0::Union{Real, AbstractArray{<:Real}} = 0.0)
+        isfinite(delay) && delay > 0 ||
+            throw(ArgumentError("the delay must be positive, got $delay"))
         v = parameter(x0)
         return new{typeof(v)}(delay, v)
     end
@@ -134,9 +137,9 @@ largest_step(b::TimeDelay) = b.delay
 # Memory: a list of entries, each holding a time, the number of jumps so far, and the
 # input. A jump has two entries with the same time.
 entry_length(b::TimeDelay) = 2 + length(b.x0)
-entry_time(b, z, k) = z[(k-1)*entry_length(b)+1]
-entry_jumps(b, z, k) = z[(k-1)*entry_length(b)+2]
-entry_value(b, z, k, i) = z[(k-1)*entry_length(b)+2+i]
+entry_time(b, z, k) = z[(k - 1) * entry_length(b) + 1]
+entry_jumps(b, z, k) = z[(k - 1) * entry_length(b) + 2]
+entry_value(b, z, k, i) = z[(k - 1) * entry_length(b) + 2 + i]
 
 function accept!(z, b::TimeDelay, x, u, t)
     n = length(z) ÷ entry_length(b)
@@ -189,7 +192,7 @@ function outputs!(y, b::TimeDelay, x, z, u, t)
             weight = 1.0
             for other in from:to
                 other == j || (weight *= (past - entry_time(b, z, other)) /
-                    (entry_time(b, z, j) - entry_time(b, z, other)))
+                           (entry_time(b, z, j) - entry_time(b, z, other)))
             end
             # Adding differences keeps a constant signal exactly constant.
             total += weight * (entry_value(b, z, j, i) - entry_value(b, z, k, i))
@@ -231,20 +234,22 @@ initial_continuous(b::SmoothDelay) = [v for y in b.x0 for v in (y, 6y / b.delay)
 function outputs!(y, ::SmoothDelay, x, z, u, t)
     for k in eachindex(y[1])
         i = LinearIndices(y[1])[k]
-        y[1][k] = x[2i-1]
+        y[1][k] = x[2i - 1]
     end
 end
 function derivatives!(dx, b::SmoothDelay, x, z, u, t)
     T = b.delay
     for i in 1:length(b.x0)
-        y, w, input = x[2i-1], x[2i], u[1][i]
-        dx[2i-1] = w - (4y + 2input) / T
+        y, w, input = x[2i - 1], x[2i], u[1][i]
+        dx[2i - 1] = w - (4y + 2input) / T
         dx[2i] = 6 * (input - y) / T^2
     end
 end
 
-save_state(b::TimeDelay, x, z, y, u) =
-    [v for (now, input) in zip(y[1], u[1]) for v in (now, (4now + 2input) / b.delay)], Float64[]
+function save_state(b::TimeDelay, x, z, y, u)
+    [v for (now, input) in zip(y[1], u[1]) for v in (now, (4now + 2input) / b.delay)],
+    Float64[]
+end
 
 # One entry in the memory: the output as it was when the run began.
 function restore_state!(x, z, b::TimeDelay, saved_x, saved_z, t)

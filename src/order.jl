@@ -26,6 +26,7 @@ function find_order(m::Model)
     needs = [feedthrough_sources(m, i) for i in 1:n]
     needed_by = [Int[] for _ in 1:n]
     for i in 1:n, j in needs[i]
+
         push!(needed_by[j], i)
     end
 
@@ -46,7 +47,8 @@ end
 # Numbers of the blocks whose outputs block `i` needs before it can run.
 function feedthrough_sources(m::Model, i)
     ft = feedthrough(m.blocks[i])
-    found = Int[m.sources[(i, p)][1] for p in eachindex(ft) if ft[p] && haskey(m.sources, (i, p))]
+    found = Int[m.sources[(i, p)][1]
+                for p in eachindex(ft) if ft[p] && haskey(m.sources, (i, p))]
     haskey(m.gates, i) && push!(found, m.gates[i])      # whether it runs at all
     return unique!(found)
 end
@@ -69,5 +71,5 @@ end
 function describe_loop(m::Model, loop)
     text = join(("`$(m.names[i])`" for i in [loop; loop[1]]), " → ")
     return "algebraic loop: $text. Each output depends immediately on the one before, " *
-        "so none can be computed first. Rearrange the equations, or add a delay or lag to the loop"
+           "so none can be computed first. Rearrange the equations, or add a delay or lag to the loop"
 end

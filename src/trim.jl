@@ -14,11 +14,11 @@ Use it as `simulate(m; from = point, stop = 5)` or `linearise(m, inputs, outputs
 """
 struct OperatingPoint
     time::Float64
-    states::Dict{String,NTuple{2,Vector{Float64}}}    # block => continuous and discrete
+    states::Dict{String, NTuple{2, Vector{Float64}}}    # block => continuous and discrete
     free::Vector{String}                              # signals that `trim` chose
-    offsets::Dict{String,Vector{Float64}}             # what it added to each of them
-    held::Dict{String,Vector{Float64}}                # outputs of blocks that were not running
-    signals::Dict{String,Union{Float64,Array{Float64}}}
+    offsets::Dict{String, Vector{Float64}}             # what it added to each of them
+    held::Dict{String, Vector{Float64}}                # outputs of blocks that were not running
+    signals::Dict{String, Union{Float64, Array{Float64}}}
     converged::Bool
     report::String
 end
@@ -57,9 +57,10 @@ of [`simulate`](@ref). To find a steady state directly, use [`findop`](@ref) or 
 """
 function operating_point(m::Model; time::Real, from = nothing, options...)
     _, c, driven = run_simulation(m; options..., from, stop = time, save = String[])
-    states = Dict(name => map(v -> Vector{Float64}(v), save_state(r.block, r.x, r.z, r.y, r.u))
-        for (name, r) in zip(c.names, c.runners))
-    offsets = from === nothing ? Dict{String,Vector{Float64}}() : copy(from.offsets)
+    states = Dict(name =>
+                      map(v -> Vector{Float64}(v), save_state(r.block, r.x, r.z, r.y, r.u))
+    for (name, r) in zip(c.names, c.runners))
+    offsets = from === nothing ? Dict{String, Vector{Float64}}() : copy(from.offsets)
     # An Inport on its own is 0, so what it had here must be added to it.
     for name in driven
         clear_offset!(offsets, c, name)
@@ -73,13 +74,19 @@ function clear_offset!(offsets, c, name)
     filter!(((other, _),) -> find_signal(c, other).range != slot.range, offsets)
 end
 
-make_point(c, time, states, free, offsets; converged = true, report = "") = OperatingPoint(time,
-    filter(((_, (x, z)),) -> !(isempty(x) && isempty(z)), states), free, offsets,
-    Dict(name => c.signals[r.range] for (name, r) in zip(c.names, c.runners) if !r.gate.active),
-    Dict(name => (v = c.signals[slot.range]; slot.size == () ? only(v) : reshape(v, slot.size)) for (name, slot) in c.slots), converged, report)
+function make_point(c, time, states, free, offsets; converged = true, report = "")
+    OperatingPoint(time,
+        filter(((_, (x, z)),) -> !(isempty(x) && isempty(z)), states), free, offsets,
+        Dict(name => c.signals[r.range]
+        for (name, r) in zip(c.names, c.runners) if !r.gate.active),
+        Dict(name => (v = c.signals[slot.range];
+                 slot.size == () ? only(v) : reshape(v, slot.size))
+        for (name, slot) in c.slots), converged, report)
+end
 
 # Put a compiled model at an operating point, for a run or for analysis from time t.
-function restore_point!(c::CompiledModel, p::OperatingPoint, t; saved = false, except = String[])
+function restore_point!(
+        c::CompiledModel, p::OperatingPoint, t; saved = false, except = String[])
     for (name, r) in zip(c.names, c.runners)
         x, z = get(p.states, name, (nothing, nothing))
         x === nothing && continue
@@ -87,14 +94,16 @@ function restore_point!(c::CompiledModel, p::OperatingPoint, t; saved = false, e
         if saved || r.block === linear_form(r.block)
             length(x) == length(r.x) && length(z) == length(r.z) || throw(ArgumentError(
                 "the operating point does not fit block `$name`; was the model changed?"))
-            copyto!(r.x, x); copyto!(r.z, z)
+            copyto!(r.x, x)
+            copyto!(r.z, z)
         else
             restore_state!(r.x, r.z, r.block, x, z, t)
         end
     end
     for (name, r) in zip(c.names, c.runners)
         held = get(p.held, name, nothing)
-        held !== nothing && length(held) == length(r.range) && (c.kept[r.range] = c.signals[r.range] = held)
+        held !== nothing && length(held) == length(r.range) &&
+            (c.kept[r.range] = c.signals[r.range] = held)
     end
     offsets = copy(p.offsets)
     foreach(name -> clear_offset!(offsets, c, name), except)
@@ -117,7 +126,8 @@ function jacobian(f, v, conditions)
     f0, on = copy(f(v)), copy(conditions())
     result, switching = zeros(length(f0), length(v)), Int[]
     trial = copy(v)
-    at(k, change) = (trial[k] = v[k] + change; value = copy(f(trial)); same = conditions() == on; trial[k] = v[k]; (value, same))
+    at(k, change) = (trial[k] = v[k] + change; value = copy(f(trial));
+        same = conditions() == on; trial[k] = v[k]; (value, same))
     for k in eachindex(v)
         h = max(1e-5, 7e-4 * abs(v[k]))
         for attempt in 1:4
@@ -153,15 +163,25 @@ end
 # What they would be after a sample. The states themselves do not change.
 function next_sampled_states(c)
     for r in sampled_runners(c)
-        r.gate.active ? update!(r.znext, r.block, r.x, r.z, r.u, r.clock[]) : copyto!(r.znext, r.z)
+        r.gate.active ? update!(r.znext, r.block, r.x, r.z, r.u, r.clock[]) :
+        copyto!(r.znext, r.z)
     end
     return reduce(vcat, (r.znext for r in sampled_runners(c)); init = Float64[])
 end
 
 element_names(name, n) = n == 1 ? [name] : ["$name[$k]" for k in 1:n]
-continuous_names(c) = (found = [(first(parentindices(r.x)[1]), element_names(name, length(r.x))) for (name, r) in zip(c.names, c.runners) if !isempty(r.x)];
-    reduce(vcat, last.(sort!(found)); init = String[]))
-sampled_names(c) = reduce(vcat, (element_names(name, length(r.z)) for (name, r) in zip(c.names, c.runners) if r.every > 0); init = String[])
+function continuous_names(c)
+    (
+        found = [(first(parentindices(r.x)[1]), element_names(name, length(r.x)))
+                 for (name, r) in zip(c.names, c.runners) if !isempty(r.x)];
+        reduce(vcat, last.(sort!(found)); init = String[]))
+end
+function sampled_names(c)
+    reduce(vcat,
+        (element_names(name, length(r.z))
+        for (name, r) in zip(c.names, c.runners) if r.every > 0);
+        init = String[])
+end
 
 # ---- Trim ----
 
@@ -190,7 +210,8 @@ simulate(m; from = p, stop = 10)       # the free signals keep these values
 In a run from the point, a free signal is moved by a constant amount, so a later `Step`
 in it still has its effect.
 """
-function trim(m::Model; free = [], targets = [], moving = [], time::Real = 0.0, guess = nothing)
+function trim(
+        m::Model; free = [], targets = [], moving = [], time::Real = 0.0, guess = nothing)
     c = compile(m; form = linear_form)
     if guess !== nothing
         restore_point!(c, guess, time; saved = true)
@@ -201,11 +222,15 @@ function trim(m::Model; free = [], targets = [], moving = [], time::Real = 0.0, 
 
     names, slots, values = String[], SignalSlot[], Float64[]
     for entry in free
-        name, first_value = entry isa Pair ? (String(entry[1]), entry[2]) : (String(entry), nothing)
+        name, first_value = entry isa Pair ? (String(entry[1]), entry[2]) :
+                            (String(entry), nothing)
         slot = find_signal(c, name)
-        any(s -> !isdisjoint(s.range, slot.range), slots) && throw(ArgumentError("`$name` is listed as free twice"))
-        push!(names, name); push!(slots, slot)
-        append!(values, first_value === nothing ? c.signals[slot.range] : fit_value(name, slot, first_value))
+        any(s -> !isdisjoint(s.range, slot.range), slots) &&
+            throw(ArgumentError("`$name` is listed as free twice"))
+        push!(names, name)
+        push!(slots, slot)
+        append!(values, first_value === nothing ? c.signals[slot.range] :
+                        fit_value(name, slot, first_value))
     end
     wanted = map(collect(targets)) do (name, value)
         slot = find_signal(c, name)
@@ -215,14 +240,16 @@ function trim(m::Model; free = [], targets = [], moving = [], time::Real = 0.0, 
     state_names, z_names = continuous_names(c), sampled_names(c)
     known = Set([c.names; state_names; z_names])
     for name in moving
-        name in known || throw(ArgumentError("`moving`: there is no block or state named `$name`"))
+        name in known ||
+            throw(ArgumentError("`moving`: there is no block or state named `$name`"))
     end
     steady(name) = !(name in moving || replace(name, r"\[\d+\]$" => "") in moving)
     start = [c.x; sampled_states(c); values]
     v, problems = solve_point(c, Float64(time), collect(zip(names, slots)), wanted, start;
         steady = [steady.(state_names); steady.(z_names)])
-    isempty(problems) || throw(ArgumentError("no steady point was found near the start: $(join(problems, ", ")). " *
-        "Allow more signals to be `free`, list states that need not be steady in `moving`, or give a better `guess`"))
+    isempty(problems) ||
+        throw(ArgumentError("no steady point was found near the start: $(join(problems, ", ")). " *
+                            "Allow more signals to be `free`, list states that need not be steady in `moving`, or give a better `guess`"))
     states, offsets = finish_point(c, Float64(time), collect(zip(names, slots)), v)
     return make_point(c, Float64(time), states, names, offsets)
 end
@@ -244,7 +271,7 @@ function place_values!(c, time, free, v)
     for r in c.runners
         isempty(r.x) || limit_state!(view(x, parentindices(r.x)[1]), r.block)
     end
-    set_sampled_states!(c, view(v, nx+1:nx+nz))
+    set_sampled_states!(c, view(v, (nx + 1):(nx + nz)))
     foreach(r -> empty!(r.changes), c.runners)
     from = nx + nz
     for (_, slot) in free
@@ -262,21 +289,26 @@ only from `lower` to `upper`. Returns the numbers, and a list of what is still w
 function solve_point(c, time, free, wanted, start; steady, fixed = falses(length(start)),
         lower = fill(-Inf, length(start)), upper = fill(Inf, length(start)))
     nx = length(c.x)
-    steady_x, steady_z = findall(steady[1:nx]), findall(steady[nx+1:end])
-    v = [fixed[k] ? start[k] : clamp(start[k], lower[k], upper[k]) for k in eachindex(start)]
+    steady_x, steady_z = findall(steady[1:nx]), findall(steady[(nx + 1):end])
+    v = [fixed[k] ? start[k] : clamp(start[k], lower[k], upper[k])
+         for k in eachindex(start)]
     open = findall(.!fixed .& (lower .< upper))
     function evaluate(some)
         v[open] = some
         place_values!(c, time, free, v)
-        errors = [c.dx[steady_x]; (next_sampled_states(c).-sampled_states(c))[steady_z]]
+        errors = [c.dx[steady_x]; (next_sampled_states(c) .- sampled_states(c))[steady_z]]
         for w in wanted, (i, lo, hi) in zip(w.slot.range, w.lower, w.upper)
+
             push!(errors, outside(c.signals[i], lo, hi))
         end
         return errors
     end
-    found, errors, solved = search(evaluate, v[open], () -> current_conditions(c), lower[open], upper[open])
+    found, errors, solved = search(
+        evaluate, v[open], () -> current_conditions(c), lower[open], upper[open])
     v[open] = found
-    return v, solved ? String[] : describe_errors(errors, continuous_names(c)[steady_x], sampled_names(c)[steady_z], wanted)
+    return v,
+    solved ? String[] :
+    describe_errors(errors, continuous_names(c)[steady_x], sampled_names(c)[steady_z], wanted)
 end
 
 # Leave the model at the point. Returns its states, and what must be added to each free
@@ -285,7 +317,7 @@ function finish_point(c, time, free, v)
     x = place_values!(c, time, free, v)
     found = [c.signals[slot.range] for (_, slot) in free]
     foreach(r -> empty!(r.changes), c.runners)
-    offsets = Dict{String,Vector{Float64}}()
+    offsets = Dict{String, Vector{Float64}}()
     for ((name, slot), value) in zip(free, found)
         # Earlier ones are applied first, in case this signal depends on them.
         evaluate_outputs!(c, x, time)
@@ -293,11 +325,14 @@ function finish_point(c, time, free, v)
         change_signal!(c, slot, offsets[name]; replace = false)
     end
     evaluate_derivatives!(similar(x), c, x, time)
-    return Dict(name => (Vector{Float64}(r.x), copy(r.z)) for (name, r) in zip(c.names, c.runners)), offsets
+    return Dict(name => (Vector{Float64}(r.x), copy(r.z))
+    for (name, r) in zip(c.names, c.runners)),
+    offsets
 end
 
 function fit_value(name, slot, value)
-    value isa Union{Real,AbstractArray{<:Real}} && size(value) == slot.size && all(isfinite, value) || throw(ArgumentError(
+    value isa Union{Real, AbstractArray{<:Real}} && size(value) == slot.size &&
+    all(isfinite, value) || throw(ArgumentError(
         "the value for `$name` must be a $(describe_size(slot.size)); got $value"))
     return Float64[value...]
 end
@@ -323,12 +358,17 @@ function search(evaluate, v, conditions, lower, upper)
         all(isfinite, J) || throw(UndefinedPoint())
         return J .* scale'
     end
-    problem = NonlinearLeastSquaresProblem(NonlinearFunction{false}(f; jac = slopes), v ./ scale;
+    problem = NonlinearLeastSquaresProblem(
+        NonlinearFunction{false}(f; jac = slopes), v ./ scale;
         lb = lower ./ scale, ub = upper ./ scale)
     best, least = nothing, Inf
     for method in SEARCH_METHODS
         found = try
-            clamp.(solve(problem, method; abstol = 1e-12, reltol = 1e-14, maxiters = 200).u .* scale, lower, upper)
+            clamp.(
+                solve(problem, method; abstol = 1e-12, reltol = 1e-14, maxiters = 200).u .*
+                scale,
+                lower,
+                upper)
         catch e
             e isa UndefinedPoint || rethrow()
             continue
@@ -349,12 +389,17 @@ end
 
 # The largest errors, in words.
 function describe_errors(errors, state_names, z_names, wanted)
-    lines = [["`$name` still changes at $(short(e)) per second" for (name, e) in zip(state_names, errors)];
-        ["`$name` still changes by $(short(e)) at each sample" for (name, e) in zip(z_names, errors[length(state_names)+1:end])]]
+    lines = [["`$name` still changes at $(short(e)) per second"
+              for (name, e) in zip(state_names, errors)];
+             ["`$name` still changes by $(short(e)) at each sample"
+              for (name, e) in zip(z_names, errors[(length(state_names) + 1):end])]]
     from = length(lines)
     for w in wanted, k in eachindex(w.lower)
+
         e = errors[from += 1]
-        push!(lines, w.lower[k] == w.upper[k] ? "`$(w.name)` misses its target by $(short(e))" : "`$(w.name)` is outside its limits by $(short(e))")
+        push!(lines,
+            w.lower[k] == w.upper[k] ? "`$(w.name)` misses its target by $(short(e))" :
+            "`$(w.name)` is outside its limits by $(short(e))")
     end
     worst = sortperm(errors; by = abs, rev = true)
     worst = filter(k -> abs(errors[k]) > 1e-9, worst[1:min(3, end)])

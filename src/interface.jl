@@ -28,7 +28,8 @@ struct Port{N}
     frame::String
     bus::String
 
-    function Port(name::Symbol; size::Dims{N} = (), unit = "", frame = "", bus = "") where {N}
+    function Port(
+            name::Symbol; size::Dims{N} = (), unit = "", frame = "", bus = "") where {N}
         N <= 2 || throw(ArgumentError(
             "port `$name` has $N dimensions; signals are scalars, vectors or matrices"))
         all(>(0), size) || throw(ArgumentError(

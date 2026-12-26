@@ -35,10 +35,12 @@ A file is replaced only if `generate_c` wrote it. Test the code on your hardware
 function generate_c(m::Model, subsystem = nothing; folder::AbstractString = ".", name = nothing)
     code = c_code(m, subsystem; name)
     isdir(folder) || throw(ArgumentError("there is no folder $(repr(folder))"))
-    files = [joinpath(folder, code.name * ending) => text for (ending, text) in ((".h", code.header), (".c", code.source))]
+    files = [joinpath(folder, code.name * ending) => text
+             for (ending, text) in ((".h", code.header), (".c", code.source))]
     for (path, _) in files
-        ispath(path) && !(isfile(path) && startswith(read(path, String), C_MARK)) && throw(ArgumentError(
-            "$(repr(path)) was not written by generate_c, so it is not replaced; choose another `name` or `folder`"))
+        ispath(path) && !(isfile(path) && startswith(read(path, String), C_MARK)) &&
+            throw(ArgumentError(
+                "$(repr(path)) was not written by generate_c, so it is not replaced; choose another `name` or `folder`"))
     end
     foreach(((path, text),) -> write(path, text), files)
     return first.(files)
@@ -62,9 +64,9 @@ struct CCode
     name::String
     header::String
     source::String
-    inputs::Vector{Pair{String,CSignal}}        # name of the block => field
-    outputs::Vector{Pair{String,CSignal}}
-    period::Union{Nothing,Rational{Int}}
+    inputs::Vector{Pair{String, CSignal}}        # name of the block => field
+    outputs::Vector{Pair{String, CSignal}}
+    period::Union{Nothing, Rational{Int}}
 end
 
 # ---- Text ----
@@ -105,7 +107,9 @@ const C_USED = Set(split("""s u y k i j c next rate wanted slope positive restar
 
 # A name that is valid in C and C++, and not in `taken`, to which it is added.
 function c_name(text, taken = Set{String}())
-    name = join(isascii(c) && (isletter(c) || isdigit(c)) || c == '_' ? c : c in "/. -" ? '_' : "u" * string(UInt32(c); base = 16) for c in string(text))
+    name = join(isascii(c) && (isletter(c) || isdigit(c)) || c == '_' ? c :
+                c in "/. -" ? '_' : "u" * string(UInt32(c); base = 16)
+    for c in string(text))
     startswith(name, r"[A-Za-z]") || (name = "x" * name)
     base, n = name in C_WORDS ? name * "_" : name, 1
     name = base
@@ -205,7 +209,8 @@ const C_HELPERS = [
             return left + (right - left) * along;
         }
         """]
-const HELPER_NEEDS = Dict("look_up" => ["find_interval", "clamp"], "look_up_2d" => ["find_interval", "clamp"])
+const HELPER_NEEDS = Dict("look_up" => ["find_interval", "clamp"], "look_up_2d" =>
+    ["find_interval", "clamp"])
 
 # The name of a helper function, which will be included.
 function helper(w::CWriter, name)
@@ -220,13 +225,17 @@ function c_table(w::CWriter, block, what, values)
     numbers = c_number.(vec(collect(values)))
     print(w.tables, "static const double $name[$(length(numbers))] = {")
     for (k, part) in enumerate(Iterators.partition(numbers, 8))
-        print(w.tables, k == 1 && length(numbers) <= 8 ? "" : "\n    ", join(part, ", "), length(numbers) <= 8 ? "" : ",")
+        print(w.tables, k == 1 && length(numbers) <= 8 ? "" : "\n    ",
+            join(part, ", "), length(numbers) <= 8 ? "" : ",")
     end
     println(w.tables, length(numbers) <= 8 ? "};" : "\n};")
     return name
 end
 
-limited(w, v, b) = b.lower == -Inf && b.upper == Inf ? v : "$(helper(w, "clamp"))($v, $(c_number(b.lower)), $(c_number(b.upper)))"
+function limited(w, v, b)
+    b.lower == -Inf && b.upper == Inf ? v :
+    "$(helper(w, "clamp"))($v, $(c_number(b.lower)), $(c_number(b.upper)))"
+end
 
 # Declare an output and give it a value. `value` turns an index into the C for that element.
 function define(w::CWriter, y::CSignal, value)
@@ -234,7 +243,9 @@ function define(w::CWriter, y::CSignal, value)
     declare(w, y)
     each(w, y, value)
 end
-declare(w::CWriter, y::CSignal) = y.declared || line(w, "double $(y.name)$(y.size == () ? "" : "[$(c_length(y))]");")
+function declare(w::CWriter, y::CSignal)
+    y.declared || line(w, "double $(y.name)$(y.size == () ? "" : "[$(c_length(y))]");")
+end
 # Keep a compiler from warning that a variable is not used.
 ignore(w::CWriter, v::CSignal) = occursin("->", v.name) || line(w, "(void)$(v.name);")
 function each(w::CWriter, y::CSignal, value; indent = "")
@@ -242,11 +253,16 @@ function each(w::CWriter, y::CSignal, value; indent = "")
     line(w, indent, "for (int k = 0; k < $(c_length(y)); k++)")
     line(w, indent, "    $(at(y)) = $(value("k"));")
 end
-define_zero(w::CWriter, y::CSignal) = y.declared ? each(w, y, _ -> "0.0") :
-    line(w, y.size == () ? "double $(y.name) = 0.0;" : "double $(y.name)[$(c_length(y))] = {0.0};")
+function define_zero(w::CWriter, y::CSignal)
+    y.declared ? each(w, y, _ -> "0.0") :
+    line(w, y.size == () ? "double $(y.name) = 0.0;" :
+            "double $(y.name)[$(c_length(y))] = {0.0};")
+end
 
-copy_part(w, to, to_offset, from, from_offset, count) = for k in 0:count-1
-    line(w, "$(at(to, to_offset + k)) = $(at(from, from_offset + k));")
+function copy_part(w, to, to_offset, from, from_offset, count)
+    for k in 0:(count - 1)
+        line(w, "$(at(to, to_offset + k)) = $(at(from, from_offset + k));")
+    end
 end
 
 "A sum such as `0.5 * a - 2.0 * b`, without the parts that are 0."
@@ -255,7 +271,8 @@ function c_sum(terms)
     for (factor, value) in terms
         iszero(factor) && continue
         size = abs(factor) == 1 ? value : "$(c_number(abs(factor))) * $value"
-        text *= isempty(text) ? (factor < 0 ? "-" : "") * size : (factor < 0 ? " - " : " + ") * size
+        text *= isempty(text) ? (factor < 0 ? "-" : "") * size :
+                (factor < 0 ? " - " : " + ") * size
     end
     return isempty(text) ? "0.0" : text
 end
@@ -264,59 +281,99 @@ end
 
 # Why there can be no C code for a block, or `nothing`.
 c_obstacle(b::AbstractBlock) = "a $(nameof(typeof(b))) cannot be written as C code yet"
-c_obstacle(b::Union{Constant,Gain,Sum,Product,Saturation,Mux,Demux,ZeroOrderHold,UnitDelay,DiscreteIntegrator,
-    DiscreteTransferFunction,DiscreteStateSpace,LowPassFilter{Periodic},PID{Periodic},BusCreator,BusSelector,Selector,
-    Compare,Logic,Switch,DeadZone,Lookup1D,Lookup2D,ElementFunction,MinMax,DotProduct,CrossProduct,Inport,Outport,GateControl,GateOutput}) = nothing
+function c_obstacle(b::Union{Constant, Gain, Sum, Product, Saturation, Mux,
+        Demux, ZeroOrderHold, UnitDelay, DiscreteIntegrator,
+        DiscreteTransferFunction, DiscreteStateSpace, LowPassFilter{Periodic},
+        PID{Periodic}, BusCreator, BusSelector, Selector,
+        Compare, Logic, Switch, DeadZone, Lookup1D, Lookup2D, ElementFunction, MinMax,
+        DotProduct, CrossProduct, Inport, Outport, GateControl, GateOutput})
+    nothing
+end
 c_obstacle(::Integrator) = "an Integrator is continuous; use a DiscreteIntegrator"
-c_obstacle(::TransferFunction) = "a TransferFunction is continuous; use a DiscreteTransferFunction"
+function c_obstacle(::TransferFunction)
+    "a TransferFunction is continuous; use a DiscreteTransferFunction"
+end
 c_obstacle(::StateSpace) = "a StateSpace is continuous; use a DiscreteStateSpace"
-c_obstacle(::Union{PID,LowPassFilter}) = "it is continuous; give it a sample time"
-c_obstacle(::Derivative) = "a Derivative is continuous; use a DiscreteTransferFunction, or the derivative part of a sampled PID"
+c_obstacle(::Union{PID, LowPassFilter}) = "it is continuous; give it a sample time"
+function c_obstacle(::Derivative)
+    "a Derivative is continuous; use a DiscreteTransferFunction, or the derivative part of a sampled PID"
+end
 c_obstacle(::TimeDelay) = "a TimeDelay is continuous; use a UnitDelay"
-c_obstacle(::RateLimiter) = "a RateLimiter works continuously, and cannot be written as C code yet"
-c_obstacle(::Union{Step,Clock,Sine}) = "it depends on the time, which the code does not know; use an Inport instead"
-c_obstacle(::JuliaFunction) = "a JuliaFunction can hold any Julia code, so it cannot be written as C; build it from other blocks"
-c_obstacle(b::Formula) = any(uses_time, b.nodes) ? "its formula uses the time `t`, which the code does not know; use an Inport instead" : nothing
+function c_obstacle(::RateLimiter)
+    "a RateLimiter works continuously, and cannot be written as C code yet"
+end
+function c_obstacle(::Union{Step, Clock, Sine})
+    "it depends on the time, which the code does not know; use an Inport instead"
+end
+function c_obstacle(::JuliaFunction)
+    "a JuliaFunction can hold any Julia code, so it cannot be written as C; build it from other blocks"
+end
+function c_obstacle(b::Formula)
+    any(uses_time, b.nodes) ?
+    "its formula uses the time `t`, which the code does not know; use an Inport instead" :
+    nothing
+end
 
 "States as pairs of an ending for the name and the first values, which are integers for a flag."
-c_states(::AbstractBlock) = Pair{String,Vector}[]
+c_states(::AbstractBlock) = Pair{String, Vector}[]
 c_outputs(w, ::Outport, name, y, u, z) = nothing        # written at the end
 c_update(w, ::AbstractBlock, name, y, u, z) = nothing
 
-c_outputs(w, b::Constant, name, y, u, z) = b.value isa Real ? define(w, y[1], _ -> c_number(b.value)) :
+function c_outputs(w, b::Constant, name, y, u, z)
+    b.value isa Real ? define(w, y[1], _ -> c_number(b.value)) :
     (table = c_table(w, name, "value", b.value); define(w, y[1], k -> "$table[$k]"))
+end
 
 function c_outputs(w, b::Gain, name, y, u, z)
     b.k isa Real && return define(w, y[1], k -> "$(c_number(b.k)) * $(at(u[1], k))")
     rows, columns = size(b.k)
     K, product = c_table(w, name, "gain", b.k), helper(w, "add_product")
     define_zero(w, y[1])
-    length(b.insize) == 1 && return line(w, "$product($(pointer_to(y[1])), $K, $rows, $columns, $(pointer_to(u[1])));")
+    length(b.insize) == 1 &&
+        return line(w, "$product($(pointer_to(y[1])), $K, $rows, $columns, $(pointer_to(u[1])));")
     line(w, "for (int c = 0; c < $(b.insize[2]); c++)")
     line(w, "    $product($(y[1].name) + $rows * c, $K, $rows, $columns, $(u[1].name) + $columns * c);")
 end
 
-c_outputs(w, b::Sum, name, y, u, z) =
+function c_outputs(w, b::Sum, name, y, u, z)
     define(w, y[1], k -> c_sum((plus ? 1 : -1, at(v, k)) for (plus, v) in zip(b.plus, u)))
-c_outputs(w, b::Product, name, y, u, z) = define(w, y[1], function (k)
-    text = b.multiply[1] ? at(u[1], k) : "1.0 / $(at(u[1], k))"
-    return text * join((multiply ? " * " : " / ") * at(v, k) for (multiply, v) in zip(b.multiply[2:end], u[2:end]))
-end)
-c_outputs(w, b::Saturation, name, y, u, z) = define(w, y[1], k -> limited(w, at(u[1], k), b))
-c_outputs(w, b::DeadZone, name, y, u, z) = define(w, y[1], k -> "$(at(u[1], k)) - $(limited(w, at(u[1], k), b))")
-c_outputs(w, ::Union{ZeroOrderHold,GateOutput}, name, y, u, z) = define(w, y[1], k -> at(u[1], k))
+end
+function c_outputs(w, b::Product, name, y, u, z)
+    define(w,
+        y[1],
+        function (k)
+            text = b.multiply[1] ? at(u[1], k) : "1.0 / $(at(u[1], k))"
+            return text * join((multiply ? " * " : " / ") * at(v, k)
+            for (multiply, v) in zip(b.multiply[2:end], u[2:end]))
+        end)
+end
+function c_outputs(w, b::Saturation, name, y, u, z)
+    define(w, y[1], k -> limited(w, at(u[1], k), b))
+end
+function c_outputs(w, b::DeadZone, name, y, u, z)
+    define(w, y[1], k -> "$(at(u[1], k)) - $(limited(w, at(u[1], k), b))")
+end
+function c_outputs(w, ::Union{ZeroOrderHold, GateOutput}, name, y, u, z)
+    define(w, y[1], k -> at(u[1], k))
+end
 
-const C_FUNCTIONS = Dict("abs" => v -> "fabs($v)", "round" => v -> "rint($v)", "square" => v -> "$v * $v", "reciprocal" => v -> "1.0 / $v")
-function c_outputs(w, b::Union{Trigonometry,MathFunction}, name, y, u, z)
+const C_FUNCTIONS = Dict("abs" => v -> "fabs($v)", "round" => v -> "rint($v)",
+    "square" => v -> "$v * $v", "reciprocal" => v -> "1.0 / $v")
+function c_outputs(w, b::Union{Trigonometry, MathFunction}, name, y, u, z)
     b.name == "sign" && helper(w, "sign_of")
-    f = b.name == "sign" ? v -> "sign_of($v)" : get(C_FUNCTIONS, b.name, (v...) -> "$(b.name)($(join(v, ", ")))")
+    f = b.name == "sign" ? v -> "sign_of($v)" :
+        get(C_FUNCTIONS, b.name, (v...) -> "$(b.name)($(join(v, ", ")))")
     define(w, y[1], k -> f((at(v, k) for v in u)...))
 end
 c_outputs(w, ::Abs, name, y, u, z) = define(w, y[1], k -> "fabs($(at(u[1], k)))")
 c_outputs(w, ::Sqrt, name, y, u, z) = define(w, y[1], k -> "sqrt($(at(u[1], k)))")
-c_outputs(w, b::MinMax, name, y, u, z) = (f = length(u) > 1 ? helper(w, b.largest ? "larger" : "smaller") : "";
-    define(w, y[1], k -> foldl((a, v) -> "$f($a, $v)", [at(v, k) for v in u])))
-c_outputs(w, b::DotProduct, name, y, u, z) = define(w, y[1], _ -> join(("$(at(u[1], k)) * $(at(u[2], k))" for k in 0:b.n-1), " + "))
+function c_outputs(w, b::MinMax, name, y, u, z)
+    (f = length(u) > 1 ? helper(w, b.largest ? "larger" : "smaller") : "";
+        define(w, y[1], k -> foldl((a, v) -> "$f($a, $v)", [at(v, k) for v in u])))
+end
+function c_outputs(w, b::DotProduct, name, y, u, z)
+    define(w, y[1], _ -> join(("$(at(u[1], k)) * $(at(u[2], k))" for k in 0:(b.n - 1)), " + "))
+end
 function c_outputs(w, ::CrossProduct, name, y, u, z)
     a, b = u
     declare(w, y[1])
@@ -325,27 +382,36 @@ function c_outputs(w, ::CrossProduct, name, y, u, z)
     end
 end
 
-c_outputs(w, b::Compare, name, y, u, z) = define(w, y[1], k -> "$(at(u[1], k)) $(b.operator) $(at(u[2], k)) ? 1.0 : 0.0")
+function c_outputs(w, b::Compare, name, y, u, z)
+    define(w, y[1], k -> "$(at(u[1], k)) $(b.operator) $(at(u[2], k)) ? 1.0 : 0.0")
+end
 function c_outputs(w, b::Logic, name, y, u, z)
     inputs = ["$(v.name) != 0.0" for v in u]
-    test = b.operator === :xor ? "(" * join(("($i)" for i in inputs), " + ") * ") % 2 == 1" :
-        b.operator in (:and, :nand) ? join(inputs, " && ") : join(inputs, " || ")
+    test = b.operator === :xor ?
+           "(" * join(("($i)" for i in inputs), " + ") * ") % 2 == 1" :
+           b.operator in (:and, :nand) ? join(inputs, " && ") : join(inputs, " || ")
     yes, no = b.operator in (:and, :or, :xor) ? ("1.0", "0.0") : ("0.0", "1.0")
     define(w, y[1], _ -> "$(length(u) > 1 && b.operator !== :xor ? "($test)" : test) ? $yes : $no")
 end
-c_outputs(w, b::Switch, name, y, u, z) =
+function c_outputs(w, b::Switch, name, y, u, z)
     define(w, y[1], k -> "$(u[2].name) >= $(c_number(b.threshold)) ? $(at(u[1], k)) : $(at(u[3], k))")
+end
 
 function c_outputs(w, b::Lookup1D, name, y, u, z)
     x, values = c_table(w, name, "x", b.x), c_table(w, name, "values", b.values)
-    define(w, y[1], k -> "$(helper(w, "look_up"))($x, $values, $(length(b.x)), $(at(u[1], k)), $(Int(b.extrapolate)))")
+    define(w,
+        y[1],
+        k -> "$(helper(w, "look_up"))($x, $values, $(length(b.x)), $(at(u[1], k)), $(Int(b.extrapolate)))")
 end
 function c_outputs(w, b::Lookup2D, name, y, u, z)
-    x, along, table = c_table(w, name, "x", b.x), c_table(w, name, "y", b.y), c_table(w, name, "table", b.table)
-    define(w, y[1], _ -> "$(helper(w, "look_up_2d"))($x, $(length(b.x)), $along, $(length(b.y)), $table, $(u[1].name), $(u[2].name), $(Int(b.extrapolate)))")
+    x, along, table = c_table(w, name, "x", b.x), c_table(w, name, "y", b.y),
+    c_table(w, name, "table", b.table)
+    define(w,
+        y[1],
+        _ -> "$(helper(w, "look_up_2d"))($x, $(length(b.x)), $along, $(length(b.y)), $table, $(u[1].name), $(u[2].name), $(Int(b.extrapolate)))")
 end
 
-function c_outputs(w, ::Union{Mux,BusCreator}, name, y, u, z)
+function c_outputs(w, ::Union{Mux, BusCreator}, name, y, u, z)
     declare(w, y[1])
     offset = 0
     for part in u
@@ -361,7 +427,9 @@ function take_parts(w, y, whole, offsets)
         copy_part(w, part, 0, whole, offset, c_length(part))
     end
 end
-c_outputs(w, b::Demux, name, y, u, z) = take_parts(w, y, u[1], cumsum([0; collect(Int, prod.(b.sizes))])[1:end-1])
+function c_outputs(w, b::Demux, name, y, u, z)
+    take_parts(w, y, u[1], cumsum([0; collect(Int, prod.(b.sizes))])[1:(end - 1)])
+end
 c_outputs(w, b::BusSelector, name, y, u, z) = take_parts(w, y, u[1], b.offsets)
 function c_outputs(w, b::Selector, name, y, u, z)
     y[1].size == () && return define(w, y[1], _ -> at(u[1], only(b.indices) - 1))
@@ -383,13 +451,21 @@ function c_update(w, b::LowPassFilter, name, y, u, z)
 end
 
 # Whether a signal has just become positive, or stopped, given a flag for whether it was.
-c_edge(kind, flag, input) = kind === :rising ? "$flag == 0 && $input > 0.0" : kind === :falling ? "$flag == 1 && !($input > 0.0)" :
+function c_edge(kind, flag, input)
+    kind === :rising ? "$flag == 0 && $input > 0.0" :
+    kind === :falling ? "$flag == 1 && !($input > 0.0)" :
     "$flag >= 0 && $flag != ($input > 0.0)"
+end
 
 # The flag is 1 while the reset signal is positive, 0 while not, and -1 before the first step.
-c_states(b::DiscreteIntegrator) = Pair{String,Vector}["" => initial_discrete(b)[1:end-1]; has_reset(b) ? ["was_positive" => Int8[-1]] : []]
+function c_states(b::DiscreteIntegrator)
+    Pair{String, Vector}["" => initial_discrete(b)[1:(end - 1)];
+                         has_reset(b) ? ["was_positive" => Int8[-1]] : []]
+end
 function c_outputs(w, b::DiscreteIntegrator, name, y, u, z)
-    total(k) = limited(w, c_sum([(1, at(z[1], k)); b.now == 0 ? [] : [(b.now, at(u[1], k))]]), b)
+    total(k) = limited(
+        w, c_sum([(1, at(z[1], k));
+                  b.now == 0 ? [] : [(b.now, at(u[1], k))]]), b)
     has_reset(b) || return define(w, y[1], total)
     flag, table = z[2].name, b.x0 isa Real ? "" : c_table(w, name, "start", b.x0)
     test = c_edge(b.reset, flag, u[2].name)
@@ -400,14 +476,22 @@ function c_update(w, b::DiscreteIntegrator, name, y, u, z)
     has_reset(b) && line(w, "$(z[2].name) = $(u[2].name) > 0.0;")
 end
 
-c_states(b::DiscreteTransferFunction) = isempty(b.system.a) ? Pair{String,Vector}[] : ["" => zeros(length(b.system.a))]
-c_outputs(w, b::DiscreteTransferFunction, name, y, u, z) = define(w, y[1], _ -> c_sum(
-    [[(c, at(z[1], k - 1)) for (k, c) in enumerate(b.system.c)]; b.system.d == 0 ? [] : [(b.system.d, u[1].name)]]))
+function c_states(b::DiscreteTransferFunction)
+    isempty(b.system.a) ? Pair{String, Vector}[] : ["" => zeros(length(b.system.a))]
+end
+function c_outputs(w, b::DiscreteTransferFunction, name, y, u, z)
+    define(w,
+        y[1],
+        _ -> c_sum(
+            [[(c, at(z[1], k - 1)) for (k, c) in enumerate(b.system.c)];
+             b.system.d == 0 ? [] : [(b.system.d, u[1].name)]]))
+end
 function c_update(w, b::DiscreteTransferFunction, name, y, u, z)
     a = b.system.a
     isempty(a) && return
     line(w, "{")
-    line(w, "    double first = ", c_sum([(1, u[1].name); [(-v, at(z[1], k - 1)) for (k, v) in enumerate(a)]]), ";")
+    line(w, "    double first = ",
+        c_sum([(1, u[1].name); [(-v, at(z[1], k - 1)) for (k, v) in enumerate(a)]]), ";")
     length(a) > 1 && line(w, "    for (int k = $(length(a) - 1); k > 0; k--)")
     length(a) > 1 && line(w, "        $(at(z[1])) = $(at(z[1], "k - 1"));")
     line(w, "    $(at(z[1], 0)) = first;")
@@ -420,7 +504,8 @@ function c_outputs(w, b::DiscreteStateSpace, name, y, u, z)
     product = helper(w, "add_product")
     define_zero(w, y[1])
     line(w, "$product($(pointer_to(y[1])), $(c_table(w, name, "C", b.system.C)), $p, $n, $(pointer_to(z[1])));")
-    b.system.direct && line(w, "$product($(pointer_to(y[1])), $(c_table(w, name, "D", b.system.D)), $p, $(size(b.system.D, 2)), $(pointer_to(u[1])));")
+    b.system.direct && line(w,
+        "$product($(pointer_to(y[1])), $(c_table(w, name, "D", b.system.D)), $p, $(size(b.system.D, 2)), $(pointer_to(u[1])));")
 end
 function c_update(w, b::DiscreteStateSpace, name, y, u, z)
     n, inputs = size(b.system.B)
@@ -432,11 +517,17 @@ function c_update(w, b::DiscreteStateSpace, name, y, u, z)
     line(w, "}")
 end
 
-c_states(b::PID{Periodic}) = Pair{String,Vector}[ending => zeros(prod(b.size)) for (ending, gain) in (("integral", b.ki), ("filter", b.kd)) if gain != 0]
+function c_states(b::PID{Periodic})
+    Pair{String, Vector}[ending => zeros(prod(b.size))
+                         for (ending, gain) in (("integral", b.ki), ("filter", b.kd))
+                         if gain != 0]
+end
 # For element k: the integral, the derivative part, and the output before limiting.
 function c_pid(b::PID, u, z, k)
-    slope = b.kd == 0 ? "" : "$(c_number(filter_gain(b))) * ($(c_sum([(b.kd, at(u[1], k))])) - $(at(z[end], k)))"
-    parts = filter(!isempty, [b.kp == 0 ? "" : c_sum([(b.kp, at(u[1], k))]), b.ki == 0 ? "" : at(z[1], k)])
+    slope = b.kd == 0 ? "" :
+            "$(c_number(filter_gain(b))) * ($(c_sum([(b.kd, at(u[1], k))])) - $(at(z[end], k)))"
+    parts = filter(!isempty, [
+        b.kp == 0 ? "" : c_sum([(b.kp, at(u[1], k))]), b.ki == 0 ? "" : at(z[1], k)])
     return slope, parts
 end
 function c_outputs(w, b::PID, name, y, u, z)
@@ -463,7 +554,8 @@ function c_update(w, b::PID, name, y, u, z)
                 line(w, "    rate += $(c_number(b.pull)) * ($(limited(w, "wanted", b)) - wanted);")
             elseif b.anti_windup == "clamping"
                 line(w, "    double wanted = $wanted;")
-                line(w, "    if (rate > 0.0 ? wanted > $(c_number(b.upper)) : wanted < $(c_number(b.lower))) rate = 0.0;")
+                line(w,
+                    "    if (rate > 0.0 ? wanted > $(c_number(b.upper)) : wanted < $(c_number(b.lower))) rate = 0.0;")
             end
         end
         line(w, "    $(at(z[1])) += $T * rate;")
@@ -479,7 +571,9 @@ uses_time(n::CallNode) = any(uses_time, n.arguments)
 uses_time(_) = false
 used_inputs(::InputNode{I}) where {I} = [I]
 used_inputs(::ElementNode{I}) where {I} = [I]
-used_inputs(n::CallNode) = reduce(vcat, map(used_inputs, collect(n.arguments)); init = Int[])
+function used_inputs(n::CallNode)
+    reduce(vcat, map(used_inputs, collect(n.arguments)); init = Int[])
+end
 used_inputs(_) = Int[]
 
 function c_outputs(w, b::Formula, name, y, u, z)
@@ -491,7 +585,7 @@ function c_outputs(w, b::Formula, name, y, u, z)
     foreach(((k, value),) -> line(w, "$(at(y[1], k - 1)) = $value;"), enumerate(text))
 end
 
-const FORMULA_NAMES = IdDict{Any,String}(f => string(k) for (k, f) in FORMULA_FUNCTIONS)
+const FORMULA_NAMES = IdDict{Any, String}(f => string(k) for (k, f) in FORMULA_FUNCTIONS)
 
 # The C for a formula, and how tightly it binds: 0 for a condition, 1 for a sum, 2 for a product and
 # 3 for anything that never needs brackets.
@@ -499,36 +593,53 @@ c_formula(w, n::NumberNode, u) = (c_number(n.value), n.value < 0 ? 2 : 3)
 c_formula(w, ::InputNode{I}, u) where {I} = (u[I].name, 3)
 c_formula(w, n::ElementNode{I}, u) where {I} = (at(u[I], n.k - 1), 3)
 function c_formula(w, n::CallNode, u)
-    n.f === choose && return "$(c_test(w, n.arguments[1], u)) ? $(c_part(w, n.arguments[2], u, 1)) : $(c_part(w, n.arguments[3], u, 1))", 0
+    n.f === choose &&
+        return "$(c_test(w, n.arguments[1], u)) ? $(c_part(w, n.arguments[2], u, 1)) : $(c_part(w, n.arguments[3], u, 1))",
+        0
     is_test(n) && return "$(c_test(w, n, u)) ? 1.0 : 0.0", 0
     name, count = FORMULA_NAMES[n.f], length(n.arguments)
     part(k, level) = c_part(w, n.arguments[k], u, level)
     if name in ("+", "-", "*", "/")
         level = name in ("+", "-") ? 1 : 2
-        count == 1 && return name == "-" ? ("-" * part(1, 3), 2) : c_formula(w, n.arguments[1], u)
+        count == 1 &&
+            return name == "-" ? ("-" * part(1, 3), 2) : c_formula(w, n.arguments[1], u)
         # The parts after the first are bracketed, so that the order of calculation is kept.
-        return join([part(1, level); [part(k, level + 1) for k in 2:count]], " $name "), level
+        return join([part(1, level); [part(k, level + 1) for k in 2:count]], " $name "),
+        level
     elseif name == "^"
         power = n.arguments[2]
-        power isa NumberNode && isinteger(power.value) || return "$(helper(w, "power"))($(part(1, 0)), $(part(2, 0)))", 3
-        return power.value == 2 ? c_square(w, part(1, 0)) : ("pow($(part(1, 0)), $(part(2, 0)))", 3)
+        power isa NumberNode && isinteger(power.value) ||
+            return "$(helper(w, "power"))($(part(1, 0)), $(part(2, 0)))", 3
+        return power.value == 2 ? c_square(w, part(1, 0)) :
+               ("pow($(part(1, 0)), $(part(2, 0)))", 3)
     end
     arguments = [part(k, 0) for k in 1:count]
     name == "square" && return c_square(w, only(arguments))
     name == "reciprocal" && return "1.0 / $(part(1, 3))", 2
     if name in ("min", "max", "hypot")
-        count == 1 && return name == "hypot" ? "fabs($(arguments[1]))" : arguments[1], name == "hypot" ? 3 : 0
+        count == 1 && return name == "hypot" ? "fabs($(arguments[1]))" : arguments[1],
+        name == "hypot" ? 3 : 0
         f = name == "hypot" ? "hypot" : helper(w, name == "min" ? "smaller" : "larger")
         return foldl((a, v) -> "$f($a, $v)", arguments), 3
     end
-    f = name in ("atan", "atan2") ? (count == 2 ? "atan2" : "atan") : get(Dict("abs" => "fabs", "round" => "rint", "rem" => "fmod"), name, name)
-    f = f == "mod" ? helper(w, "modulo") : f == "sign" ? helper(w, "sign_of") : f == "clamp" ? helper(w, "clamp") : f
+    f = name in ("atan", "atan2") ? (count == 2 ? "atan2" : "atan") :
+        get(Dict("abs" => "fabs", "round" => "rint", "rem" => "fmod"), name, name)
+    f = f == "mod" ? helper(w, "modulo") :
+        f == "sign" ? helper(w, "sign_of") : f == "clamp" ? helper(w, "clamp") : f
     return "$f($(join(arguments, ", ")))", 3
 end
-c_part(w, n, u, level) = ((text, binds) = c_formula(w, n, u); binds < level ? "($text)" : text)
-c_square(w, text) = occursin(r"^[A-Za-z]\w*(->\w+)?(\[\d+\])?$", text) ? ("$text * $text", 2) : ("$(helper(w, "square"))($text)", 3)
+function c_part(w, n, u, level)
+    ((text, binds) = c_formula(w, n, u); binds < level ? "($text)" : text)
+end
+function c_square(w, text)
+    occursin(r"^[A-Za-z]\w*(->\w+)?(\[\d+\])?$", text) ? ("$text * $text", 2) :
+    ("$(helper(w, "square"))($text)", 3)
+end
 
-is_test(n) = n isa CallNode && (n.f === both || n.f === either || get(FORMULA_NAMES, n.f, "") in ("!", "==", "!=", "<", "<=", ">", ">="))
+function is_test(n)
+    n isa CallNode && (n.f === both || n.f === either ||
+     get(FORMULA_NAMES, n.f, "") in ("!", "==", "!=", "<", "<=", ">", ">="))
+end
 # A formula as a condition, with brackets unless it is a single comparison.
 function c_test(w, n, u)
     is_test(n) || return "$(c_part(w, n, u, 1)) != 0.0"
@@ -536,7 +647,9 @@ function c_test(w, n, u)
     n.f === both && return joined("&&")
     n.f === either && return joined("||")
     name = FORMULA_NAMES[n.f]
-    name == "!" && return is_test(only(n.arguments)) ? "!($(c_test(w, only(n.arguments), u)))" : "$(c_part(w, only(n.arguments), u, 1)) == 0.0"
+    name == "!" &&
+        return is_test(only(n.arguments)) ? "!($(c_test(w, only(n.arguments), u)))" :
+               "$(c_part(w, only(n.arguments), u, 1)) == 0.0"
     return "$(c_part(w, n.arguments[1], u, 1)) $name $(c_part(w, n.arguments[2], u, 1))"
 end
 
@@ -549,10 +662,12 @@ function c_scope(m::Model, subsystem)
     for part in split(string(subsystem), '/')
         k = get(m.numbers, part, 0)
         inner = k > 0 ? m.blocks[k] : nothing
-        inner isa Subsystem || throw(ArgumentError(k > 0 ? "`$prefix$part` is not a subsystem; put the controller into one first" :
-            "there is no subsystem named `$prefix$part`"))
-        inner.runs == "always" || throw(ArgumentError("`$prefix$part` runs only some of the time, and what makes it run is outside " *
-            "it; convert a subsystem around it, or set it to run always and decide in your own C code when to call it"))
+        inner isa Subsystem || throw(ArgumentError(k > 0 ?
+                            "`$prefix$part` is not a subsystem; put the controller into one first" :
+                            "there is no subsystem named `$prefix$part`"))
+        inner.runs == "always" ||
+            throw(ArgumentError("`$prefix$part` runs only some of the time, and what makes it run is outside " *
+                                "it; convert a subsystem around it, or set it to run always and decide in your own C code when to call it"))
         m, prefix = inner.model, "$prefix$part/"
     end
     return m, prefix
@@ -573,8 +688,9 @@ end
 "What stops a complete, flat model from being written as C, as pairs of a block's name and a reason."
 function c_problems(flat::Model)
     needed = sort!(collect(c_needed(flat)))
-    isempty(needed) && return ["" => "it has no Outport, so the code would have no result; add an Outport"]
-    found = Pair{String,String}[]
+    isempty(needed) &&
+        return ["" => "it has no Outport, so the code would have no result; add an Outport"]
+    found = Pair{String, String}[]
     for i in needed
         reason = c_obstacle(flat.blocks[i])
         reason === nothing || push!(found, flat.names[i] => reason)
@@ -584,55 +700,74 @@ end
 
 function c_code(m::Model, subsystem = nothing; name = nothing)
     inner, prefix = c_scope(m, subsystem)
-    title = something(name, subsystem === nothing ? m.name : last(split(string(subsystem), '/')))
+    title = something(name, subsystem === nothing ? m.name :
+                            last(split(string(subsystem), '/')))
     check_model(inner)
     flat, _ = flatten(inner)
     problems = c_problems(flat)
-    isempty(problems) || throw(ArgumentError("cannot write C code for $(isempty(prefix) ? "the model" : "`$(chop(prefix))`"):\n" *
-        join((isempty(block) ? "- $reason" : "- `$prefix$block`: $reason" for (block, reason) in problems), "\n")))
+    isempty(problems) ||
+        throw(ArgumentError("cannot write C code for $(isempty(prefix) ? "the model" : "`$(chop(prefix))`"):\n" *
+                            join(
+            (isempty(block) ? "- $reason" : "- `$prefix$block`: $reason"
+            for (block, reason) in problems),
+            "\n")))
     # A file named math.h would hide the one of the C library.
-    return write_c(flat, c_name(title, Set(["math", "stdio", "stdlib", "string", "time", "limits", "float"])), prefix == "" ? "model $(m.name)" : "$(chop(prefix)) in model $(m.name)")
+    return write_c(flat,
+        c_name(title, Set([
+            "math", "stdio", "stdlib", "string", "time", "limits", "float"])),
+        prefix == "" ? "model $(m.name)" : "$(chop(prefix)) in model $(m.name)")
 end
 
-c_states(b::GateControl) = [is_triggered(b.gate) ? "was_positive" => Int8[-1] : "on" => Int8[0]]
+function c_states(b::GateControl)
+    [is_triggered(b.gate) ? "was_positive" => Int8[-1] : "on" => Int8[0]]
+end
 
 c_label(b::AbstractBlock) = string(nameof(typeof(b)))
 c_label(::GateOutput) = "output of a subsystem"
-c_label(b::GateControl) = b.gate.runs === :enabled ? "subsystem that runs while enabled" :
+function c_label(b::GateControl)
+    b.gate.runs === :enabled ? "subsystem that runs while enabled" :
     "subsystem that runs when its trigger $(b.gate.runs === :rising ? "rises above 0" : b.gate.runs === :falling ? "falls to 0" : "rises above 0 or falls to 0")"
+end
 
 "Lines that give a state its first values."
 function c_first_values(v::CSignal, values)
     text = [x isa Integer ? string(x) : c_number(x) for x in values]
-    length(text) > 1 && allequal(text) && return ["for (int k = 0; k < $(length(text)); k++)", "    $(at(v)) = $(text[1]);"]
+    length(text) > 1 && allequal(text) &&
+        return ["for (int k = 0; k < $(length(text)); k++)", "    $(at(v)) = $(text[1]);"]
     return ["$(at(v, k - 1)) = $x;" for (k, x) in enumerate(text)]
 end
 
 function write_c(flat::Model, name, origin)
     needed = c_needed(flat)
     order = filter(in(needed), sorted_blocks(flat))
-    blocks = filter(i -> !(flat.blocks[i] isa Union{Inport,Outport}), order)
-    used = Set(flat.sources[(i, j)] for i in needed for j in eachindex(inports(flat.blocks[i])))
-    w = CWriter(union(C_WORDS, C_USED, ["$(name)_$e" for e in ("init", "step", "input", "output", "state")]))
+    blocks = filter(i -> !(flat.blocks[i] isa Union{Inport, Outport}), order)
+    used = Set(flat.sources[(i, j)] for i in needed
+    for j in eachindex(inports(flat.blocks[i])))
+    w = CWriter(union(C_WORDS, C_USED, ["$(name)_$e"
+                                        for e in ("init", "step", "input", "output", "state")]))
 
     # Calls of the step function between the samples of each block. Others run in every call.
-    periods = sort!(unique(sample_time(flat.blocks[i]).period for i in blocks if sample_time(flat.blocks[i]) isa Periodic))
+    periods = sort!(unique(sample_time(flat.blocks[i]).period
+    for i in blocks if sample_time(flat.blocks[i]) isa Periodic))
     base, multiples = common_ticks(periods)
     period = isempty(periods) ? nothing : base
-    every(i) = (rate = sample_time(flat.blocks[i]); rate isa Periodic ? multiples[findfirst(==(rate.period), periods)] : 1)
+    every(i) = (rate = sample_time(flat.blocks[i]);
+        rate isa Periodic ? multiples[findfirst(==(rate.period), periods)] : 1)
 
     # Fields of the structures, also for inputs that nothing uses.
     function fields(kind, start)
         taken = Set{String}()
-        return [i => CSignal(start * c_name(flat.names[i], taken), flat.blocks[i].size, true) for (i, b) in enumerate(flat.blocks) if b isa kind]
+        return [i =>
+                    CSignal(start * c_name(flat.names[i], taken), flat.blocks[i].size, true)
+                for (i, b) in enumerate(flat.blocks) if b isa kind]
     end
     inputs, outputs = fields(Inport, "u->"), fields(Outport, "y->")
-    signals = Dict{PortIndex,CSignal}((i, 1) => v for (i, v) in inputs)
+    signals = Dict{PortIndex, CSignal}((i, 1) => v for (i, v) in inputs)
 
     # What is kept between calls: states, and outputs of blocks that do not run in every call but are
     # read in others. `first_values` has all of it, and `states` only what a block changes itself.
-    states, state_names = Dict{Int,Vector{CSignal}}(), Set{String}()
-    first_values = Tuple{Int,CSignal,Vector}[]
+    states, state_names = Dict{Int, Vector{CSignal}}(), Set{String}()
+    first_values = Tuple{Int, CSignal, Vector}[]
     function keep(i, ending, values, size = nothing)
         text = isempty(ending) ? flat.names[i] : "$(flat.names[i])_$ending"
         state = state_signal(c_name(text, state_names), length(values))
@@ -640,9 +775,11 @@ function write_c(flat::Model, name, origin)
         push!(first_values, (i, state, values))
         return state
     end
-    counters = Dict(n => state_signal(c_name("count_$n", state_names), 1) for n in multiples if n > 1)
+    counters = Dict(n => state_signal(c_name("count_$n", state_names), 1)
+    for n in multiples if n > 1)
     due = Dict(n => c_name("every_$n", w.taken) for n in keys(counters))
-    active = Dict(i => c_name("$(flat.names[i])_active", w.taken) for i in blocks if flat.blocks[i] isa GateControl)
+    active = Dict(i => c_name("$(flat.names[i])_active", w.taken)
+    for i in blocks if flat.blocks[i] isa GateControl)
     before = String[]               # declarations at the start of the function
     for i in blocks
         b, ports = flat.blocks[i], outports(flat.blocks[i])
@@ -655,15 +792,20 @@ function write_c(flat::Model, name, origin)
             end
             text = c_name(length(ports) == 1 ? flat.names[i] : "$(flat.names[i])_$(p.name)", w.taken)
             v = signals[(i, j)] = CSignal(text, p.size, haskey(flat.gates, i))
-            v.declared && push!(before, v.size == () ? "double $text = 0.0;" : "double $text[$(c_length(v))] = {0.0};")
+            v.declared && push!(before, v.size == () ? "double $text = 0.0;" :
+                          "double $text[$(c_length(v))] = {0.0};")
         end
         b isa GateControl && haskey(flat.gates, i) && push!(before, "int $(active[i]) = 0;")
     end
-    parts(i) = (flat.names[i], [get(signals, (i, j), nothing) for j in eachindex(outports(flat.blocks[i]))],
+    parts(i) = (flat.names[i],
+        [get(signals, (i, j), nothing) for j in eachindex(outports(flat.blocks[i]))],
         [signals[flat.sources[(i, j)]] for j in eachindex(inports(flat.blocks[i]))], states[i])
 
     # Write a block inside an `if`, together with neighbours that have the same condition.
-    condition(i) = join([haskey(flat.gates, i) ? [active[flat.gates[i]]] : String[]; every(i) > 1 ? [due[every(i)]] : String[]], " && ")
+    condition(i) = join(
+        [haskey(flat.gates, i) ? [active[flat.gates[i]]] : String[];
+         every(i) > 1 ? [due[every(i)]] : String[]],
+        " && ")
     open_condition = ""
     function under(condition)
         condition == open_condition && return
@@ -674,7 +816,8 @@ function write_c(flat::Model, name, origin)
 
     inside(i, g) = haskey(flat.gates, i) && (flat.gates[i] == g || inside(flat.gates[i], g))
     function write_gate(i)
-        gate, input, flag = flat.blocks[i].gate, signals[flat.sources[(i, 1)]].name, only(states[i]).name
+        gate, input, flag = flat.blocks[i].gate, signals[flat.sources[(i, 1)]].name,
+        only(states[i]).name
         kind = haskey(flat.gates, i) ? "" : "int "
         if is_triggered(gate)
             line(w, "$kind$(active[i]) = $(c_edge(gate.runs, flag, input));")
@@ -683,7 +826,8 @@ function write_c(flat::Model, name, origin)
         end
         line(w, "$kind$(active[i]) = $input > 0.0;")
         # Blocks inside start afresh, but the outputs they keep do not change.
-        starts = [text for (k, v, values) in first_values if inside(k, i) && v in states[k] for text in c_first_values(v, values)]
+        starts = [text for (k, v, values) in first_values if inside(k, i) && v in states[k]
+                  for text in c_first_values(v, values)]
         if gate.resets_states && !isempty(starts)
             line(w, "if ($(active[i]) && !$flag) {")
             foreach(text -> line(w, "    ", text), starts)
@@ -701,7 +845,8 @@ function write_c(flat::Model, name, origin)
             gate = flat.gates[i]
             under("")
             # If only a subsystem around it is off, it keeps its value.
-            line(w, "if (!$(active[gate])", haskey(flat.gates, gate) ? " && !$(only(states[gate]).name)" : "", ") {")
+            line(w, "if (!$(active[gate])",
+                haskey(flat.gates, gate) ? " && !$(only(states[gate]).name)" : "", ") {")
             each(w, signals[(i, 1)], _ -> "0.0"; indent = "    ")
             line(w, "}")
         end
@@ -721,19 +866,27 @@ function write_c(flat::Model, name, origin)
             c_update(w, flat.blocks[i], parts(i)...)
         end
         under("")
-        foreach(((n, v),) -> line(w, "if (++$(v.name) == $n) $(v.name) = 0;"), sort!(collect(counters); by = first))
+        foreach(((n, v),) -> line(w, "if (++$(v.name) == $n) $(v.name) = 0;"),
+            sort!(collect(counters); by = first))
     end
-    kept = [[(v, values) for (_, v, values) in first_values]; [(v, [0]) for (_, v) in sort!(collect(counters); by = first)]]
+    kept = [[(v, values) for (_, v, values) in first_values];
+            [(v, [0]) for (_, v) in sort!(collect(counters); by = first)]]
     start = IOBuffer()              # of the step function
     for n in sort!(collect(keys(counters)))
-        println(start, "    int $(due[n]) = $(counters[n].name) == 0;    // true in every $n$(n % 100 in 11:13 ? "th" : get(Dict(1 => "st", 2 => "nd", 3 => "rd"), n % 10, "th")) call")
+        println(start,
+            "    int $(due[n]) = $(counters[n].name) == 0;    // true in every $n$(n % 100 in 11:13 ? "th" : get(Dict(1 => "st", 2 => "nd", 3 => "rd"), n % 10, "th")) call")
     end
     foreach(text -> println(start, "    ", text), before)
 
     about = "$C_MARK from $(c_comment(origin)).\n// Do not edit it by hand: change the model and generate it again.\n"
-    declare(v, type = "double") = "    $type $(split(v.name, "->")[2])$(v.size == () ? "" : "[$(c_length(v))]");" *
-        (length(v.size) == 2 ? "    // $(v.size[1]) by $(v.size[2]) matrix, column by column" : "")
-    structure(lines, ending) = "typedef struct {\n" * (isempty(lines) ? "    char unused;" : join(lines, "\n")) * "\n} $(name)_$ending;\n"
+    declare(v,
+        type = "double") = "    $type $(split(v.name, "->")[2])$(v.size == () ? "" : "[$(c_length(v))]");" *
+                           (length(v.size) == 2 ?
+                            "    // $(v.size[1]) by $(v.size[2]) matrix, column by column" :
+                            "")
+    structure(lines, ending) = "typedef struct {\n" *
+                               (isempty(lines) ? "    char unused;" : join(lines, "\n")) *
+                               "\n} $(name)_$ending;\n"
     guard = uppercase(name) * "_H"
     header = """
         $about
@@ -766,11 +919,15 @@ function write_c(flat::Model, name, origin)
     foreach(((v, values),) -> foreach(text -> println(init, "    ", text), c_first_values(v, values)), kept)
     isempty(kept) && println(init, "    s->unused = 0;")
     body, tables = String(take!(w.io)), String(take!(w.tables))
-    unused = (isempty(kept) ? "    (void)s;\n" : "") * (any(((i, _),) -> i in needed, inputs) ? "" : "    (void)u;\n")
-    source = join(filter(!isempty, [about, "#include <math.h>\n#include \"$name.h\"\n", tables,
-        (text for (helper, text) in C_HELPERS if helper in w.helpers)...,
-        "void $(name)_init($(name)_state *s)\n{\n$(String(take!(init)))}\n",
-        "void $(name)_step($(name)_state *s, const $(name)_input *u, $(name)_output *y)\n{\n$unused$(String(take!(start)))$body}\n"]), "\n")
+    unused = (isempty(kept) ? "    (void)s;\n" : "") *
+             (any(((i, _),) -> i in needed, inputs) ? "" : "    (void)u;\n")
+    source = join(
+        filter(!isempty,
+            [about, "#include <math.h>\n#include \"$name.h\"\n", tables,
+                (text for (helper, text) in C_HELPERS if helper in w.helpers)...,
+                "void $(name)_init($(name)_state *s)\n{\n$(String(take!(init)))}\n",
+                "void $(name)_step($(name)_state *s, const $(name)_input *u, $(name)_output *y)\n{\n$unused$(String(take!(start)))$body}\n"]),
+        "\n")
     field(list) = [flat.names[i] => v for (i, v) in list]
     return CCode(name, header, source, field(inputs), field(outputs), period)
 end

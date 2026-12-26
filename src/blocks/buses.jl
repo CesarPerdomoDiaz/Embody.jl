@@ -1,7 +1,7 @@
 # Named signals, written as text: "position[3], attitude[3,3], mass".
 
 function parse_signals(text::AbstractString)
-    signals = Pair{Symbol,Dims}[]
+    signals = Pair{Symbol, Dims}[]
     # Split at commas that are not inside brackets.
     for part in split(strip(text), r",(?![^\[]*\])"; keepempty = false)
         found = match(r"^\s*([^\s\[\]]+)\s*(?:\[\s*(\d+)\s*(?:,\s*(\d+)\s*)?\])?\s*$", part)
@@ -11,14 +11,22 @@ function parse_signals(text::AbstractString)
         all(>(0), size) || throw(ArgumentError("signal `$(found[1])` has a size of 0"))
         push!(signals, Symbol(found[1]) => size)
     end
-    isempty(signals) && throw(ArgumentError("name at least one signal, such as \"position[3], mass\""))
-    allunique(first.(signals)) || throw(ArgumentError("signal names must be unique; got $(repr(text))"))
+    isempty(signals) &&
+        throw(ArgumentError("name at least one signal, such as \"position[3], mass\""))
+    allunique(first.(signals)) ||
+        throw(ArgumentError("signal names must be unique; got $(repr(text))"))
     return signals
 end
 
-write_signals(signals) = join((isempty(size) ? "$name" : "$name[$(join(size, ","))]" for (name, size) in signals), ", ")
+function write_signals(signals)
+    join(
+        (isempty(size) ? "$name" : "$name[$(join(size, ","))]"
+        for (name, size) in signals), ", ")
+end
 signal_ports(signals) = Tuple(Port(name; size) for (name, size) in signals)
-bus_port(name, signals) = Port(name; size = (sum(prod ∘ last, signals),), bus = write_signals(signals))
+function bus_port(name, signals)
+    Port(name; size = (sum(prod ∘ last, signals),), bus = write_signals(signals))
+end
 
 """
     BusCreator(signals)
@@ -33,7 +41,7 @@ delay. Connecting it to a [`BusSelector`](@ref) with a different list is an erro
 Ports: one input for each signal, with its name, and output `bus`.
 """
 struct BusCreator <: AbstractBlock
-    signals::Vector{Pair{Symbol,Dims}}
+    signals::Vector{Pair{Symbol, Dims}}
 end
 BusCreator(signals::AbstractString) = BusCreator(parse_signals(signals))
 
@@ -51,8 +59,8 @@ Takes signals out of a bus by name. `signals` is the same list as in the
 Ports: input `bus`, and one output for each selected signal, with its name.
 """
 struct BusSelector <: AbstractBlock
-    signals::Vector{Pair{Symbol,Dims}}
-    selected::Vector{Pair{Symbol,Dims}}
+    signals::Vector{Pair{Symbol, Dims}}
+    selected::Vector{Pair{Symbol, Dims}}
     offsets::Vector{Int}
 end
 
@@ -62,10 +70,12 @@ function BusSelector(signals::AbstractString, select::AbstractString = "")
     allunique(names) || throw(ArgumentError("a signal is selected twice"))
     positions = map(names) do name
         k = findfirst(==(name) ∘ first, all)
-        k === nothing && throw(ArgumentError("the bus has no signal `$name`; it has $(quoted_list(first.(all)))"))
+        k === nothing &&
+            throw(ArgumentError("the bus has no signal `$name`; it has $(quoted_list(first.(all)))"))
         k
     end
-    return BusSelector(all, all[positions], [sum(prod ∘ last, all[1:k-1]; init = 0) for k in positions])
+    return BusSelector(all, all[positions], [sum(prod ∘ last, all[1:(k - 1)]; init = 0)
+                                             for k in positions])
 end
 
 inports(b::BusSelector) = (bus_port(:bus, b.signals),)
@@ -90,10 +100,11 @@ struct Selector <: AbstractBlock
     indices::Vector{Int}
     n::Int
 
-    function Selector(indices::Union{Real,AbstractArray{<:Real}}, n::Integer)
+    function Selector(indices::Union{Real, AbstractArray{<:Real}}, n::Integer)
         list = indices isa Real ? [indices] : vec(indices)
-        !isempty(list) && all(k -> isinteger(k) && 1 <= k <= n, list) || throw(ArgumentError(
-            "indices must be whole numbers from 1 to $n, the number of input elements"))
+        !isempty(list) && all(k -> isinteger(k) && 1 <= k <= n, list) ||
+            throw(ArgumentError(
+                "indices must be whole numbers from 1 to $n, the number of input elements"))
         return new(Int.(list), n)
     end
 end

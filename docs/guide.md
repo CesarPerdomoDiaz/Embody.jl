@@ -493,7 +493,10 @@ right, or how fast the code runs. Your processor, timing and wiring are not part
 
 ## Examples
 
-Open these from the **Examples** list in the editor.
+For one short script on each feature, such as trim, Bode, C code or SIL, see
+[examples/features](../examples/features/README.md).
+
+Open these larger ones from the **Examples** list in the editor.
 
 | Example | Shows |
 |---|---|

@@ -1,12 +1,14 @@
 # Stands in for an input that `outputs!` promised not to read.
-struct UnreadableInput{N} <: AbstractArray{Float64,N}
+struct UnreadableInput{N} <: AbstractArray{Float64, N}
     port::Port{N}
     block::String
 end
 
 Base.size(a::UnreadableInput) = a.port.size
-Base.getindex(a::UnreadableInput, ::Int...) = throw(ArgumentError(
-    "$(a.block): `outputs!` reads input `$(a.port.name)`, but `feedthrough` says it does not"))
+function Base.getindex(a::UnreadableInput, ::Int...)
+    throw(ArgumentError(
+        "$(a.block): `outputs!` reads input `$(a.port.name)`, but `feedthrough` says it does not"))
+end
 
 block_problem(b::AbstractBlock, msg) = throw(ArgumentError("$(nameof(typeof(b))): $msg"))
 
@@ -14,8 +16,10 @@ block_problem(b::AbstractBlock, msg) = throw(ArgumentError("$(nameof(typeof(b)))
 function check_structure(b::AbstractBlock)
     ins, outs = inports(b), outports(b)
     for (kind, ports) in (("input", ins), ("output", outs))
-        ports isa Tuple{Vararg{Port}} || block_problem(b, "$kind ports must be a tuple of `Port`")
-        allunique(map(p -> p.name, ports)) || block_problem(b, "$kind port names must be unique")
+        ports isa Tuple{Vararg{Port}} ||
+            block_problem(b, "$kind ports must be a tuple of `Port`")
+        allunique(map(p -> p.name, ports)) ||
+            block_problem(b, "$kind port names must be unique")
     end
 
     ft = feedthrough(b)

@@ -14,24 +14,31 @@ using RecipesBase: @recipe, @series
 using OrdinaryDiffEqRosenbrock: Rodas5P
 using OrdinaryDiffEqTsit5: Tsit5
 using NonlinearSolveFirstOrder: Dogbox, FastShortcutBoundedPolyalg
-using SciMLBase: NonlinearFunction, NonlinearLeastSquaresProblem, ODEFunction, ODEProblem, ReturnCode, add_tstop!,
-    change_t_via_interpolation!, check_error, derivative_discontinuity!, init, solve, step!
+using SciMLBase: NonlinearFunction, NonlinearLeastSquaresProblem, ODEFunction, ODEProblem,
+                 ReturnCode, add_tstop!,
+                 change_t_via_interpolation!, check_error, derivative_discontinuity!, init,
+                 solve, step!
 
 export AbstractBlock, Port, Continuous, Periodic, Triggered, check_block
 export Model, add!, connect!, check_model, execution_order
 export simulate, SimulationResult, save_csv
 export name_signal!
-export signal_at, resample_signals, signal_statistics, step_info, spectrum, compare_results, plot_signals
-export trim, operating_point, OperatingPoint, linearise, linearize, LinearModel, frequency_response, step_response
+export signal_at, resample_signals, signal_statistics, step_info, spectrum, compare_results,
+       plot_signals
+export trim, operating_point, OperatingPoint, linearise, linearize, LinearModel,
+       frequency_response, step_response
 export operspec, addoutputspec!, findop, linio, setlinio!, getlinio, sim
 export generate_c, sil_test, SILResult
 export open_editor, load_model, save_model, register_block!, Setting
 export Constant, Step, Sine, Clock
-export Gain, Sum, Product, Abs, Sqrt, Trigonometry, MathFunction, MinMax, DotProduct, CrossProduct, Formula, JuliaFunction
+export Gain, Sum, Product, Abs, Sqrt, Trigonometry, MathFunction, MinMax, DotProduct,
+       CrossProduct, Formula, JuliaFunction
 export Integrator, Derivative, TransferFunction, StateSpace, LowPassFilter, TimeDelay
-export ZeroOrderHold, UnitDelay, DiscreteIntegrator, DiscreteTransferFunction, DiscreteStateSpace
+export ZeroOrderHold, UnitDelay, DiscreteIntegrator, DiscreteTransferFunction,
+       DiscreteStateSpace
 export PID, Saturation, RateLimiter, DeadZone, Switch, Compare, Logic, Lookup1D, Lookup2D
-export Mux, Demux, Selector, BusCreator, BusSelector, Goto, From, Subsystem, ModelReference, Inport, Outport, Scope, ToWorkspace
+export Mux, Demux, Selector, BusCreator, BusSelector, Goto, From, Subsystem, ModelReference,
+       Inport, Outport, Scope, ToWorkspace
 
 include("interface.jl")
 include("check.jl")

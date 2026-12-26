@@ -2,8 +2,11 @@ using SimulationLink
 using Test
 
 # Runs every file, or only those named: Pkg.test(test_args = ["model", "order"])
-const FILES = ["interface", "basic_blocks", "model", "order", "simulate", "signals", "postprocess", "more_blocks",
-    "linear", "sampled", "events", "functions", "subsystem", "tags", "conditional", "reference", "pid", "motor_demo", "fixed_step", "stiff", "trim", "linearise", "responses", "harness", "six_dof", "modelfile", "ccode", "sil", "editor"]
+const FILES = ["interface", "basic_blocks", "model", "order",
+    "simulate", "signals", "postprocess", "more_blocks",
+    "linear", "sampled", "events", "functions", "subsystem", "tags", "conditional", "reference",
+    "pid", "motor_demo", "fixed_step", "stiff", "trim", "linearise", "responses",
+    "harness", "six_dof", "modelfile", "ccode", "sil", "editor", "examples", "quality"]
 
 @testset "SimulationLink" begin
     @testset "$name" for name in (isempty(ARGS) ? FILES : ARGS)

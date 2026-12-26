@@ -1,7 +1,8 @@
 module BasicBlockTests
 
 using SimulationLink, LinearAlgebra, Test
-using SimulationLink: inports, outports, feedthrough, initial_continuous, outputs!, derivatives!
+using SimulationLink: inports, outports, feedthrough, initial_continuous, outputs!,
+                      derivatives!
 
 # Evaluate a block with one output, for number type T.
 function output(b, inputs...; x = initial_continuous(b), T = Float64)
@@ -99,7 +100,8 @@ end
     for b in (Constant(ones(3)), Gain(ones(3, 3)), Gain(2.0; size = (3,)), Integrator(zeros(3)))
         x, z, y, u = initial_continuous(b), Float64[], (zeros(3),), (ones(3),)
         dx = zero(x)
-        outputs_bytes(y, b, x, z, u); derivatives_bytes(dx, b, x, z, u)
+        outputs_bytes(y, b, x, z, u)
+        derivatives_bytes(dx, b, x, z, u)
         @test outputs_bytes(y, b, x, z, u) == 0
         @test derivatives_bytes(dx, b, x, z, u) == 0
     end

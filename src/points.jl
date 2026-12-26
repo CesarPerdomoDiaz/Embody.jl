@@ -11,8 +11,20 @@ const POINT_TYPES = Dict(
     "looptransfer" => (before = true, cut = true, add = true, after = false),
     "sensitivity" => (before = false, cut = false, add = true, after = true),
     "compsensitivity" => (before = true, cut = false, add = true, after = false))
-const POINT_NAMES = ["input", "output", "openinput", "openoutput", "loopbreak", "looptransfer", "sensitivity", "compsensitivity"]
+const POINT_NAMES = ["input", "output", "openinput", "openoutput", "loopbreak",
+    "looptransfer", "sensitivity", "compsensitivity"]
 
+# Made by `linio`.
+struct LinearPoint
+    signal::String
+    type::String
+
+    function LinearPoint(signal::AbstractString, type::AbstractString)
+        type in POINT_NAMES ||
+            throw(ArgumentError("unknown type of linear point `$type`; use one of $(quoted_list(POINT_NAMES))"))
+        return new(signal, type)
+    end
+end
 """
     linio(signal, type = "input")
 
@@ -35,17 +47,10 @@ feedback with loop gain `L` they give `-L` and `-L / (1 + L)`.
 
 Points can also be marked in the editor by right-clicking a wire. See [`setlinio!`](@ref).
 """
-struct LinearPoint
-    signal::String
-    type::String
-
-    function LinearPoint(signal::AbstractString, type::AbstractString)
-        type in POINT_NAMES || throw(ArgumentError("unknown type of linear point `$type`; use one of $(quoted_list(POINT_NAMES))"))
-        return new(signal, type)
-    end
-end
 linio(signal::AbstractString, type::AbstractString = "input") = LinearPoint(signal, type)
-Base.show(io::IO, p::LinearPoint) = print(io, "linio(", repr(p.signal), ", ", repr(p.type), ")")
+function Base.show(io::IO, p::LinearPoint)
+    print(io, "linio(", repr(p.signal), ", ", repr(p.type), ")")
+end
 
 # The full name of a signal, when its port was left out: `out`, else `in`, else the only one.
 function signal_key(signals, name)

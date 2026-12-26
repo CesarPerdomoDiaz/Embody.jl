@@ -1,7 +1,8 @@
 module LinearTests
 
 using SimulationLink, Test
-using SimulationLink: feedthrough, initial_continuous, outports, inports, outputs!, derivatives!
+using SimulationLink: feedthrough, initial_continuous, outports, inports, outputs!,
+                      derivatives!
 
 function response(block; stop = 5, kw...)
     m = Model("test")
@@ -21,7 +22,9 @@ since(t) = max(t - 1, 0.0)  # time since the step
     w, d = 3.0, 0.2
     wd = w * sqrt(1 - d^2)
     t, y = response(TransferFunction([w^2], [1, 2d * w, w^2]))
-    @test y ≈ (@. 1 - exp(-d * w * since(t)) * (cos(wd * since(t)) + d * w / wd * sin(wd * since(t)))) atol = 1e-7
+    @test y ≈ (@. 1 -
+              exp(-d * w * since(t)) *
+              (cos(wd * since(t)) + d * w / wd * sin(wd * since(t)))) atol = 1e-7
 
     # A zero, and a leading coefficient other than 1: (4s + 2) / (2s² + 6s + 4).
     t, y = response(TransferFunction([4, 2], [2, 6, 4]))
@@ -41,13 +44,15 @@ end
     @test response(TransferFunction([2], [4]))[2][end] == 0.5
     # Leading zeros do not count towards the order.
     @test length(initial_continuous(TransferFunction([0, 0, 1], [0, 1, 1]))) == 1
-    for b in (TransferFunction([1], [1, 1]), TransferFunction([1, 0], [1, 1]), TransferFunction(0, [1, 2]))
+    for b in (TransferFunction([1], [1, 1]), TransferFunction([1, 0], [1, 1]), TransferFunction(0, [
+        1, 2]))
         @test check_block(b)
     end
 end
 
 @testset "errors" begin
-    @test_throws "higher order (2) than the denominator (1)" TransferFunction([1, 0, 0], [1, 1])
+    @test_throws "higher order (2) than the denominator (1)" TransferFunction([1, 0, 0], [
+        1, 1])
     @test_throws "denominator is zero" TransferFunction([1], [0, 0])
     @test_throws "at least one coefficient" TransferFunction(Float64[], [1])
     @test_throws "at least one coefficient" TransferFunction([1], Float64[])
@@ -131,7 +136,8 @@ end
     @test_throws "x0 needs one value for each of the 2 state(s)" StateSpace(I2, I2, I2; x0 = [1])
     @test_throws "B must hold only finite numbers" StateSpace(I2, [1, NaN], [1 0])
     # A direct path all the way round is an algebraic loop, and no direct path is not.
-    loop(d) = (m = Model("m"); add!(m, "g", StateSpace(-1, 1, 1, d)); connect!(m, "g.out" => "g.in"); m)
+    loop(d) = (m = Model("m"); add!(m, "g", StateSpace(-1, 1, 1, d));
+        connect!(m, "g.out" => "g.in"); m)
     @test_throws "algebraic loop" execution_order(loop(0.5))
     @test execution_order(loop(0)) == ["g"]
 end
@@ -142,13 +148,15 @@ end
     b = TransferFunction([1, 2, 3], [4, 5, 6])
     x, z, y, u = zeros(2), Float64[], (fill(0.0),), (fill(1.0),)
     dx = zero(x)
-    outputs_bytes(y, b, x, z, u); derivatives_bytes(dx, b, x, z, u)
+    outputs_bytes(y, b, x, z, u)
+    derivatives_bytes(dx, b, x, z, u)
     @test outputs_bytes(y, b, x, z, u) == 0
     @test derivatives_bytes(dx, b, x, z, u) == 0
 
     b = StateSpace([0 1; -4 -1], [0, 1], [1 0; 0 1], [1, 0])
     y = (zeros(2),)
-    outputs_bytes(y, b, x, z, u); derivatives_bytes(dx, b, x, z, u)
+    outputs_bytes(y, b, x, z, u)
+    derivatives_bytes(dx, b, x, z, u)
     @test outputs_bytes(y, b, x, z, u) == 0
     @test derivatives_bytes(dx, b, x, z, u) == 0
 end

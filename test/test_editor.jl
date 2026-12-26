@@ -4,342 +4,439 @@ using SimulationLink, Test
 import HTTP, JSON
 using SimulationLink: start_editor, points_to_plot, example_names
 
-call(s, action, body = Dict(); token = s.token) = begin
-    r = HTTP.post("http://127.0.0.1:$(HTTP.port(s.server))/api/$action", ["Content-Type" => "application/json"],
-        JSON.json(merge(Dict{String,Any}("token" => token), body)); status_exception = false)
-    r.status, JSON.parse(String(r.body); dicttype = Dict{String,Any})
+function call(s, action, body = Dict(); token = s.token)
+    r = HTTP.post("http://127.0.0.1:$(HTTP.port(s.server))/api/$action",
+        ["Content-Type" => "application/json"],
+        JSON.json(merge(Dict{String, Any}("token" => token), body)); status_exception = false)
+    r.status, JSON.parse(String(r.body); dicttype = Dict{String, Any})
 end
-page(s, path) = HTTP.get("http://127.0.0.1:$(HTTP.port(s.server))$path"; status_exception = false)
+function page(s, path)
+    HTTP.get("http://127.0.0.1:$(HTTP.port(s.server))$path"; status_exception = false)
+end
 
-block(name, type; settings...) = Dict{String,Any}("name" => name, "type" => type, (string(k) => v for (k, v) in settings)...)
+function block(name, type; settings...)
+    Dict{String, Any}("name" => name, "type" => type, (string(k) => v
+    for (k, v) in settings)...)
+end
 wire(from, to) = Dict("from" => from, "to" => to)
-doc(blocks, wires = []; kw...) = Dict("document" => Dict{String,Any}("name" => "t", "blocks" => blocks,
-    "connections" => wires, (string(k) => v for (k, v) in kw)...))
+function doc(blocks, wires = []; kw...)
+    Dict("document" => Dict{String, Any}("name" => "t", "blocks" => blocks,
+        "connections" => wires, (string(k) => v for (k, v) in kw)...))
+end
 
 item(r, signal) = Dict("run" => r["runs"][end]["number"], "signal" => signal)
-signals(r, item, s = session; more...) = only(call(s, "signals", merge(Dict("items" => [item]), Dict(string(k) => v for (k, v) in more)))[2]["series"])
+function signals(r, item, s = session; more...)
+    only(call(s, "signals", merge(Dict("items" => [item]), Dict(string(k) => v
+    for (k, v) in more)))[2]["series"])
+end
 # The values of the first line in the first scope.
-shown(r, s = session) = signals(r, item(r, r["scopes"][1]["signals"][1]["signal"]), s)["lines"][1]["values"]
-ramp(; kw...) = doc([block("c", "Constant"; value = 2), block("x", "Integrator"), block("view", "Scope")],
-    [wire("c.out", "x.in"), wire("x.out", "view.in")]; kw...)
+function shown(r, s = session)
+    signals(r, item(r, r["scopes"][1]["signals"][1]["signal"]), s)["lines"][1]["values"]
+end
+function ramp(; kw...)
+    doc(
+        [
+            block("c", "Constant"; value = 2), block("x", "Integrator"), block("view", "Scope")],
+        [wire("c.out", "x.in"), wire("x.out", "view.in")]; kw...)
+end
 
 folder = mktempdir()
 session = start_editor(joinpath(folder, "model.toml"))
 try
-
-@testset "only our own page is served" begin
-    @test page(session, "/").status == 200
-    @test page(session, "/main.js").status == 200
-    for path in ("/../Project.toml", "/..%2FProject.toml", "/src/editor.jl", "/none")
-        @test page(session, path).status == 404
-    end
-    @test call(session, "start"; token = "guess")[1] == 403
-    @test page(session, "/api/start").status == 405
-    @test call(session, "nonsense")[1] == 404
-end
-
-@testset "start" begin
-    status, r = call(session, "start")
-    @test status == 200 && r["document"] === nothing && endswith(r["path"], "model.toml")
-    gain = only(b for b in r["library"] if b["name"] == "Gain")
-    @test gain["ports"]["inputs"] == [Dict("name" => "in", "size" => [])]
-    @test gain["settings"][1]["label"] == "Gain"
-    @test "motor_speed" in r["examples"]
-end
-
-@testset "fixed step, trim and linearise" begin
-    lag = [block("u", "Inport"), block("e", "Sum"; signs = "+-"), block("x", "Integrator"), block("y", "Outport"), block("view", "Scope")]
-    wires = [wire("u.out", "e.in1"), wire("x.out", "e.in2"), wire("e.out", "x.in"), wire("x.out", "y.in"), wire("x.out", "view.in")]
-    # One Euler step of 0.5 s at a time, from 2 with nothing coming in, halves x.
-    lag[3]["x0"] = 2
-    _, r = call(session, "simulate", doc(lag, wires; simulation = Dict("stop" => 1.0, "solver" => "euler", "step" => 0.5)))
-    @test shown(r) == [2, 1, 0.5]
-    for (setting, message) in (("solver" => "rk5") => "unknown solver", ("step" => 0) => "positive")
-        _, r = call(session, "simulate", doc(lag, wires; simulation = Dict("stop" => 1, "solver" => "rk4", setting)))
-        @test occursin(message, r["problems"][1]["message"])
+    @testset "only our own page is served" begin
+        @test page(session, "/").status == 200
+        @test page(session, "/main.js").status == 200
+        for path in ("/../Project.toml", "/..%2FProject.toml", "/src/editor.jl", "/none")
+            @test page(session, path).status == 404
+        end
+        @test call(session, "start"; token = "guess")[1] == 403
+        @test page(session, "/api/start").status == 405
+        @test call(session, "nonsense")[1] == 404
     end
 
-    workspace = Module(:AnalysisWorkspace)
-    Core.eval(workspace, :(height = 3))
-    s = start_editor(; workspace)
-    try
-        analysis = Dict("free" => [Dict("signal" => "u.out")], "targets" => [Dict("signal" => "x.out", "value" => Dict("param" => "height"))])
-        _, r = call(s, "trim", doc(lag, wires; analysis))
-        @test r["free"] == [Dict("name" => "u.out", "value" => "3.0")] && r["states"][1]["value"] == "3.0" && isempty(r["not_set"])
-        @test Base.invokelatest(getglobal, workspace, :op) isa OperatingPoint
-        _, r = call(s, "linearise", doc(lag, wires; analysis))
-        @test r["matrices"][1] == Dict("name" => "A", "rows" => [["-1.0"]]) && r["stable"]
-        @test r["poles"] == [Dict("value" => "-1.0", "frequency" => "1.0", "damping" => "1.0")]
-        @test Base.invokelatest(getglobal, workspace, :lin) isa LinearModel
-        _, r = call(s, "simulate", doc(lag, wires; analysis, simulation = Dict("stop" => 1, "from" => "trim")))
-        @test all(≈(3), shown(r, s))
+    @testset "start" begin
+        status, r = call(session, "start")
+        @test status == 200 && r["document"] === nothing &&
+              endswith(r["path"], "model.toml")
+        gain = only(b for b in r["library"] if b["name"] == "Gain")
+        @test gain["ports"]["inputs"] == [Dict("name" => "in", "size" => [])]
+        @test gain["settings"][1]["label"] == "Gain"
+        @test "motor_speed" in r["examples"]
+    end
 
-        _, r = call(s, "linearise", doc(lag, wires; analysis))
-        curve = only(r["plots"]["curves"])
-        @test curve["output"] == r["outputs"][1] && curve["input"] == r["inputs"][1]
-        @test length(curve["magnitude"]) == length(curve["phase"]) == length(r["plots"]["frequency"])
-        @test length(curve["step"]) == length(r["plots"]["time"])
-        _, r = call(s, "linearise", doc(lag, wires; analysis = merge(analysis, Dict("step_time" => 3))))
-        @test r["plots"]["time"][end] == 3
+    @testset "fixed step, trim and linearise" begin
+        lag = [block("u", "Inport"), block("e", "Sum"; signs = "+-"),
+            block("x", "Integrator"), block("y", "Outport"), block("view", "Scope")]
+        wires = [wire("u.out", "e.in1"), wire("x.out", "e.in2"), wire("e.out", "x.in"),
+            wire("x.out", "y.in"), wire("x.out", "view.in")]
+        # One Euler step of 0.5 s at a time, from 2 with nothing coming in, halves x.
+        lag[3]["x0"] = 2
+        _, r = call(session,
+            "simulate",
+            doc(lag, wires; simulation = Dict("stop" => 1.0, "solver" => "euler", "step" =>
+                0.5)))
+        @test shown(r) == [2, 1, 0.5]
+        for (setting, message) in (("solver" => "rk5") => "unknown solver", ("step" =>
+            0) => "positive")
+            _, r = call(session,
+                "simulate",
+                doc(lag, wires; simulation = Dict("stop" => 1, "solver" => "rk4", setting)))
+            @test occursin(message, r["problems"][1]["message"])
+        end
 
-        analysis["free"] = []
-        _, r = call(s, "trim", doc(lag, wires; analysis))
-        @test occursin("no steady point", r["error"])
-        _, r = call(s, "linearise", doc(lag, wires; analysis = Dict("at" => "start", "inputs" => ["nothing.out"])))
-        @test occursin("no signal named", r["error"])
-        _, r = call(s, "linearise", doc([block("c", "Constant")]; analysis = Dict("at" => "start")))
-        @test occursin("Inport", r["error"])
-        _, r = call(s, "trim", doc([block("g", "Gain")]))
-        @test haskey(r, "problems") || haskey(r, "error")
-    finally
+        workspace = Module(:AnalysisWorkspace)
+        Core.eval(workspace, :(height = 3))
+        s = start_editor(; workspace)
+        try
+            analysis = Dict("free" => [Dict("signal" => "u.out")],
+                "targets" =>
+                    [Dict("signal" => "x.out", "value" => Dict("param" => "height"))])
+            _, r = call(s, "trim", doc(lag, wires; analysis))
+            @test r["free"] == [Dict("name" => "u.out", "value" => "3.0")] &&
+                  r["states"][1]["value"] == "3.0" && isempty(r["not_set"])
+            @test Base.invokelatest(getglobal, workspace, :op) isa OperatingPoint
+            _, r = call(s, "linearise", doc(lag, wires; analysis))
+            @test r["matrices"][1] == Dict("name" => "A", "rows" => [["-1.0"]]) &&
+                  r["stable"]
+            @test r["poles"] ==
+                  [Dict("value" => "-1.0", "frequency" => "1.0", "damping" => "1.0")]
+            @test Base.invokelatest(getglobal, workspace, :lin) isa LinearModel
+            _, r = call(s,
+                "simulate",
+                doc(lag, wires; analysis, simulation = Dict("stop" => 1, "from" => "trim")))
+            @test all(≈(3), shown(r, s))
+
+            _, r = call(s, "linearise", doc(lag, wires; analysis))
+            curve = only(r["plots"]["curves"])
+            @test curve["output"] == r["outputs"][1] && curve["input"] == r["inputs"][1]
+            @test length(curve["magnitude"]) == length(curve["phase"]) ==
+                  length(r["plots"]["frequency"])
+            @test length(curve["step"]) == length(r["plots"]["time"])
+            _, r = call(s, "linearise", doc(lag, wires; analysis = merge(analysis, Dict("step_time" =>
+                3))))
+            @test r["plots"]["time"][end] == 3
+
+            analysis["free"] = []
+            _, r = call(s, "trim", doc(lag, wires; analysis))
+            @test occursin("no steady point", r["error"])
+            _, r = call(s,
+                "linearise",
+                doc(lag, wires; analysis = Dict("at" => "start", "inputs" =>
+                    ["nothing.out"])))
+            @test occursin("no signal named", r["error"])
+            _, r = call(s, "linearise", doc([block("c", "Constant")]; analysis = Dict("at" => "start")))
+            @test occursin("Inport", r["error"])
+            _, r = call(s, "trim", doc([block("g", "Gain")]))
+            @test haskey(r, "problems") || haskey(r, "error")
+        finally
+            close(s)
+        end
+
+        # The choices are saved with the model.
+        analysis = Dict("free" => [Dict("value" => 0.5, "signal" => "u.out")], "open_loop" =>
+            true)
+        _, r = call(session, "format", doc(lag, wires; analysis))
+        @test occursin("free = [{ signal = \"u.out\", value = 0.5 }]", r["text"])
+        _, back = call(session, "parse", Dict("text" => r["text"]))
+        @test back["document"]["analysis"] == analysis
+    end
+
+    @testset "check" begin
+        _, r = call(session,
+            "check",
+            doc([block("s", "Sum"; signs = "+-+"), block("c", "Constant"; value = [1, 2])],
+                [wire("c.out", "s.in1")]))
+        @test [p["name"] for p in r["blocks"]["s"]["inputs"]] == ["in1", "in2", "in3"]
+        @test r["blocks"]["c"]["outputs"][1]["size"] == [2]
+        errors = filter(p -> p["level"] == "error", r["problems"])
+        @test only(errors)["connection"] == 1 &&
+              occursin("sizes differ", only(errors)["message"])
+        # The rejected connection to in1 is reported once, not also as unconnected.
+        @test count(p -> p["level"] == "incomplete", r["problems"]) == 2
+
+        _, r = call(session,
+            "check",
+            doc([block("a", "Gain"), block("b", "Gain")], [
+                wire("a.out", "b.in"), wire("b.out", "a.in")]))
+        @test only(r["problems"])["blocks"] == ["a", "b"]
+
+        _, r = call(session, "check", doc([block("s", "Saturation"; lower = "-inf", upper = "inf")]))
+        @test all(p -> p["level"] == "incomplete", r["problems"])
+    end
+
+    @testset "simulate" begin
+        _, r = call(session, "simulate", ramp(simulation = Dict("stop" => 3)))
+        s = only(r["scopes"])
+        @test s == Dict("name" => "view", "layout" => "overlay",
+            "signals" => [Dict("signal" => "view.in", "label" => "x")])
+        s = signals(r, item(r, "view.in"))
+        @test s["time"][end] == 3 && !s["thinned"]
+        @test s["lines"][1]["values"] ≈ 2 .* s["time"]
+
+        _, r = call(session, "simulate", ramp(simulation = Dict("stop" => -1)))
+        @test occursin("stop time", r["problems"][1]["message"])
+        _, r = call(session, "simulate", doc([]))
+        @test occursin("empty", r["problems"][1]["message"])
+        _, r = call(session, "simulate", doc([block("x", "Integrator")]))
+        @test r["problems"][1]["blocks"] == ["x"]
+    end
+
+    @testset "plots" begin
+        lag = [block("u", "Step"; time = 1),
+            block("p", "TransferFunction"; num = [2], den = [1, 1]),
+            block(
+                "view", "Scope"; inputs = 2, layout = "separate", labels = "target, speed")]
+        wires = [
+            wire("u.out", "p.in"), wire("u.out", "view.in1"), wire("p.out", "view.in2")]
+        _, r = call(session, "simulate", doc(lag, wires; simulation = Dict("stop" => 5)))
+        s = only(r["scopes"])
+        @test s["layout"] == "separate" &&
+              [x["label"] for x in s["signals"]] == ["target", "speed"]
+        # The label is the block connected, unless the scope has its own.
+        delete!(lag[3], "labels")
+        _, r = call(session, "simulate", doc(lag, wires; simulation = Dict("stop" => 10)))
+        @test [x["label"] for x in r["scopes"][1]["signals"]] == ["u", "p"]
+        a, b = r["runs"][end - 1], r["runs"][end]
+        @test (b["from"], b["to"], b["number"]) == (0, 10, a["number"] + 1)
+        @test Dict("name" => "p.out", "title" => "p", "size" => []) in b["signals"]
+
+        # One more point on each side of what is asked for.
+        part = signals(r, item(r, "p.out"); from = 2, to = 3)
+        @test part["time"][1] < 2 <= part["time"][2] &&
+              part["time"][end - 1] <= 3 < part["time"][end]
+        @test isempty(signals(r, Dict("run" => a["number"], "signal" => "p.out"); from = 7)["lines"])       # after its end
+        minus = signals(r, merge(item(r, "p.out"), Dict("minus" => a["number"])))
+        @test minus["time"][end] ≈ 5 && maximum(abs, minus["lines"][1]["values"]) < 1e-4
+
+        _, m = call(session,
+            "measure",
+            Dict("items" => [item(r, "p.out"), item(r, "u.out")],
+                "from" => 1, "to" => 10, "at" => [1 + log(2), 99]))
+        p, u = [x["lines"][1] for x in m["series"]]
+        @test p["at"][1] ≈ 1 atol = 1e-3
+        @test p["at"][2] === nothing && u["statistics"]["mean"] ≈ 1
+        @test p["step"]["rise_time"] ≈ log(9) atol = 0.01
+        @test u["step"]["rise_time"] === nothing        # it does not change after its step
+
+        _, m = call(session, "spectrum", Dict("items" => [item(r, "p.out")]))
+        @test length(m["series"][1]["frequency"]) ==
+              length(m["series"][1]["lines"][1]["values"]) > 100
+        _, m = call(session,
+            "csv",
+            Dict("items" =>
+                [item(r, "p.out"), Dict("run" => a["number"], "signal" => "u.out")]))
+        rows = split(chomp(m["text"]), "\n")
+        @test rows[1] == "time,p Run $(b["number"]),u Run $(a["number"])"
+        @test startswith(rows[end], "10.0,") && endswith(rows[end], ",")
+
+        status, m = call(session, "signals", Dict("items" =>
+            [Dict("run" => 9999, "signal" => "p.out")]))
+        @test status == 400 && occursin("no longer kept", m["error"])
+        @test call(session, "signals", Dict("items" => ["p.out"]))[1] == 400
+        @test call(session, "signals", Dict("items" => [item(r, "none")]))[1] == 400
+        @test call(session, "signals", Dict("items" => [item(r, "p.out")], "from" => "1"))[1] ==
+              400
+        @test call(session, "measure", Dict("items" => [item(r, "p.out")], "from" => 3, "to" =>
+            2))[1] == 200
+        for _ in 1:6
+            _, r = call(session, "simulate", ramp())
+        end
+        @test length(r["runs"]) == 5
+    end
+
+    @testset "signal names" begin
+        named(a, b = "") = [merge(wire("c.out", "x.in"), Dict("name" => a)),
+            merge(wire("x.out", "view.in"), Dict("name" => b))]
+        model(wires) = doc(
+            [
+                block("c", "Constant"; value = 2), block("x", "Integrator"), block("view", "Scope")],
+            wires)
+        _, r = call(session, "simulate", model(named("rate", "height")))
+        @test only(only(r["scopes"])["signals"])["label"] == "height"
+        @test Dict("name" => "x.out", "title" => "height", "size" => []) in
+              r["runs"][end]["signals"]
+        for (wires, message) in ((named("a", "a"), "already the name"),
+            (named("a.b"), "cannot contain"), (named(3), "must be text"))
+            _, r = call(session, "check", model(wires))
+            p = only(filter(p -> p["level"] == "error", r["problems"]))
+            @test occursin(message, p["message"]) && p["connection"] !== nothing
+        end
+    end
+
+    @testset "a long run can be stopped" begin
+        # An oscillator fast enough to need millions of steps.
+        slow = doc(
+            [block("v", "Integrator"), block("x", "Integrator"; x0 = 1),
+                block("k", "Gain"; k = -1e12)],
+            [wire("v.out", "x.in"), wire("x.out", "k.in"), wire("k.out", "v.in")]; simulation = Dict("stop" =>
+                100))
+        run = @async call(session, "simulate", slow)
+        sleep(1.5)
+        @test !istaskdone(run)
+        call(session, "stop")
+        @test timedwait(() -> istaskdone(run), 20) == :ok
+        @test fetch(run)[2] == Dict("stopped" => true)
+    end
+
+    @testset "subsystems" begin
+        inner(k) = block("s",
+            "Subsystem";
+            blocks = [block("u", "Inport"), block("k", "Gain"; k),
+                block("see", "Scope"), block("y", "Outport")],
+            connections = [
+                wire("u.out", "k.in"), wire("k.out", "y.in"), wire("k.out", "see.in")], layout = Dict("k" =>
+                Dict("x" => 1, "y" => 2)))
+        whole(k, wires = [wire("c.out", "s.u"), wire("s.y", "view.in")]) = doc(
+            [block("c", "Constant"; value = 2), inner(k), block("view", "Scope")], wires)
+        _, r = call(session, "check", whole(3))
+        @test isempty(r["problems"]) && haskey(r["blocks"], "s/k")
+        @test [p["name"] for p in r["blocks"]["s"]["inputs"]] == ["u"]
+        _, r = call(session, "simulate", whole(3))
+        @test Dict(s["name"] =>
+                       signals(r, item(r, s["signals"][1]["signal"]))["lines"][1]["values"][end]
+        for s in r["scopes"]) == Dict("s/see" => 6, "view" => 6)
+
+        # Problems say which diagram they are in.
+        _, r = call(session, "check", whole([1 2]))
+        errors = filter(p -> p["level"] == "error", r["problems"])
+        @test all(p -> p["at"] == "s/", errors) && errors[1]["connection"] == 1
+        _, r = call(session, "check", whole("text"))
+        @test only(filter(p -> p["level"] == "error", r["problems"]))["blocks"] == ["s/k"]
+        _, r = call(session, "check", whole(3, [
+            wire("s.y", "s.u"), wire("s.y", "view.in")]))
+        @test only(filter(p -> p["level"] == "error", r["problems"]))["blocks"] == ["s/k"]
+        _, r = call(session, "check",
+            doc([block("u", "Inport"), block("y", "Outport")], [wire("u.out", "y.in")]))
+        @test isempty(r["problems"])
+
+        _, r = call(session, "format", whole(3))
+        @test occursin("[[blocks.connections]]", r["text"]) &&
+              occursin("[blocks.layout.k]", r["text"])
+        _, again = call(session, "parse", Dict("text" => r["text"]))
+        @test call(session, "format", Dict("document" => again["document"]))[2]["text"] ==
+              r["text"]
+    end
+
+    @testset "functions and results in the workspace" begin
+        workspace = Module(:Workspace)
+        shared = start_editor(nothing; workspace)
+        try
+            m = doc(
+                [block("c", "Constant"; value = 2),
+                    block("f", "JuliaFunction"; :function => "mine"),
+                    block("w", "ToWorkspace"; variable = "kept")],
+                [wire("c.out", "f.u"), wire("f.y", "w.in")])
+            _, r = call(shared, "check", m)
+            @test occursin("no function `mine`", r["problems"][1]["message"])
+            Core.eval(workspace, :(mine(u) = 10u))
+            _, r = call(shared, "simulate", m)
+            @test r["not_set"] == []
+            kept = Base.invokelatest(getglobal, workspace, :kept)
+            @test all(==(20), kept.values) && length(kept.time) == length(kept.values)
+            # A redefined function is used in the next run, and its mistakes are reported.
+            Core.eval(workspace, :(mine(u) = error("my own mistake")))
+            _, r = call(shared, "simulate", m)
+            @test occursin("my own mistake", JSON.json(r))
+        finally
+            close(shared)
+        end
+    end
+
+    @testset "save, format and parse" begin
+        @test call(session, "save", ramp())[1] == 200
+        path = joinpath(folder, "model.toml")
+        @test load_model(path).names == ["c", "x", "view"]
+        write(path, read(path, String) * "\n# edited elsewhere\n")
+        @test call(session, "save", ramp())[1] == 409
+        @test occursin("edited elsewhere", read(path, String))
+        @test call(session, "save", merge(ramp(), Dict("overwrite" => true)))[1] == 200
+        @test readdir(folder) == ["model.toml"]
+
+        _, r = call(session, "format", doc([block("s", "Saturation"; lower = "-inf")]))
+        @test occursin("lower = -inf", r["text"])
+        _, r = call(session, "parse", Dict("text" => r["text"]))
+        @test r["document"]["blocks"][1]["lower"] == "-inf"
+        status, r = call(session, "parse", Dict("text" => "junk"))
+        @test status == 400 && occursin("not a valid", r["error"])
+    end
+
+    @testset "C code" begin
+        s = start_editor()
+        motor = call(s, "example", Dict("name" => "digital_motor_control"))[2]["document"]
+        ask(doc, subsystem) = call(s, "c_code", Dict("document" => doc, "subsystem" =>
+            subsystem))
+        status, answer = ask(motor, "controller")
+        @test status == 200 && answer["period"] == 0.01
+        @test [f["name"] for f in answer["files"]] == ["controller.h", "controller.c"]
+        @test all(startswith(f["text"], SimulationLink.C_MARK) for f in answer["files"])
+        @test occursin("no Outport", only(ask(motor, nothing)[2]["problems"])["message"])
+
+        # What is wrong is shown on the block. An unfinished part elsewhere does not matter.
+        push!(motor["blocks"], Dict("name" => "alone", "type" => "Gain"))
+        @test haskey(ask(motor, "controller")[2], "files")
+        controller = motor["blocks"][findfirst(b -> b["name"] == "controller", motor["blocks"])]
+        k = findfirst(b -> b["type"] == "DiscreteIntegrator", controller["blocks"])
+        controller["blocks"][k] = Dict("name" => "integral", "type" => "Integrator")
+        problem = only(ask(motor, "controller")[2]["problems"])
+        @test problem["blocks"] == ["controller/integral"] &&
+              occursin("use a DiscreteIntegrator", problem["message"])
+        @test ask(motor, "nothing")[1] == 400
         close(s)
     end
 
-    # The choices are saved with the model.
-    analysis = Dict("free" => [Dict("value" => 0.5, "signal" => "u.out")], "open_loop" => true)
-    _, r = call(session, "format", doc(lag, wires; analysis))
-    @test occursin("free = [{ signal = \"u.out\", value = 0.5 }]", r["text"])
-    _, back = call(session, "parse", Dict("text" => r["text"]))
-    @test back["document"]["analysis"] == analysis
-end
-
-@testset "check" begin
-    _, r = call(session, "check", doc([block("s", "Sum"; signs = "+-+"), block("c", "Constant"; value = [1, 2])],
-        [wire("c.out", "s.in1")]))
-    @test [p["name"] for p in r["blocks"]["s"]["inputs"]] == ["in1", "in2", "in3"]
-    @test r["blocks"]["c"]["outputs"][1]["size"] == [2]
-    errors = filter(p -> p["level"] == "error", r["problems"])
-    @test only(errors)["connection"] == 1 && occursin("sizes differ", only(errors)["message"])
-    # The rejected connection to in1 is reported once, not also as unconnected.
-    @test count(p -> p["level"] == "incomplete", r["problems"]) == 2
-
-    _, r = call(session, "check", doc([block("a", "Gain"), block("b", "Gain")], [wire("a.out", "b.in"), wire("b.out", "a.in")]))
-    @test only(r["problems"])["blocks"] == ["a", "b"]
-
-    _, r = call(session, "check", doc([block("s", "Saturation"; lower = "-inf", upper = "inf")]))
-    @test all(p -> p["level"] == "incomplete", r["problems"])
-end
-
-@testset "simulate" begin
-    _, r = call(session, "simulate", ramp(simulation = Dict("stop" => 3)))
-    s = only(r["scopes"])
-    @test s == Dict("name" => "view", "layout" => "overlay", "signals" => [Dict("signal" => "view.in", "label" => "x")])
-    s = signals(r, item(r, "view.in"))
-    @test s["time"][end] == 3 && !s["thinned"]
-    @test s["lines"][1]["values"] ≈ 2 .* s["time"]
-
-    _, r = call(session, "simulate", ramp(simulation = Dict("stop" => -1)))
-    @test occursin("stop time", r["problems"][1]["message"])
-    _, r = call(session, "simulate", doc([]))
-    @test occursin("empty", r["problems"][1]["message"])
-    _, r = call(session, "simulate", doc([block("x", "Integrator")]))
-    @test r["problems"][1]["blocks"] == ["x"]
-end
-
-@testset "plots" begin
-    lag = [block("u", "Step"; time = 1), block("p", "TransferFunction"; num = [2], den = [1, 1]),
-        block("view", "Scope"; inputs = 2, layout = "separate", labels = "target, speed")]
-    wires = [wire("u.out", "p.in"), wire("u.out", "view.in1"), wire("p.out", "view.in2")]
-    _, r = call(session, "simulate", doc(lag, wires; simulation = Dict("stop" => 5)))
-    s = only(r["scopes"])
-    @test s["layout"] == "separate" && [x["label"] for x in s["signals"]] == ["target", "speed"]
-    # The label is the block connected, unless the scope has its own.
-    delete!(lag[3], "labels")
-    _, r = call(session, "simulate", doc(lag, wires; simulation = Dict("stop" => 10)))
-    @test [x["label"] for x in r["scopes"][1]["signals"]] == ["u", "p"]
-    a, b = r["runs"][end-1], r["runs"][end]
-    @test (b["from"], b["to"], b["number"]) == (0, 10, a["number"] + 1)
-    @test Dict("name" => "p.out", "title" => "p", "size" => []) in b["signals"]
-
-    # One more point on each side of what is asked for.
-    part = signals(r, item(r, "p.out"); from = 2, to = 3)
-    @test part["time"][1] < 2 <= part["time"][2] && part["time"][end-1] <= 3 < part["time"][end]
-    @test isempty(signals(r, Dict("run" => a["number"], "signal" => "p.out"); from = 7)["lines"])       # after its end
-    minus = signals(r, merge(item(r, "p.out"), Dict("minus" => a["number"])))
-    @test minus["time"][end] ≈ 5 && maximum(abs, minus["lines"][1]["values"]) < 1e-4
-
-    _, m = call(session, "measure", Dict("items" => [item(r, "p.out"), item(r, "u.out")], "from" => 1, "to" => 10, "at" => [1 + log(2), 99]))
-    p, u = [x["lines"][1] for x in m["series"]]
-    @test p["at"][1] ≈ 1 atol = 1e-3
-    @test p["at"][2] === nothing && u["statistics"]["mean"] ≈ 1
-    @test p["step"]["rise_time"] ≈ log(9) atol = 0.01
-    @test u["step"]["rise_time"] === nothing        # it does not change after its step
-
-    _, m = call(session, "spectrum", Dict("items" => [item(r, "p.out")]))
-    @test length(m["series"][1]["frequency"]) == length(m["series"][1]["lines"][1]["values"]) > 100
-    _, m = call(session, "csv", Dict("items" => [item(r, "p.out"), Dict("run" => a["number"], "signal" => "u.out")]))
-    rows = split(chomp(m["text"]), "\n")
-    @test rows[1] == "time,p Run $(b["number"]),u Run $(a["number"])"
-    @test startswith(rows[end], "10.0,") && endswith(rows[end], ",")
-
-    status, m = call(session, "signals", Dict("items" => [Dict("run" => 9999, "signal" => "p.out")]))
-    @test status == 400 && occursin("no longer kept", m["error"])
-    @test call(session, "signals", Dict("items" => ["p.out"]))[1] == 400
-    @test call(session, "signals", Dict("items" => [item(r, "none")]))[1] == 400
-    @test call(session, "signals", Dict("items" => [item(r, "p.out")], "from" => "1"))[1] == 400
-    @test call(session, "measure", Dict("items" => [item(r, "p.out")], "from" => 3, "to" => 2))[1] == 200
-    for _ in 1:6
-        _, r = call(session, "simulate", ramp())
+    @testset "SIL test" begin
+        s = start_editor()
+        motor = call(s, "example", Dict("name" => "digital_motor_control"))[2]["document"]
+        ask(doc; more...) = call(s,
+            "sil",
+            merge(Dict("document" => doc, "subsystem" => "controller"),
+                Dict(string(k) => v for (k, v) in more)))
+        @test call(s, "sil", Dict("document" => motor))[1] == 400
+        trimmed = deepcopy(motor)
+        trimmed["simulation"]["from"] = "trim"
+        @test occursin("cannot begin at the trim point", only(ask(trimmed)[2]["problems"])["message"])
+        status, answer = ask(motor)
+        if haskey(answer, "problems")       # there is no compiler here
+            @test occursin("needs a C compiler", only(answer["problems"])["message"])
+        else
+            @test status == 200 && answer["passed"] && answer["steps"] == 201 &&
+                  answer["period"] == 0.01
+            @test [x["name"] for x in answer["signals"]] ==
+                  ["controller.voltage", "controller.error"]
+            @test [r["name"] for r in answer["runs"]] == ["Run 1: model", "Run 2: C code"]
+            @test all(r -> "controller.voltage" in [x["name"] for x in r["signals"]], answer["runs"])
+            @test !isempty(answer["scopes"])
+            @test call(s, "simulate", Dict("document" => motor))[2]["runs"][end]["name"] ==
+                  "Run 3"
+            # It can be stopped, even before the model runs.
+            motor["simulation"]["stop"] = 1e4
+            test = @async ask(motor)
+            sleep(1)
+            call(s, "stop")
+            @test fetch(test)[2]["stopped"]
+        end
+        close(s)
     end
-    @test length(r["runs"]) == 5
-end
 
-@testset "signal names" begin
-    named(a, b = "") = [merge(wire("c.out", "x.in"), Dict("name" => a)), merge(wire("x.out", "view.in"), Dict("name" => b))]
-    model(wires) = doc([block("c", "Constant"; value = 2), block("x", "Integrator"), block("view", "Scope")], wires)
-    _, r = call(session, "simulate", model(named("rate", "height")))
-    @test only(only(r["scopes"])["signals"])["label"] == "height"
-    @test Dict("name" => "x.out", "title" => "height", "size" => []) in r["runs"][end]["signals"]
-    for (wires, message) in ((named("a", "a"), "already the name"), (named("a.b"), "cannot contain"), (named(3), "must be text"))
-        _, r = call(session, "check", model(wires))
-        p = only(filter(p -> p["level"] == "error", r["problems"]))
-        @test occursin(message, p["message"]) && p["connection"] !== nothing
+    @testset "examples run" begin
+        for name in example_names()
+            _, r = call(session, "example", Dict("name" => name))
+            _, r = call(session, "simulate", merge(r, Dict("is_example" => true)))
+            @test !isempty(r["scopes"])
+            # Every example settles on its target.
+            @test signals(r, item(r, r["scopes"][1]["signals"][end]["signal"]))["lines"][end]["values"][end] ≈
+                  Dict("feedback_loop" => 1, "motor_speed" => 10,
+                "digital_motor_control" => 100, "aircraft_trim_harness" => 60,
+                "autopilot_modes" => 5.154, "six_dof_aircraft" => 53.64)[name] rtol = 0.02
+        end
+        @test call(session, "example", Dict("name" => "../Project"))[1] == 400
+        # Another model can be opened from this one, but not just any file.
+        status, r = call(session, "open_file", Dict("file" => "none.toml", "is_example" =>
+            true))
+        @test status == 400 && occursin("no file `none.toml`", r["error"])
+        @test call(session, "open_file", Dict("file" => "autopilot_modes.jl", "is_example" =>
+            true))[1] == 400
     end
-end
-
-@testset "a long run can be stopped" begin
-    # An oscillator fast enough to need millions of steps.
-    slow = doc([block("v", "Integrator"), block("x", "Integrator"; x0 = 1), block("k", "Gain"; k = -1e12)],
-        [wire("v.out", "x.in"), wire("x.out", "k.in"), wire("k.out", "v.in")]; simulation = Dict("stop" => 100))
-    run = @async call(session, "simulate", slow)
-    sleep(1.5)
-    @test !istaskdone(run)
-    call(session, "stop")
-    @test timedwait(() -> istaskdone(run), 20) == :ok
-    @test fetch(run)[2] == Dict("stopped" => true)
-end
-
-@testset "subsystems" begin
-    inner(k) = block("s", "Subsystem"; blocks = [block("u", "Inport"), block("k", "Gain"; k), block("see", "Scope"), block("y", "Outport")],
-        connections = [wire("u.out", "k.in"), wire("k.out", "y.in"), wire("k.out", "see.in")], layout = Dict("k" => Dict("x" => 1, "y" => 2)))
-    whole(k, wires = [wire("c.out", "s.u"), wire("s.y", "view.in")]) = doc([block("c", "Constant"; value = 2), inner(k), block("view", "Scope")], wires)
-    _, r = call(session, "check", whole(3))
-    @test isempty(r["problems"]) && haskey(r["blocks"], "s/k")
-    @test [p["name"] for p in r["blocks"]["s"]["inputs"]] == ["u"]
-    _, r = call(session, "simulate", whole(3))
-    @test Dict(s["name"] => signals(r, item(r, s["signals"][1]["signal"]))["lines"][1]["values"][end] for s in r["scopes"]) == Dict("s/see" => 6, "view" => 6)
-
-    # Problems say which diagram they are in.
-    _, r = call(session, "check", whole([1 2]))
-    errors = filter(p -> p["level"] == "error", r["problems"])
-    @test all(p -> p["at"] == "s/", errors) && errors[1]["connection"] == 1
-    _, r = call(session, "check", whole("text"))
-    @test only(filter(p -> p["level"] == "error", r["problems"]))["blocks"] == ["s/k"]
-    _, r = call(session, "check", whole(3, [wire("s.y", "s.u"), wire("s.y", "view.in")]))
-    @test only(filter(p -> p["level"] == "error", r["problems"]))["blocks"] == ["s/k"]
-    _, r = call(session, "check", doc([block("u", "Inport"), block("y", "Outport")], [wire("u.out", "y.in")]))
-    @test isempty(r["problems"])
-
-    _, r = call(session, "format", whole(3))
-    @test occursin("[[blocks.connections]]", r["text"]) && occursin("[blocks.layout.k]", r["text"])
-    _, again = call(session, "parse", Dict("text" => r["text"]))
-    @test call(session, "format", Dict("document" => again["document"]))[2]["text"] == r["text"]
-end
-
-@testset "functions and results in the workspace" begin
-    workspace = Module(:Workspace)
-    shared = start_editor(nothing; workspace)
-    try
-        m = doc([block("c", "Constant"; value = 2), block("f", "JuliaFunction"; :function => "mine"), block("w", "ToWorkspace"; variable = "kept")],
-            [wire("c.out", "f.u"), wire("f.y", "w.in")])
-        _, r = call(shared, "check", m)
-        @test occursin("no function `mine`", r["problems"][1]["message"])
-        Core.eval(workspace, :(mine(u) = 10u))
-        _, r = call(shared, "simulate", m)
-        @test r["not_set"] == []
-        kept = Base.invokelatest(getglobal, workspace, :kept)
-        @test all(==(20), kept.values) && length(kept.time) == length(kept.values)
-        # A redefined function is used in the next run, and its mistakes are reported.
-        Core.eval(workspace, :(mine(u) = error("my own mistake")))
-        _, r = call(shared, "simulate", m)
-        @test occursin("my own mistake", JSON.json(r))
-    finally
-        close(shared)
-    end
-end
-
-@testset "save, format and parse" begin
-    @test call(session, "save", ramp())[1] == 200
-    path = joinpath(folder, "model.toml")
-    @test load_model(path).names == ["c", "x", "view"]
-    write(path, read(path, String) * "\n# edited elsewhere\n")
-    @test call(session, "save", ramp())[1] == 409
-    @test occursin("edited elsewhere", read(path, String))
-    @test call(session, "save", merge(ramp(), Dict("overwrite" => true)))[1] == 200
-    @test readdir(folder) == ["model.toml"]
-
-    _, r = call(session, "format", doc([block("s", "Saturation"; lower = "-inf")]))
-    @test occursin("lower = -inf", r["text"])
-    _, r = call(session, "parse", Dict("text" => r["text"]))
-    @test r["document"]["blocks"][1]["lower"] == "-inf"
-    status, r = call(session, "parse", Dict("text" => "junk"))
-    @test status == 400 && occursin("not a valid", r["error"])
-end
-
-@testset "C code" begin
-    s = start_editor()
-    motor = call(s, "example", Dict("name" => "digital_motor_control"))[2]["document"]
-    ask(doc, subsystem) = call(s, "c_code", Dict("document" => doc, "subsystem" => subsystem))
-    status, answer = ask(motor, "controller")
-    @test status == 200 && answer["period"] == 0.01
-    @test [f["name"] for f in answer["files"]] == ["controller.h", "controller.c"]
-    @test all(startswith(f["text"], SimulationLink.C_MARK) for f in answer["files"])
-    @test occursin("no Outport", only(ask(motor, nothing)[2]["problems"])["message"])
-
-    # What is wrong is shown on the block. An unfinished part elsewhere does not matter.
-    push!(motor["blocks"], Dict("name" => "alone", "type" => "Gain"))
-    @test haskey(ask(motor, "controller")[2], "files")
-    controller = motor["blocks"][findfirst(b -> b["name"] == "controller", motor["blocks"])]
-    k = findfirst(b -> b["type"] == "DiscreteIntegrator", controller["blocks"])
-    controller["blocks"][k] = Dict("name" => "integral", "type" => "Integrator")
-    problem = only(ask(motor, "controller")[2]["problems"])
-    @test problem["blocks"] == ["controller/integral"] && occursin("use a DiscreteIntegrator", problem["message"])
-    @test ask(motor, "nothing")[1] == 400
-    close(s)
-end
-
-@testset "SIL test" begin
-    s = start_editor()
-    motor = call(s, "example", Dict("name" => "digital_motor_control"))[2]["document"]
-    ask(doc; more...) = call(s, "sil", merge(Dict("document" => doc, "subsystem" => "controller"), Dict(string(k) => v for (k, v) in more)))
-    @test call(s, "sil", Dict("document" => motor))[1] == 400
-    trimmed = deepcopy(motor)
-    trimmed["simulation"]["from"] = "trim"
-    @test occursin("cannot begin at the trim point", only(ask(trimmed)[2]["problems"])["message"])
-    status, answer = ask(motor)
-    if haskey(answer, "problems")       # there is no compiler here
-        @test occursin("needs a C compiler", only(answer["problems"])["message"])
-    else
-        @test status == 200 && answer["passed"] && answer["steps"] == 201 && answer["period"] == 0.01
-        @test [x["name"] for x in answer["signals"]] == ["controller.voltage", "controller.error"]
-        @test [r["name"] for r in answer["runs"]] == ["Run 1: model", "Run 2: C code"]
-        @test all(r -> "controller.voltage" in [x["name"] for x in r["signals"]], answer["runs"])
-        @test !isempty(answer["scopes"])
-        @test call(s, "simulate", Dict("document" => motor))[2]["runs"][end]["name"] == "Run 3"
-        # It can be stopped, even before the model runs.
-        motor["simulation"]["stop"] = 1e4
-        test = @async ask(motor)
-        sleep(1)
-        call(s, "stop")
-        @test fetch(test)[2]["stopped"]
-    end
-    close(s)
-end
-
-@testset "examples run" begin
-    for name in example_names()
-        _, r = call(session, "example", Dict("name" => name))
-        _, r = call(session, "simulate", merge(r, Dict("is_example" => true)))
-        @test !isempty(r["scopes"])
-        # Every example settles on its target.
-        @test signals(r, item(r, r["scopes"][1]["signals"][end]["signal"]))["lines"][end]["values"][end] ≈ Dict("feedback_loop" => 1, "motor_speed" => 10, "digital_motor_control" => 100, "aircraft_trim_harness" => 60, "autopilot_modes" => 5.154, "six_dof_aircraft" => 53.64)[name] rtol = 0.02
-    end
-    @test call(session, "example", Dict("name" => "../Project"))[1] == 400
-    # Another model can be opened from this one, but not just any file.
-    status, r = call(session, "open_file", Dict("file" => "none.toml", "is_example" => true))
-    @test status == 400 && occursin("no file `none.toml`", r["error"])
-    @test call(session, "open_file", Dict("file" => "autopilot_modes.jl", "is_example" => true))[1] == 400
-end
 
 finally
     close(session)
@@ -357,10 +454,13 @@ end
         @test r["shares_workspace"] && r["workspace"] == []
         @test occursin("no variable named `level`", r["problems"][1]["message"])
 
-        set("level = 4"); set("A = zeros(3, 4)"); set("f(x) = x")   # defined after the editor started
+        set("level = 4")
+        set("A = zeros(3, 4)")
+        set("f(x) = x")   # defined after the editor started
         _, r = call(s, "check", model)
         @test isempty(r["problems"])
-        @test r["workspace"] == [Dict("name" => "A", "value" => "3×4 matrix"), Dict("name" => "level", "value" => "4")]
+        @test r["workspace"] == [
+            Dict("name" => "A", "value" => "3×4 matrix"), Dict("name" => "level", "value" => "4")]
 
         _, r = call(s, "simulate", model)
         @test isempty(r["not_set"]) && get_out()["view.in"][end] ≈ 8

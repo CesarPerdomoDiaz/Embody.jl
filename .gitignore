@@ -2,6 +2,10 @@
 Manifest.toml
 Manifest-v*.toml
 
+# The documentation website, made by docs/make.jl
+docs/src/
+docs/build/
+
 # Coverage and profiling output
 *.jl.cov
 *.jl.*.cov

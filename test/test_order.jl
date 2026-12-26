@@ -25,10 +25,12 @@ end
 end
 
 @testset "ties keep the order added" begin
-    @test execution_order(build([n => Constant(1) for n in ("c", "a", "b")], [])) == ["c", "a", "b"]
+    @test execution_order(build([n => Constant(1) for n in ("c", "a", "b")], [])) ==
+          ["c", "a", "b"]
 
     # `late` becomes ready before `z`, but was added after it.
-    m = build(["z" => Constant(1), "late" => Gain(1), "s" => Constant(1), "y" => Constant(1)],
+    m = build(
+        ["z" => Constant(1), "late" => Gain(1), "s" => Constant(1), "y" => Constant(1)],
         ["s.out" => "late.in"])
     @test execution_order(m) == ["z", "s", "late", "y"]
 end
@@ -58,7 +60,8 @@ end
     @test_throws "algebraic loop: `g` → `g`." execution_order(m)
 
     # `before` feeds the loop and `after` hangs off it; neither is part of it.
-    m = build(["after" => Gain(1), "before" => Constant(1), "a" => Node((true, true)),
+    m = build(
+        ["after" => Gain(1), "before" => Constant(1), "a" => Node((true, true)),
             "b" => Gain(1), "c" => Gain(1)],
         ["before.out" => "a.in1", "c.out" => "a.in2", "a.out" => "b.in",
             "b.out" => "c.in", "b.out" => "after.in"])
@@ -70,9 +73,10 @@ end
     for _ in 1:100
         n = 20
         rank = sortperm(rand(n))  # connections only go from lower to higher rank
-        connections = Pair{String,String}[]
-        edges = Tuple{Int,Int}[]
+        connections = Pair{String, String}[]
+        edges = Tuple{Int, Int}[]
         for i in 1:n, p in 1:3
+
             j = rand(1:n)
             rank[j] < rank[i] || continue
             push!(connections, "b$j.out" => "b$i.in$p")
@@ -89,7 +93,7 @@ end
 @testset "a long chain added backwards" begin
     n = 5000
     m = build(["b$i" => Node((true,)) for i in n:-1:1],
-        ["b$i.out" => "b$(i + 1).in1" for i in 1:n-1])
+        ["b$i.out" => "b$(i + 1).in1" for i in 1:(n - 1)])
     @test execution_order(m) == ["b$i" for i in 1:n]
 end
 

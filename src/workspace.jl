@@ -7,8 +7,9 @@
 
 struct NotDefined end
 
-global_value(workspace::Module, name::Symbol) =
+function global_value(workspace::Module, name::Symbol)
     isdefined(workspace, name) ? getglobal(workspace, name) : NotDefined()
+end
 
 "The value of a workspace variable for use in a block, or `NotDefined()`."
 workspace_value(::Nothing, name) = NotDefined()
@@ -27,23 +28,27 @@ function workspace_function(workspace, name)
     name == "identity" && return identity       # the default, which is harmless
     f = workspace === nothing || !Base.isidentifier(name) ? NotDefined() :
         Base.invokelatest(global_value, workspace, Symbol(name))
-    f isa NotDefined && throw(ArgumentError("there is no function `$name` in the Julia workspace; " *
-        "define it at the Julia prompt, or `include` the file that does"))
-    f isa Function || throw(ArgumentError("`$name` in the Julia workspace is not a function"))
+    f isa NotDefined &&
+        throw(ArgumentError("there is no function `$name` in the Julia workspace; " *
+                            "define it at the Julia prompt, or `include` the file that does"))
+    f isa Function ||
+        throw(ArgumentError("`$name` in the Julia workspace is not a function"))
     home = Base.moduleroot(parentmodule(f))
     folder = pkgdir(home)
-    (home in (Base, Core) || folder !== nothing && startswith(folder, Sys.STDLIB)) && throw(ArgumentError(
-        "`$name` is one of Julia's own functions; define a function that calls it instead"))
+    (home in (Base, Core) || folder !== nothing && startswith(folder, Sys.STDLIB)) &&
+        throw(ArgumentError(
+            "`$name` is one of Julia's own functions; define a function that calls it instead"))
     return f
 end
 
 # Copies arrays, so that later changes in the workspace cannot alter a model.
 # Returns `nothing` for anything that is not a number, vector or matrix.
 as_number(v::Bool) = nothing
-as_number(v::Union{Integer,AbstractFloat}) = v
+as_number(v::Union{Integer, AbstractFloat}) = v
 as_number(v::Real) = Float64(v)     # such as pi or 1//3
-as_number(v::Union{AbstractVector,AbstractMatrix}) =
+function as_number(v::Union{AbstractVector, AbstractMatrix})
     !isempty(v) && all(x -> x isa Real && !(x isa Bool), v) ? Array{Float64}(v) : nothing
+end
 as_number(v) = nothing
 
 "Names and short descriptions of the workspace variables a block could use."
@@ -55,13 +60,16 @@ function list_variables(workspace)
     for name in names(workspace; all = true)
         name !== :ans && Base.isidentifier(name) && isdefined(workspace, name) || continue
         value = as_number(getglobal(workspace, name))
-        value === nothing || push!(found, (; name = string(name), value = short_text(value)))
+        value === nothing ||
+            push!(found, (; name = string(name), value = short_text(value)))
     end
     return sort!(found; by = v -> v.name)
 end
 
 short_text(v::Real) = toml_value(v)
-short_text(v::AbstractVector) = length(v) <= 6 ? toml_value(v) : "$(length(v))-element vector"
+function short_text(v::AbstractVector)
+    length(v) <= 6 ? toml_value(v) : "$(length(v))-element vector"
+end
 short_text(v::AbstractMatrix) = "$(size(v, 1))×$(size(v, 2)) matrix"
 
 "Set a workspace variable. Returns whether it worked."

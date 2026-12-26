@@ -1,7 +1,8 @@
 # Truth is carried by ordinary signals: 1 for true and 0 for false. As an input,
 # anything other than 0 counts as true.
 
-const COMPARISONS = Dict{String,Any}("==" => ==, "!=" => !=, "<" => <, "<=" => <=, ">" => >, ">=" => >=)
+const COMPARISONS = Dict{String, Any}(
+    "==" => ==, "!=" => !=, "<" => <, "<=" => <=, ">" => >, ">=" => >=)
 
 """
     Compare(operator = ">"; size = ())
@@ -11,14 +12,14 @@ outputs 1 where `in1 operator in2` is true and 0 elsewhere.
 
 Ports: inputs `in1` and `in2`, and output `out`, all of the given `size`.
 """
-struct Compare{F,N} <: AbstractBlock
+struct Compare{F, N} <: AbstractBlock
     f::F
     operator::String
     size::Dims{N}
 
     function Compare(operator::AbstractString = ">"; size::Dims{N} = ()) where {N}
         f = find_function(COMPARISONS, operator)
-        return new{typeof(f),N}(f, operator, size)
+        return new{typeof(f), N}(f, operator, size)
     end
 end
 
@@ -27,8 +28,9 @@ outports(b::Compare) = (Port(:out; size = b.size),)
 outputs!(y, b::Compare, x, z, u, t) = (y[1] .= b.f.(u[1], u[2]); nothing)
 
 condition_count(b::Compare) = prod(b.size)
-conditions!(on, b::Compare, x, z, u, t) =
+function conditions!(on, b::Compare, x, z, u, t)
     (foreach(((k, v),) -> on[k] = b.f(v...), enumerate(zip(u[1], u[2]))); nothing)
+end
 
 """
     Logic(operator = "and"; inputs = 2)
@@ -42,7 +44,8 @@ struct Logic{M} <: AbstractBlock
     operator::Symbol
 
     function Logic(operator::AbstractString = "and"; inputs::Integer = 2)
-        operator in LOGIC || throw(ArgumentError("unknown operator `$operator`; use one of $(quoted_list(LOGIC))"))
+        operator in LOGIC ||
+            throw(ArgumentError("unknown operator `$operator`; use one of $(quoted_list(LOGIC))"))
         inputs >= 1 || throw(ArgumentError("at least one input is needed"))
         return new{operator == "not" ? 1 : Int(inputs)}(Symbol(operator))
     end
@@ -82,7 +85,9 @@ end
 
 inports(b::Switch) = (Port(:in1; size = b.size), Port(:control), Port(:in2; size = b.size))
 outports(b::Switch) = (Port(:out; size = b.size),)
-outputs!(y, b::Switch, x, z, u, t) = (copyto!(y[1], u[2][] >= b.threshold ? u[1] : u[3]); nothing)
+function outputs!(y, b::Switch, x, z, u, t)
+    (copyto!(y[1], u[2][] >= b.threshold ? u[1] : u[3]); nothing)
+end
 condition_count(::Switch) = 1
 conditions!(on, b::Switch, x, z, u, t) = (on[1] = u[2][] >= b.threshold; nothing)
 
@@ -108,6 +113,8 @@ end
 
 inports(b::DeadZone) = (Port(:in; size = b.size),)
 outports(b::DeadZone) = (Port(:out; size = b.size),)
-outputs!(y, b::DeadZone, x, z, u, t) = (y[1] .= u[1] .- clamp.(u[1], b.lower, b.upper); nothing)
+function outputs!(y, b::DeadZone, x, z, u, t)
+    (y[1] .= u[1] .- clamp.(u[1], b.lower, b.upper); nothing)
+end
 condition_count(b::DeadZone) = 2 * prod(b.size)
 conditions!(on, b::DeadZone, x, z, u, t) = outside!(on, u[1], b.lower, b.upper)

@@ -1,0 +1,27 @@
+# Build a model in code, run it, read the results, and save both.
+#
+# A motor gets a voltage at 1 second and speeds up:   step -> motor -> scope
+
+using SimulationLink
+
+m = Model("motor")
+add!(m, "voltage", Step(; time = 1, after = 12))
+add!(m, "motor", TransferFunction([2], [0.5, 1]))       # 2 / (0.5 s + 1)
+add!(m, "speed", Scope())
+connect!(m, "voltage.out" => "motor.in")
+connect!(m, "motor.out" => "speed.in")
+
+out = simulate(m; stop = 5)
+println("Final speed: ", round(out["speed"][end]; digits = 2), " rad/s (2 x 12 V = 24 expected)")
+
+# Save the model for the editor, and the results for a spreadsheet.
+folder = mktempdir()
+save_model(joinpath(folder, "motor.toml"), m)
+save_csv(joinpath(folder, "motor.csv"), out, ["voltage.out", "motor.out"])
+println("Saved in ", folder)
+
+again = simulate(load_model(joinpath(folder, "motor.toml")); stop = 5)
+println("The saved model gives the same result: ", again["speed"] == out["speed"])
+
+# At the Julia prompt, `include` of this file also opens a plot. In the editor: open_editor("motor.toml")
+isinteractive() && plot_signals(out, "voltage", "speed")

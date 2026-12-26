@@ -2,20 +2,27 @@ module TestResponses
 
 using SimulationLink, Test
 
-model(A, B, C, D = zeros(size(C, 1), size(B, 2)); period = 0.0) = LinearModel(A, B, C, D, period,
-    ["x$k" for k in axes(A, 1)], ["u$k" for k in axes(B, 2)], ["y$k" for k in axes(C, 1)], String[])
+function model(A, B, C, D = zeros(size(C, 1), size(B, 2)); period = 0.0)
+    LinearModel(A, B, C, D, period,
+        ["x$k" for k in axes(A, 1)], ["u$k" for k in axes(B, 2)], ["y$k"
+                                                                   for k in axes(C, 1)], String[])
+end
 # num / den, highest power first
 function transfer(num, den; period = 0.0)
     m = Model("t")
-    add!(m, "u", Inport()); add!(m, "y", Outport())
-    add!(m, "g", period == 0 ? TransferFunction(num, den) : DiscreteTransferFunction(num, den, period))
-    connect!(m, "u.out" => "g.in"); connect!(m, "g.out" => "y.in")
+    add!(m, "u", Inport())
+    add!(m, "y", Outport())
+    add!(m, "g", period == 0 ? TransferFunction(num, den) :
+                 DiscreteTransferFunction(num, den, period))
+    connect!(m, "u.out" => "g.in")
+    connect!(m, "g.out" => "y.in")
     return linearise(m)
 end
 value(num, den, s) = evalpoly(s, reverse(num)) / evalpoly(s, reverse(den))
 
 @testset "frequency response" begin
-    for (num, den) in (([1], [1, 1]), ([2, 1], [1, 0.4, 4]), ([1, 0, 1], [1, 3, 3, 1]), ([5000], [1, 5001, 5000]), ([3], [1, 0.0001, 1]))
+    for (num, den) in (([1], [1, 1]), ([2, 1], [1, 0.4, 4]), ([1, 0, 1], [1, 3, 3, 1]),
+        ([5000], [1, 5001, 5000]), ([3], [1, 0.0001, 1]))
         r = frequency_response(transfer(num, den))
         exact = [value(num, den, w * im) for w in r.frequency]
         @test r.response[:, 1, 1] ≈ exact rtol = 1e-6
@@ -33,11 +40,13 @@ value(num, den, s) = evalpoly(s, reverse(num)) / evalpoly(s, reverse(den))
 
     # Chosen frequencies, in the order given.
     r = frequency_response(transfer([1], [1, 1]), [10, 1])
-    @test r.frequency == [10, 1] && r.magnitude[2] ≈ -20log10(sqrt(2)) && r.phase[:, 1, 1] ≈ [-atand(10), -45]
+    @test r.frequency == [10, 1] && r.magnitude[2] ≈ -20log10(sqrt(2)) &&
+          r.phase[:, 1, 1] ≈ [-atand(10), -45]
 end
 
 @testset "phase without jumps" begin
-    ends(num, den) = (p = frequency_response(transfer(num, den), [1e-4, 1e5]).phase; (p[1], p[2]))
+    ends(num, den) = (
+        p = frequency_response(transfer(num, den), [1e-4, 1e5]).phase; (p[1], p[2]))
     near(a, b) = all(isapprox.(a, b; atol = 0.5))
     @test near(ends([1], [1, 0]), (-90, -90))
     @test near(ends([-1], [1, 0]), (90, 90))
@@ -57,7 +66,8 @@ end
     T = 0.1
     l = transfer([0.2, 0.1], [1, -0.7, 0.2]; period = T)
     r = frequency_response(l)
-    @test r.response[:, 1, 1] ≈ [value([0.2, 0.1], [1, -0.7, 0.2], cis(w * T)) for w in r.frequency]
+    @test r.response[:, 1, 1] ≈
+          [value([0.2, 0.1], [1, -0.7, 0.2], cis(w * T)) for w in r.frequency]
     @test r.frequency[end] ≈ π / T
     @test_throws "must not exceed" frequency_response(l, [40])
 
@@ -65,7 +75,8 @@ end
     y = zeros(21)
     u(k) = k >= 1 ? 1.0 : 0.0
     for k in 1:21
-        y[k] = 0.7 * (k > 1 ? y[k-1] : 0) - 0.2 * (k > 2 ? y[k-2] : 0) + 0.2u(k - 1) + 0.1u(k - 2)
+        y[k] = 0.7 * (k > 1 ? y[k - 1] : 0) - 0.2 * (k > 2 ? y[k - 2] : 0) + 0.2u(k - 1) +
+               0.1u(k - 2)
     end
     @test s.time ≈ 0:T:2 && s.response[:, 1, 1] ≈ y
     @test step_response(l).response[end] ≈ 0.6 rtol = 1e-2
@@ -81,7 +92,8 @@ end
     r = step_response(transfer([w^2], [1, 2z * w, w^2]); stop = 7)
     d = w * sqrt(1 - z^2)
     @test r.time[end] == 7
-    @test r.response[:, 1, 1] ≈ (@. 1 - exp(-z * w * r.time) * (cos(d * r.time) + z * w / d * sin(d * r.time))) atol = 1e-6
+    @test r.response[:, 1, 1] ≈
+          (@. 1 - exp(-z * w * r.time) * (cos(d * r.time) + z * w / d * sin(d * r.time))) atol = 1e-6
     @test step_response(transfer([1], [1, 0])).response[end] ≈ 10
     @test 50 < step_response(transfer([1], [1, -1])).response[end] < 1000       # unstable, but in range
     @test step_response(transfer([1], [1, 0, 1])).time[end] < 200               # never settles
@@ -94,10 +106,12 @@ end
     r, s = frequency_response(l, [2.0]), step_response(l; stop = 3)
     @test r.response[1, :, :] ≈ [1/(2im+1) 0; 0 2/(2im+10); 1/(2im+1) 5+2/(2im+10)]
     @test r.magnitude[1, 1, 2] == -Inf && isnan(r.phase[1, 1, 2])
-    @test s.response[1, :, :] == D && s.response[end, :, :] ≈ [1-exp(-3) 0; 0 0.2; 1-exp(-3) 5.2]
+    @test s.response[1, :, :] == D &&
+          s.response[end, :, :] ≈ [1-exp(-3) 0; 0 0.2; 1-exp(-3) 5.2]
 
     l = model(zeros(0, 0), zeros(0, 1), zeros(1, 0), [-2.0;;])
-    @test frequency_response(l).response == fill(-2, length(frequency_response(l).frequency), 1, 1)
+    @test frequency_response(l).response ==
+          fill(-2, length(frequency_response(l).frequency), 1, 1)
     @test all(≈(180), frequency_response(l).phase) && all(==(-2), step_response(l).response)
 end
 
@@ -111,7 +125,8 @@ end
     l = linearise(m, "elevator.out", "speed.in"; at = op)
     r = step_response(l; stop = 5)
     small = 1e-4
-    run = simulate(m; from = op, stop = 5, inputs = ["elevator" => op["elevator"] + small, "throttle" => op["throttle"]])
+    run = simulate(m; from = op, stop = 5,
+        inputs = ["elevator" => op["elevator"] + small, "throttle" => op["throttle"]])
     @test (run["speed.in"][end] - op["speed"]) / small ≈ r.response[end] rtol = 0.01
 end
 

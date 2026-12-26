@@ -94,6 +94,7 @@ The [block reference](docs/blocks.md) lists the ports and settings of each.
 
 - **[User guide](docs/guide.md):** your first model, the editor, subsystems, plotting and measuring,
   solvers, trimming and linearising, scripts, C code, a table of MATLAB equivalents, and what to do when something goes wrong
+- **[Examples](examples/features/README.md):** one short script for each feature, such as trim, Bode, C code and SIL
 - **[Block reference](docs/blocks.md):** every block with its ports and settings
 - **Help in Julia:** type `?` and a name, such as `?simulate`
 - **Design notes**, for people who work on the package: [the engine](docs/design/001-engine.md),
@@ -123,6 +124,10 @@ file and reload the window.
 
 After changing a block's settings, update the block reference with
 `julia --project=. docs/make_blocks.jl`. A test checks that it is current.
+
+The code is formatted with JuliaFormatter, whose settings are in `.JuliaFormatter.toml`:
+`using JuliaFormatter; format(".")`. The documentation website is built by
+[docs/make.jl](docs/make.jl).
 
 ## Safety
 

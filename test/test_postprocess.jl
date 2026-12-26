@@ -17,20 +17,27 @@ using SimulationLink: inports
     @test_throws "at least one input" Scope(0)
 
     m = Model("m")
-    add!(m, "a", Scope(3; size = (2,), layout = "separate", labels = "x, y, z")); add!(m, "b", Scope((3,), ())); add!(m, "c", Scope())
+    add!(m, "a", Scope(3; size = (2,), layout = "separate", labels = "x, y, z"))
+    add!(m, "b", Scope((3,), ()))
+    add!(m, "c", Scope())
     path = joinpath(mktempdir(), "m.toml")
     save_model(path, m)
     again = load_model(path)
-    @test [(b.sizes, b.layout, b.labels) for b in again.blocks] == [(b.sizes, b.layout, b.labels) for b in m.blocks]
+    @test [(b.sizes, b.layout, b.labels) for b in again.blocks] ==
+          [(b.sizes, b.layout, b.labels) for b in m.blocks]
 end
 
 # A result with chosen points: `a` is a scalar and `v` a 2-vector.
-made(time, a, v = [a'; 2a']) = SimulationResult(Float64.(time), Float64.([a'; v]),
-    Dict("a.out" => SimulationLink.SignalSlot(1:1, ()), "v.out" => SimulationLink.SignalSlot(2:3, (2,))))
+function made(time, a, v = [a'; 2a'])
+    SimulationResult(Float64.(time), Float64.([a'; v]),
+        Dict("a.out" => SimulationLink.SignalSlot(1:1, ()), "v.out" =>
+            SimulationLink.SignalSlot(2:3, (2,))))
+end
 
 @testset "values between points" begin
     r = made([0, 1, 1, 3], [0, 2, 5, 9])
-    @test signal_at(r, "a", 0.5) == 1 && signal_at(r, "a", 1) == 5 && signal_at(r, "a", 2) == 7 && signal_at(r, "a", 3) == 9
+    @test signal_at(r, "a", 0.5) == 1 && signal_at(r, "a", 1) == 5 &&
+          signal_at(r, "a", 2) == 7 && signal_at(r, "a", 3) == 9
     @test signal_at(r, "v", 2) == [7, 14]
     @test signal_at(r, "a", [0, 2]) == [0, 7] && signal_at(r, "v", [0, 2]) == [0 0; 7 14]
     @test_throws "no value at 4" signal_at(r, "a", 4)
@@ -64,7 +71,8 @@ end
     # A second-order system, with known answers for damping 0.5 and frequency 2.
     ζ, w = 0.5, 2.0
     m = Model("m")
-    add!(m, "u", Step(time = 1, before = 1, after = 4)); add!(m, "p", StateSpace([0 1; -w^2 -2ζ*w], [0, w^2], [1 0], 0; x0 = [1, 0]))
+    add!(m, "u", Step(time = 1, before = 1, after = 4))
+    add!(m, "p", StateSpace([0 1; -w^2 -2ζ*w], [0, w^2], [1 0], 0; x0 = [1, 0]))
     connect!(m, "u.out" => "p.in")
     r = simulate(m; stop = 21, maxstep = 0.005)
     s = step_info(r, "p"; from = 1)
@@ -91,8 +99,15 @@ end
 
     # Of a linear model, with an exact final value.
     m = Model("l")
-    add!(m, "u", Inport()); add!(m, "p", TransferFunction([3], [1, 1])); add!(m, "i", Integrator()); add!(m, "y", Outport()); add!(m, "x", Outport())
-    connect!(m, "u.out" => "p.in"); connect!(m, "p.out" => "y.in"); connect!(m, "u.out" => "i.in"); connect!(m, "i.out" => "x.in")
+    add!(m, "u", Inport())
+    add!(m, "p", TransferFunction([3], [1, 1]))
+    add!(m, "i", Integrator())
+    add!(m, "y", Outport())
+    add!(m, "x", Outport())
+    connect!(m, "u.out" => "p.in")
+    connect!(m, "p.out" => "y.in")
+    connect!(m, "u.out" => "i.in")
+    connect!(m, "i.out" => "x.in")
     stable = step_info(linearise(m, "u", "p"))
     @test stable.final ≈ 3
     @test stable.rise_time ≈ log(9) atol = 0.01
@@ -113,19 +128,31 @@ end
     end
     @test size(spectrum(r, "v"; from = 1, to = 3).amplitude, 2) == 2
     x = ComplexF64.(randn(8))
-    @test SimulationLink.fourier(x) ≈ [sum(x[n+1] * cispi(-2k * n / 8) for n in 0:7) for k in 0:7]
+    @test SimulationLink.fourier(x) ≈
+          [sum(x[n + 1] * cispi(-2k * n / 8) for n in 0:7) for k in 0:7]
     @test_throws "`window`" spectrum(r, "a"; window = "box")
     @test_throws "not before" spectrum(r, "a"; from = 1, to = 1)
 end
 
 @testset "signal names" begin
     inner = Model("inner")
-    add!(inner, "u", Inport()); add!(inner, "k", Gain(3)); add!(inner, "y", Outport())
-    connect!(inner, "u.out" => "k.in"); connect!(inner, "k.out" => "y.in")
+    add!(inner, "u", Inport())
+    add!(inner, "k", Gain(3))
+    add!(inner, "y", Outport())
+    connect!(inner, "u.out" => "k.in")
+    connect!(inner, "k.out" => "y.in")
     name_signal!(inner, "k.out", "force")
     m = Model("m")
-    add!(m, "c", Constant(2)); add!(m, "s", inner); add!(m, "x", Integrator()); add!(m, "view", Scope(2)); add!(m, "o", Scope())
-    connect!(m, "c.out" => "s.u"); connect!(m, "s.y" => "x.in"); connect!(m, "x.out" => "view.in1"); connect!(m, "s.y" => "view.in2"); connect!(m, "c.out" => "o.in")
+    add!(m, "c", Constant(2))
+    add!(m, "s", inner)
+    add!(m, "x", Integrator())
+    add!(m, "view", Scope(2))
+    add!(m, "o", Scope())
+    connect!(m, "c.out" => "s.u")
+    connect!(m, "s.y" => "x.in")
+    connect!(m, "x.out" => "view.in1")
+    connect!(m, "s.y" => "view.in2")
+    connect!(m, "c.out" => "o.in")
     @test name_signal!(m, "x.out", " pitch rate ") === m
     name_signal!(m, "s.y", "o")                             # like a block, which is then not meant
 
@@ -150,7 +177,7 @@ end
     save_model(path, m)
     again = load_model(path)
     @test SimulationLink.named_signals(again) == SimulationLink.named_signals(m) ==
-        Dict("pitch rate" => "x.out", "o" => "s.y", "s/force" => "s/k.out")
+          Dict("pitch rate" => "x.out", "o" => "s.y", "s/force" => "s/k.out")
     @test SimulationLink.named_signals(copy(m)) == SimulationLink.named_signals(m)
 
     @test_throws "already the name" name_signal!(m, "c.out", "o")
@@ -174,15 +201,16 @@ end
 
 @testset "Plots recipe" begin
     r = made([0, 1], [0, 1])
-    lines = RecipesBase.apply_recipe(Dict{Symbol,Any}(), r, "a", "v")
+    lines = RecipesBase.apply_recipe(Dict{Symbol, Any}(), r, "a", "v")
     @test [l.plotattributes[:label] for l in lines] == ["a", "v[1]", "v[2]"]
     @test lines[3].args == ([0, 1], [0, 2])
-    @test_throws "name the signals" RecipesBase.apply_recipe(Dict{Symbol,Any}(), r)
+    @test_throws "name the signals" RecipesBase.apply_recipe(Dict{Symbol, Any}(), r)
 end
 
 @testset "a window for results" begin
     r = made([0, 1], [0, 1])
-    s = plot_signals(["one" => r, "two" => r], "a", "v.out"; layout = "separate", window = false)
+    s = plot_signals(
+        ["one" => r, "two" => r], "a", "v.out"; layout = "separate", window = false)
     try
         @test s.plots == (; signals = ["a.out", "v.out"], layout = "separate")
         @test [run.name for run in s.runs] == ["one", "two"]

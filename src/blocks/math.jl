@@ -1,4 +1,6 @@
-numbered_ports(name, sizes) = ntuple(i -> Port(Symbol(name, i); size = sizes[i]), length(sizes))
+function numbered_ports(name, sizes)
+    ntuple(i -> Port(Symbol(name, i); size = sizes[i]), length(sizes))
+end
 
 # Turns "+-" into (true, false): whether each character is `yes` rather than `no`.
 function parse_signs(what, text, yes, no)
@@ -15,13 +17,13 @@ input: `Sum("+-")` outputs `in1 - in2`, the usual way to compute a control error
 
 Ports: inputs `in1`, `in2`, … and output `out`, all of the given `size`.
 """
-struct Sum{M,N} <: AbstractBlock
-    plus::NTuple{M,Bool}
+struct Sum{M, N} <: AbstractBlock
+    plus::NTuple{M, Bool}
     size::Dims{N}
 
     function Sum(signs::AbstractString = "++"; size::Dims{N} = ()) where {N}
         plus = parse_signs("Sum", signs, '+', '-')
-        return new{length(plus),N}(plus, size)
+        return new{length(plus), N}(plus, size)
     end
 end
 
@@ -51,13 +53,13 @@ Dividing by zero gives `Inf` or `NaN`, as usual in Julia.
 
 Ports: inputs `in1`, `in2`, … and output `out`, all of the given `size`.
 """
-struct Product{M,N} <: AbstractBlock
-    multiply::NTuple{M,Bool}
+struct Product{M, N} <: AbstractBlock
+    multiply::NTuple{M, Bool}
     size::Dims{N}
 
     function Product(operations::AbstractString = "**"; size::Dims{N} = ()) where {N}
         multiply = parse_signs("Product", operations, '*', '/')
-        return new{length(multiply),N}(multiply, size)
+        return new{length(multiply), N}(multiply, size)
     end
 end
 
@@ -84,7 +86,7 @@ or `Inf` for no limit on one side.
 
 Ports: input `in` and output `out`, both of the given `size`.
 """
-struct Saturation{L<:Real,U<:Real,N} <: AbstractBlock
+struct Saturation{L <: Real, U <: Real, N} <: AbstractBlock
     lower::L
     upper::U
     size::Dims{N}
@@ -93,7 +95,7 @@ struct Saturation{L<:Real,U<:Real,N} <: AbstractBlock
         lower <= upper || throw(ArgumentError(
             "the lower limit must not exceed the upper limit; got $lower and $upper"))
         l, h = parameter(lower), parameter(upper)
-        return new{typeof(l),typeof(h),N}(l, h, size)
+        return new{typeof(l), typeof(h), N}(l, h, size)
     end
 end
 
@@ -109,6 +111,6 @@ conditions!(on, b::Saturation, x, z, u, t) = outside!(on, u[1], b.lower, b.upper
 function outside!(on, values, lower, upper)
     for k in eachindex(values)
         i = LinearIndices(values)[k]
-        on[2i-1], on[2i] = values[k] < lower, values[k] > upper
+        on[2i - 1], on[2i] = values[k] < lower, values[k] > upper
     end
 end

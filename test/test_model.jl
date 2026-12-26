@@ -102,9 +102,9 @@ end
         pair(source(frame = "body"), sink(frame = "wind")), "a.out" => "b.in")
 
     for (from, to) in (
-            (source(unit = "rad", frame = "body"), sink(unit = "rad", frame = "body")),
-            (source(unit = "rad", frame = "body"), sink()),
-            (source(), sink(unit = "rad", frame = "body")))
+        (source(unit = "rad", frame = "body"), sink(unit = "rad", frame = "body")),
+        (source(unit = "rad", frame = "body"), sink()),
+        (source(), sink(unit = "rad", frame = "body")))
         @test check_model(connect!(pair(from, to), "a.out" => "b.in"))
     end
 end

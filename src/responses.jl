@@ -1,7 +1,9 @@
 # Frequency and step responses of linear models, for plots.
 
 # The poles as if continuous. A sampled pole at 0 acts within one sample, so it is left out.
-continuous_poles(l::LinearModel) = l.period == 0 ? l.poles : [log(p) / l.period for p in l.poles if abs(p) > 1e-12]
+function continuous_poles(l::LinearModel)
+    l.period == 0 ? l.poles : [log(p) / l.period for p in l.poles if abs(p) > 1e-12]
+end
 
 # Below this, in rad/s, a pole is taken to be an integrator that rounding has moved.
 const SLOWEST_POLE = 1e-6
@@ -12,11 +14,15 @@ function response_frequencies(l::LinearModel)
     found = filter(>(SLOWEST_POLE), abs.(continuous_poles(l)))
     low, high = isempty(found) ? (0.1, 10.0) : extrema(found)
     for i in axes(l.C, 1), j in axes(l.B, 2)
+
         isempty(l.A) && break
         n = size(l.A, 1)
-        zs = eigvals([l.A l.B[:, j]; l.C[i, :]' l.D[i, j]], [Matrix(1.0I, n, n) zeros(n); zeros(1, n + 1)])
+        zs = eigvals(
+            [l.A l.B[:, j]; l.C[i, :]' l.D[i, j]], [Matrix(1.0I, n, n) zeros(n);
+                                                    zeros(1, n + 1)])
         for z in zs
-            s = l.period == 0 ? z : isfinite(z) && abs(z) > 1e-12 ? log(complex(z)) / l.period : NaN
+            s = l.period == 0 ? z :
+                isfinite(z) && abs(z) > 1e-12 ? log(complex(z)) / l.period : NaN
             # Rounding turns zeros at infinity into very large ones.
             isfinite(s) && low / 100 < abs(s) < 100high && push!(found, abs(s))
         end
@@ -83,9 +89,11 @@ r.magnitude[:, 1, 1]
 function frequency_response(l::LinearModel, frequency = nothing)
     chosen = response_frequencies(l)
     wanted = frequency === nothing ? chosen : Float64[w for w in frequency]
-    all(w -> isfinite(w) && w > 0, wanted) || throw(ArgumentError("frequencies must be positive"))
-    l.period == 0 || all(<=(π / l.period * (1 + 1e-9)), wanted) || throw(ArgumentError(
-        "the model is sampled every $(l.period) s, so frequencies must not exceed $(π / l.period) rad/s"))
+    all(w -> isfinite(w) && w > 0, wanted) ||
+        throw(ArgumentError("frequencies must be positive"))
+    l.period == 0 || all(<=(π / l.period * (1 + 1e-9)), wanted) ||
+        throw(ArgumentError(
+            "the model is sampled every $(l.period) s, so frequencies must not exceed $(π / l.period) rad/s"))
     # The phase is followed from low frequency up, so all points are needed on the way.
     w = sort!(unique([chosen; wanted]))
     place = [searchsortedfirst(w, v) for v in wanted]
@@ -95,7 +103,8 @@ function frequency_response(l::LinearModel, frequency = nothing)
     end
     phase = mapslices(values -> continuous_phase(w, values), response; dims = 1)
     response = response[place, :, :]
-    return (; frequency = wanted, response, magnitude = 20 .* log10.(abs.(response)), phase = phase[place, :, :])
+    return (; frequency = wanted, response,
+        magnitude = 20 .* log10.(abs.(response)), phase = phase[place, :, :])
 end
 
 # How long a step response needs, in seconds, to show what the model does.
@@ -120,8 +129,9 @@ changes from the operating point. `stop` is in seconds; without it, a suitable t
 The result has `time`, and `response`, an array with one row per time:
 `r.response[k, output, input]`. For a sampled model there is one row per sample.
 """
-function step_response(l::LinearModel; stop::Union{Nothing,Real} = nothing)
-    stop === nothing || (isfinite(stop) && stop > 0) || throw(ArgumentError("`stop` must be a positive number of seconds, got $stop"))
+function step_response(l::LinearModel; stop::Union{Nothing, Real} = nothing)
+    stop === nothing || (isfinite(stop) && stop > 0) ||
+        throw(ArgumentError("`stop` must be a positive number of seconds, got $stop"))
     last = stop === nothing ? response_time(l) : Float64(stop)
     if l.period == 0
         # Enough points for the fastest oscillation, within reason.
@@ -130,7 +140,7 @@ function step_response(l::LinearModel; stop::Union{Nothing,Real} = nothing)
         time = collect(range(0, last; length = count + 1))
         n, m = size(l.B)
         whole = exp([l.A l.B; zeros(m, n + m)] * (last / count))        # exact, as the input is constant
-        A, B = whole[1:n, 1:n], whole[1:n, n+1:end]
+        A, B = whole[1:n, 1:n], whole[1:n, (n + 1):end]
     else
         time = l.period .* (0:floor(Int, last / l.period + 1e-9))
         A, B = l.A, l.B

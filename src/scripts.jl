@@ -8,7 +8,7 @@ function read_model(path, parameters, workspace)
     isempty(problems) || throw(ArgumentError(
         "cannot use $(repr(path)):" * join("\n  - " * describe(p) for p in problems)))
     for (name, value) in pairs(variables)
-        get!(doc, "variables", Dict{String,Any}())[string(name)] = plain(value)
+        get!(doc, "variables", Dict{String, Any}())[string(name)] = plain(value)
     end
     return m, doc
 end
@@ -32,12 +32,14 @@ out = simulate("harness.toml"; inputs = ["elevator" => (t, u)], parameters = (ma
 out["speed"]
 ```
 """
-function simulate(path::AbstractString; parameters = (;), workspace::Union{Nothing,Module} = Main, options...)
+function simulate(path::AbstractString; parameters = (;), workspace::Union{Nothing, Module} = Main, options...)
     m, doc = read_model(path, parameters, workspace)
-    settings = get(doc, "simulation", Dict{String,Any}())
+    settings = get(doc, "simulation", Dict{String, Any}())
     stop = get(options, :stop, get(settings, "stop", 10.0))
-    solver = any(key -> haskey(options, key), (:step, :method, :maxstep)) ? (;) : solver_options(settings, stop - get(options, :start, 0.0))
-    from = !haskey(options, :from) && get(settings, "from", nothing) == "trim" ? (; from = trim_document(m, doc, workspace)) : (;)
+    solver = any(key -> haskey(options, key), (:step, :method, :maxstep)) ? (;) :
+             solver_options(settings, stop - get(options, :start, 0.0))
+    from = !haskey(options, :from) && get(settings, "from", nothing) == "trim" ?
+           (; from = trim_document(m, doc, workspace)) : (;)
     return simulate(m; stop, solver..., from..., options...)
 end
 
@@ -45,8 +47,11 @@ end
 const sim = simulate
 
 for f in (:operspec, :findop, :trim, :operating_point, :linearise)
-    @eval $f(path::AbstractString, arguments...; parameters = (;), workspace::Union{Nothing,Module} = Main, options...) =
-        $f(first(read_model(path, parameters, workspace)), arguments...; options...)
+    @eval $f(path::AbstractString, arguments...; parameters = (;),
+        workspace::Union{Nothing, Module} = Main, options...) = $f(
+        first(read_model(path, parameters, workspace)), arguments...; options...)
 end
-addoutputspec!(spec::OperSpec, path::AbstractString, signal::AbstractString; parameters = (;), workspace::Union{Nothing,Module} = Main) =
+function addoutputspec!(spec::OperSpec, path::AbstractString, signal::AbstractString;
+        parameters = (;), workspace::Union{Nothing, Module} = Main)
     addoutputspec!(spec, first(read_model(path, parameters, workspace)), signal)
+end

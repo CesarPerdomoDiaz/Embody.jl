@@ -18,7 +18,9 @@ function reference(; Kp, Ki, T, samples)
         target, load = k * T >= 0.1 - 1e-9 ? 100.0 : 0.0, k * T >= 1 - 1e-9 ? 0.2 : 0.0
         error = target - x[2]
         v = clamp(Kp * error + integral, -24, 24)
-        push!(current, x[1]); push!(speed, x[2]); push!(voltage, v)
+        push!(current, x[1])
+        push!(speed, x[2])
+        push!(voltage, v)
         integral = clamp(integral + T * Ki * error, -24, 24)
         x = step[1:2, 1:2] * x + step[1:2, 3:4] * [v, load]
     end

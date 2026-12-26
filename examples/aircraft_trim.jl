@@ -32,7 +32,9 @@ sys = linearise(harness, op; parameters)
 display(sys)
 
 # Or choose the points here:
-short_period = linearise(harness, [linio("elevator", "input"), linio("aircraft/pitch_rate", "output")], op; parameters)
+short_period = linearise(
+    harness, [linio("elevator", "input"), linio("aircraft/pitch_rate", "output")],
+    op; parameters)
 
 # ---- Fly it: a pulse on the elevator, starting from trim ----
 
@@ -41,5 +43,7 @@ elevator = [op["elevator"] + (1 <= x < 2 ? -0.01 : 0.0) for x in t]
 throttle = fill(op["throttle"], length(t))
 out = simulate(harness; inputs = [t elevator throttle], from = op, stop = 20, parameters)
 
-println("Speed goes from ", round(minimum(out["speed"]); digits = 2), " to ", round(maximum(out["speed"]); digits = 2), " m/s")
-save_csv(joinpath(tempdir(), "aircraft_trim.csv"), out, ["speed.in", "pitch.in", "altitude.in"])
+println("Speed goes from ", round(minimum(out["speed"]); digits = 2),
+    " to ", round(maximum(out["speed"]); digits = 2), " m/s")
+save_csv(joinpath(tempdir(), "aircraft_trim.csv"), out, [
+    "speed.in", "pitch.in", "altitude.in"])

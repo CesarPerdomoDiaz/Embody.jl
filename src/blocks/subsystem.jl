@@ -76,16 +76,22 @@ struct Subsystem{M} <: AbstractBlock      # M is always Model, which is defined 
     states::String
     outputs::String
     file::String                          # that the model comes from, or ""
-    variables::Dict{String,Any}           # given to that file
+    variables::Dict{String, Any}           # given to that file
 
-    function Subsystem(model; runs = "always", states = "held", outputs = "held", file = "", variables = Dict{String,Any}())
-        for (what, value, options) in (("runs", runs, RUNS), ("states", states, HELD), ("outputs", outputs, HELD))
-            string(value) in options || throw(ArgumentError("`$what` must be one of $(quoted_list(options)); got `$value`"))
+    function Subsystem(model; runs = "always", states = "held", outputs = "held",
+            file = "", variables = Dict{String, Any}())
+        for (what, value, options) in (("runs", runs, RUNS), ("states", states, HELD), (
+            "outputs", outputs, HELD))
+            string(value) in options ||
+                throw(ArgumentError("`$what` must be one of $(quoted_list(options)); got `$value`"))
         end
-        b = new{typeof(model)}(model, string(runs), string(states), string(outputs), file, variables)
+        b = new{typeof(model)}(
+            model, string(runs), string(states), string(outputs), file, variables)
         port = control_port(b)
-        isempty(port) || !any(i -> model.names[i] == string(only(port).name), inner_ports(b, Inport)) || throw(ArgumentError(
-            "the subsystem has an Inport named `$(only(port).name)`, which is the name of the port that makes it run; rename the Inport"))
+        isempty(port) ||
+            !any(i -> model.names[i] == string(only(port).name), inner_ports(b, Inport)) ||
+            throw(ArgumentError(
+                "the subsystem has an Inport named `$(only(port).name)`, which is the name of the port that makes it run; rename the Inport"))
         return b
     end
 end
@@ -93,7 +99,19 @@ end
 const RUNS = ["always", "enabled", "rising", "falling", "either"]
 const HELD = ["held", "reset"]
 
-control_port(b::Subsystem) = b.runs == "always" ? () : (Port(b.runs == "enabled" ? :enable : :trigger),)
-inner_ports(b::Subsystem, kind) = [i for (i, inner) in enumerate(b.model.blocks) if inner isa kind]
-inports(b::Subsystem) = (Tuple(Port(Symbol(b.model.names[i]); size = b.model.blocks[i].size) for i in inner_ports(b, Inport))..., control_port(b)...)
-outports(b::Subsystem) = Tuple(Port(Symbol(b.model.names[i]); size = b.model.blocks[i].size) for i in inner_ports(b, Outport))
+function control_port(b::Subsystem)
+    b.runs == "always" ? () : (Port(b.runs == "enabled" ? :enable : :trigger),)
+end
+function inner_ports(b::Subsystem, kind)
+    [i for (i, inner) in enumerate(b.model.blocks) if inner isa kind]
+end
+function inports(b::Subsystem)
+    (
+        Tuple(Port(Symbol(b.model.names[i]); size = b.model.blocks[i].size)
+        for i in inner_ports(b, Inport))...,
+        control_port(b)...)
+end
+function outports(b::Subsystem)
+    Tuple(Port(Symbol(b.model.names[i]); size = b.model.blocks[i].size)
+    for i in inner_ports(b, Outport))
+end

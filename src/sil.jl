@@ -29,20 +29,29 @@ other options are those of [`simulate`](@ref), except `from` and `save`.
 A C compiler is needed: `gcc`, `clang` or `cc` in the path, the one in the environment variable `CC`, or on
 Windows a `gcc` in WSL. A test on the computer says nothing about the speed or the wiring of the real processor.
 """
-sil_test(m::Model, subsystem = nothing; options...) = test_code(m, subsystem, c_code(m, subsystem); options...)
+function sil_test(m::Model, subsystem = nothing; options...)
+    test_code(m, subsystem, c_code(m, subsystem); options...)
+end
 
-function test_code(m::Model, subsystem, code::CCode; tolerance::Real = 1e-6, period = nothing, coverage::Bool = true, options...)
-    isfinite(tolerance) && tolerance >= 0 || throw(ArgumentError("`tolerance` must be 0 or a positive number, got $tolerance"))
-    haskey(options, :stop) || throw(ArgumentError("give a `stop` time, such as `stop = 10`"))
-    for (name, reason) in (:from => "the C code always starts from its first values", :save => "the test compares signals that must be kept")
-        haskey(options, name) && throw(ArgumentError("`$name` cannot be used here: $reason"))
+function test_code(m::Model, subsystem, code::CCode; tolerance::Real = 1e-6,
+        period = nothing, coverage::Bool = true, options...)
+    isfinite(tolerance) && tolerance >= 0 ||
+        throw(ArgumentError("`tolerance` must be 0 or a positive number, got $tolerance"))
+    haskey(options, :stop) ||
+        throw(ArgumentError("give a `stop` time, such as `stop = 10`"))
+    for (name, reason) in (:from => "the C code always starts from its first values",
+        :save => "the test compares signals that must be kept")
+        haskey(options, name) &&
+            throw(ArgumentError("`$name` cannot be used here: $reason"))
     end
     rate = if code.period === nothing
-        period === nothing && throw(ArgumentError("the controller has no sample time; choose how often it runs, such as `period = 0.01`"))
+        period === nothing &&
+            throw(ArgumentError("the controller has no sample time; choose how often it runs, such as `period = 0.01`"))
         Periodic(period)
     else
-        period === nothing || Periodic(period).period == code.period || throw(ArgumentError(
-            "the controller runs every $(Float64(code.period)) s, so `period` cannot be $period"))
+        period === nothing || Periodic(period).period == code.period ||
+            throw(ArgumentError(
+                "the controller runs every $(Float64(code.period)) s, so `period` cannot be $period"))
         Periodic(code.period)
     end
     subsystem === nothing && ((m, subsystem) = around_controller(m))
@@ -60,9 +69,13 @@ function test_code(m::Model, subsystem, code::CCode; tolerance::Real = 1e-6, per
             stop_program(program)
         end
         ports = unique(string(p.name) for p in (outports(program)..., inports(program)...))
-        signals = [compare_samples(model, result, "$(join(path, '/')).$port", rate, tolerance) for port in ports]
-        found = coverage ? measure_coverage(compiler, folder, code, program.messages) : nothing
-        return SILResult(all(s -> s.largest <= s.allowed, signals), signals, length(program.messages), Float64(rate.period), found, model, result)
+        signals = [compare_samples(
+                       model, result, "$(join(path, '/')).$port", rate, tolerance)
+                   for port in ports]
+        found = coverage ? measure_coverage(compiler, folder, code, program.messages) :
+                nothing
+        return SILResult(all(s -> s.largest <= s.allowed, signals), signals,
+            length(program.messages), Float64(rate.period), found, model, result)
     end
 end
 
@@ -81,40 +94,48 @@ What [`sil_test`](@ref) found:
 """
 struct SILResult
     passed::Bool
-    signals::Vector{@NamedTuple{name::String, largest::Float64, at::Float64, allowed::Float64}}
+    signals::Vector{@NamedTuple{
+        name::String, largest::Float64, at::Float64, allowed::Float64}}
     steps::Int
     period::Float64
-    coverage::Union{Nothing,NamedTuple}
+    coverage::Union{Nothing, NamedTuple}
     model::SimulationResult
     code::SimulationResult
 end
 
 function Base.show(io::IO, ::MIME"text/plain", r::SILResult)
     short(v) = string(round(v; sigdigits = 3))
-    println(io, "SIL test ", r.passed ? "passed" : "FAILED", ": the C code ran $(r.steps) steps of $(r.period) s")
+    println(io, "SIL test ", r.passed ? "passed" : "FAILED",
+        ": the C code ran $(r.steps) steps of $(r.period) s")
     for s in r.signals
-        println(io, s.largest <= s.allowed ? "  same    " : "  DIFFERS ", s.name, ": largest difference ", short(s.largest),
+        println(io, s.largest <= s.allowed ? "  same    " : "  DIFFERS ",
+            s.name, ": largest difference ", short(s.largest),
             s.largest > 0 ? " at $(short(s.at)) s" : "", ", allowed ", short(s.allowed))
     end
     c = r.coverage
     c === nothing && return print(io, "  Coverage was not measured")
     print(io, "  Coverage: $(c.lines_run) of $(c.lines) lines, $(c.branches_taken) of $(c.branches) branches")
     foreach(v -> print(io, "\n    line $(v.line), $(v.reason): $(v.text)"), Iterators.take(c.missed, 20))
-    length(c.missed) > 20 && print(io, "\n    and $(length(c.missed) - 20) more in `coverage.missed`")
+    length(c.missed) > 20 &&
+        print(io, "\n    and $(length(c.missed) - 20) more in `coverage.missed`")
 end
-Base.show(io::IO, r::SILResult) = print(io, "SILResult(", r.passed ? "passed" : "failed", ")")
+function Base.show(io::IO, r::SILResult)
+    print(io, "SILResult(", r.passed ? "passed" : "failed", ")")
+end
 
 # The largest difference of a signal at the samples, just after the C code has run.
 function compare_samples(model, code, name, rate, tolerance)
     start, stop = first(model.time), last(model.time)
     ticks, times = sample_ticks(rate.period, [1], start, stop)
     rows(r) = [searchsortedlast(r.time, t) for t in times]
-    a, b = model.values[signal_slot(model, name).range, rows(model)], code.values[signal_slot(code, name).range, rows(code)]
+    a, b = model.values[signal_slot(model, name).range, rows(model)],
+    code.values[signal_slot(code, name).range, rows(code)]
     difference = abs.(a .- b)
     worst = argmax(difference)
     # Rounding can leave a tiny value in place of a 0.
     allowed = max(1e-12, tolerance * max(maximum(abs, a), maximum(abs, b)))
-    return (; name = String(name), largest = difference[worst], at = times[worst[2]], allowed)
+    return (;
+        name = String(name), largest = difference[worst], at = times[worst[2]], allowed)
 end
 
 # ---- The models of the two runs ----
@@ -127,9 +148,10 @@ function around_controller(m::Model)
     end
     add!(outer, name, m)
     for (block, b) in zip(m.names, m.blocks)
-        b isa Union{Inport,Outport} || continue
+        b isa Union{Inport, Outport} || continue
         add!(outer, block, b)
-        connect!(outer, b isa Inport ? "$block.out" => "$name.$block" : "$name.$block" => "$block.in")
+        connect!(outer, b isa Inport ? "$block.out" => "$name.$block" :
+                        "$name.$block" => "$block.in")
     end
     return outer, name
 end
@@ -139,7 +161,8 @@ function replace_controller(m::Model, path, change)
     m, k = copy(m), m.numbers[first(path)]
     b = m.blocks[k]
     m.blocks[k] = length(path) == 1 ? change(b) :
-        Subsystem(replace_controller(b.model, path[2:end], change); b.runs, b.states, b.outputs, b.file, b.variables)
+                  Subsystem(replace_controller(b.model, path[2:end], change);
+        b.runs, b.states, b.outputs, b.file, b.variables)
     return m
 end
 
@@ -165,7 +188,7 @@ end
 
 # The engine may evaluate a block several times at one sample, until the signals settle. So the program tries
 # each step on a copy of the state, and keeps that copy only when the next message says so.
-mutable struct CProgram{I<:Tuple,O<:Tuple} <: AbstractBlock
+mutable struct CProgram{I <: Tuple, O <: Tuple} <: AbstractBlock
     const inputs::I
     const outputs::O
     const through::Vector{Bool}         # inputs that some output depends on immediately
@@ -181,7 +204,8 @@ end
 function CProgram(inner::Model, rate, (process, errors))
     as_block = Subsystem(inner)
     ins, outs = inports(as_block), outports(as_block)
-    return CProgram(ins, outs, reaches_output(inner), rate, process, errors, String[], [NaN], Float64[], false)
+    return CProgram(ins, outs, reaches_output(inner), rate, process,
+        errors, String[], [NaN], Float64[], false)
 end
 
 inports(b::CProgram) = b.inputs
@@ -194,6 +218,7 @@ function reaches_output(m::Model)
     flat, _ = flatten(m)
     found = findall(b -> b isa Outport, flat.blocks)
     for i in found, j in feedthrough_sources(flat, i)       # it grows meanwhile
+
         j in found || push!(found, j)
     end
     return [i in found for i in findall(b -> b isa Inport, flat.blocks)]
@@ -201,7 +226,10 @@ end
 
 function outputs!(y, b::CProgram, x, z, u, t)
     # The others are not known yet. They cannot change the outputs, and are sent before the step counts.
-    try_step!(b, reduce(vcat, (b.through[k] ? vec(collect(u[k])) : zeros(length(u[k])) for k in eachindex(u)); init = Float64[]))
+    try_step!(b,
+        reduce(vcat,
+            (b.through[k] ? vec(collect(u[k])) : zeros(length(u[k])) for k in eachindex(u));
+            init = Float64[]))
     offset = 0
     for part in y
         copyto!(part, 1, b.result, offset + 1, length(part))
@@ -228,7 +256,8 @@ function try_step!(b::CProgram, inputs)
     end
     if isempty(answer)
         wait(b.process)
-        error("the C code stopped after $(length(b.messages)) steps. " * strip(String(take!(b.errors))))
+        error("the C code stopped after $(length(b.messages)) steps. " *
+              strip(String(take!(b.errors))))
     end
     b.result, b.last, b.keep = parse.(Float64, split(answer)), inputs, false
     return
@@ -247,8 +276,11 @@ end
 program_name(code::CCode) = "$(code.name)_sil"
 function program_source(code::CCode)
     n = code.name
-    fields(list, start) = [(replace(v.name, r"^\w+->" => start * "."), v) for (_, v) in list]
-    numbers(list, start) = [at(CSignal(name, v.size), k) for (name, v) in fields(list, start) for k in 0:c_length(v)-1]
+    fields(list, start) = [(replace(v.name, r"^\w+->" => start * "."), v)
+                           for (_, v) in list]
+    numbers(list, start) = [at(CSignal(name, v.size), k)
+                            for (name, v) in fields(list, start)
+                            for k in 0:(c_length(v) - 1)]
     return """
         #include <stdio.h>
         #include <string.h>
@@ -299,14 +331,16 @@ struct CCompiler
 end
 
 const NO_COMPILER = "a SIL test needs a C compiler, and none was found. Install gcc or clang and put it in the path" *
-    (Sys.iswindows() ? ", or install gcc in WSL" : "") * ", then restart Julia"
+                    (Sys.iswindows() ? ", or install gcc in WSL" : "") *
+                    ", then restart Julia"
 
 function find_c_compiler()
     for name in (get(ENV, "CC", ""), "gcc", "clang", "cc")
         isempty(name) || Sys.which(name) === nothing || return CCompiler(String[], name)
     end
     wsl = CCompiler(["wsl.exe", "-e"], "gcc")
-    Sys.iswindows() && Sys.which("wsl.exe") !== nothing && first(run_tool(wsl, tempdir(), ["gcc", "--version"])) && return wsl
+    Sys.iswindows() && Sys.which("wsl.exe") !== nothing &&
+        first(run_tool(wsl, tempdir(), ["gcc", "--version"])) && return wsl
     throw(ArgumentError(NO_COMPILER))
 end
 
@@ -333,18 +367,25 @@ function compile_controller(c::CCompiler, folder, code::CCode)
     write(joinpath(folder, code.name * ".h"), code.header)
     write(joinpath(folder, code.name * ".c"), code.source)
     write(joinpath(folder, name * ".c"), program_source(code))
-    build(flags) = run_tool(c, folder, [c.name; SIL_FLAGS; flags; code.name * ".c"; name * ".c"; "-o"; name * ".exe"; "-lm"])
+    build(flags) = run_tool(c,
+        folder,
+        [c.name; SIL_FLAGS; flags; code.name * ".c"; name * ".c"; "-o"; name * ".exe";
+         "-lm"])
     # The checks find wrong use of memory. Not every compiler has them.
-    first(build(["-O2"; SIL_CHECKS])) && first(run_tool(c, folder, program_words(c, folder, name))) && return
+    first(build(["-O2"; SIL_CHECKS])) &&
+        first(run_tool(c, folder, program_words(c, folder, name))) && return
     worked, text = build(["-O2"])
     worked || error("the C code could not be compiled:\n$text")
     return
 end
-program_words(c, folder, name) = isempty(c.prefix) ? [joinpath(folder, name * ".exe")] : ["./$name.exe"]
+function program_words(c, folder, name)
+    isempty(c.prefix) ? [joinpath(folder, name * ".exe")] : ["./$name.exe"]
+end
 
 function start_program(c::CCompiler, folder, name)
     errors = IOBuffer()
-    return open(pipeline(in_folder(c, folder, program_words(c, folder, name)); stderr = errors), "r+"), errors
+    return open(pipeline(in_folder(c, folder, program_words(c, folder, name)); stderr = errors), "r+"),
+    errors
 end
 
 # ---- Coverage ----
@@ -353,10 +394,17 @@ end
 # tries steps that do not count. Returns `nothing` if the compiler cannot do this.
 function measure_coverage(c::CCompiler, folder, code::CCode, messages)
     name = "$(code.name)_coverage"
-    first(run_tool(c, folder, [c.name; SIL_FLAGS; "-O0"; "--coverage"; "-c"; code.name * ".c"; "-o"; code.name * ".o"])) &&
-        first(run_tool(c, folder, [c.name; SIL_FLAGS; "--coverage"; code.name * ".o"; program_name(code) * ".c"; "-o"; name * ".exe"; "-lm"])) || return nothing
+    first(run_tool(c,
+        folder,
+        [c.name; SIL_FLAGS; "-O0"; "--coverage"; "-c"; code.name * ".c"; "-o";
+         code.name * ".o"])) &&
+    first(run_tool(c,
+        folder,
+        [c.name; SIL_FLAGS; "--coverage"; code.name * ".o"; program_name(code) * ".c"; "-o";
+         name * ".exe"; "-lm"])) || return nothing
     steps = IOBuffer(join(("1 $m\n" for m in messages)))
-    first(run_tool(c, folder, program_words(c, folder, name); input = steps)) || return nothing
+    first(run_tool(c, folder, program_words(c, folder, name); input = steps)) ||
+        return nothing
     first(run_tool(c, folder, ["gcov", "-b", "-c", code.name * ".o"])) || return nothing
     report = joinpath(folder, code.name * ".c.gcov")
     return isfile(report) ? read_coverage(readlines(report)) : nothing
@@ -370,7 +418,8 @@ function read_coverage(report)
         found = match(r"^\s*(\d+\*?|#####|=====|-):\s*(\d+):(.*)$", row)
         if found !== nothing
             count = found[1]
-            line, text, ran = parse(Int, found[2]), String(strip(found[3])), isdigit(first(count))
+            line, text, ran = parse(Int, found[2]), String(strip(found[3])),
+            isdigit(first(count))
             (count == "-" || line == 0) && continue
             lines += 1
             ran ? (lines_run += 1) : push!(missed, (; line, text, reason = "never ran"))

@@ -10,11 +10,15 @@ function build(blocks, connections)
     return m
 end
 
-ramp(step) = build(["step" => step, "x" => Integrator(), "scope" => Scope()],
-    ["step.out" => "x.in", "x.out" => "scope.in"])
+function ramp(step)
+    build(["step" => step, "x" => Integrator(), "scope" => Scope()],
+        ["step.out" => "x.in", "x.out" => "scope.in"])
+end
 
-decay(; rate = -1, x0 = 1) = build(["x" => Integrator(x0), "k" => Gain(rate)],
-    ["x.out" => "k.in", "k.out" => "x.in"])
+function decay(; rate = -1, x0 = 1)
+    build(["x" => Integrator(x0), "k" => Gain(rate)],
+        ["x.out" => "k.in", "k.out" => "x.in"])
+end
 
 # Two inputs added together.
 struct Add <: AbstractBlock end
@@ -61,12 +65,13 @@ end
     @test simulate(ramp(Step(time = 9)); stop = 2)["x.out"][end] == 0
     r = simulate(ramp(Step(time = 2)); stop = 2)
     @test r["x.out"][end] == 0
-    @test r["step.out"][end-1:end] == [0, 1]
+    @test r["step.out"][(end - 1):end] == [0, 1]
     @test simulate(ramp(Step(time = 3)); start = 2, stop = 5)["x.out"][end] ≈ 2
 end
 
 @testset "several steps" begin
-    m = build(["s1" => Step(time = 1), "s2" => Step(time = 2.5, after = -3),
+    m = build(
+        ["s1" => Step(time = 1), "s2" => Step(time = 2.5, after = -3),
             "sum" => Add(), "x" => Integrator()],
         ["s1.out" => "sum.a", "s2.out" => "sum.b", "sum.out" => "x.in"])
     r = simulate(m; stop = 4)
@@ -83,7 +88,8 @@ end
 
 @testset "first-order lag driven by a step" begin
     # x' = u - x, with u stepping at an awkward time: checks the solver restart.
-    m = build(["u" => Step(time = 1 / 3), "sum" => Add(), "x" => Integrator(), "k" => Gain(-1)],
+    m = build(
+        ["u" => Step(time = 1 / 3), "sum" => Add(), "x" => Integrator(), "k" => Gain(-1)],
         ["u.out" => "sum.a", "k.out" => "sum.b", "sum.out" => "x.in", "x.out" => "k.in"])
     r = simulate(m; stop = 4, reltol = 1e-10, abstol = 1e-12)
     exact = [t < 1 / 3 ? 0.0 : 1 - exp(-(t - 1 / 3)) for t in r.time]
@@ -145,7 +151,8 @@ end
 
 @testset "evaluating a model does not allocate" begin
     bytes(dx, c, x) = @allocated evaluate_derivatives!(dx, c, x, 0.5)
-    matrix_model = build(["x" => Integrator(ones(3, 3)), "k" => Gain(ones(3, 3); size = (3, 3))],
+    matrix_model = build(
+        ["x" => Integrator(ones(3, 3)), "k" => Gain(ones(3, 3); size = (3, 3))],
         ["x.out" => "k.in", "k.out" => "x.in"])
     for m in (ramp(Step()), matrix_model)
         c = compile(m)

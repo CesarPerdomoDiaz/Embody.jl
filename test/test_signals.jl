@@ -11,8 +11,10 @@ function build(blocks, connections)
 end
 
 # x' = A x
-linear(A, x0) = build(["x" => Integrator(x0), "A" => Gain(A; size = size(x0))],
-    ["x.out" => "A.in", "A.out" => "x.in"])
+function linear(A, x0)
+    build(["x" => Integrator(x0), "A" => Gain(A; size = size(x0))],
+        ["x.out" => "A.in", "A.out" => "x.in"])
+end
 
 @testset "a 3-element vector integrates element by element" begin
     m = build(["rate" => Constant([1, -2, 0.5]), "x" => Integrator([0, 10, 0])],
@@ -37,18 +39,22 @@ end
     r = simulate(linear(Ω, [1 0 0; 0 1 0; 0 0 1]); stop = 10, reltol = 1e-9, abstol = 1e-11)
     @test size(r["x.out"]) == (length(r.time), 3, 3)
     @test all(isapprox(r["x.out"][k, :, :], rotation(t); atol = 1e-7)
-        for (k, t) in enumerate(r.time))
+    for (k, t) in enumerate(r.time))
 end
 
 @testset "a matrix gain can change the size" begin
-    m = build(["u" => Constant([1, 2, 3]), "K" => Gain([1 1 1; 0 0 2]), "x" => Integrator([0, 0])],
+    m = build(
+        [
+            "u" => Constant([1, 2, 3]), "K" => Gain([1 1 1; 0 0 2]), "x" =>
+                Integrator([0, 0])],
         ["u.out" => "K.in", "K.out" => "x.in"])
     @test simulate(m; stop = 2)["x.out"][end, :] ≈ [12, 12]
 end
 
 @testset "size mismatches are rejected" begin
     connect(from, to) = build(["a" => from, "b" => to], ["a.out" => "b.in"])
-    @test_throws "3-element vector and 2-element vector" connect(Constant([1, 2, 3]), Integrator([0, 0]))
+    @test_throws "3-element vector and 2-element vector" connect(Constant([1, 2, 3]), Integrator([
+        0, 0]))
     @test_throws "2-element vector and 3-element vector" connect(Constant([1, 2]), Gain(ones(2, 3)))
     @test_throws "2-element vector and 3-element vector" connect(Gain(ones(2, 3)), Integrator(zeros(3)))
     @test_throws "2×3 matrix and 3×2 matrix" connect(Constant(ones(2, 3)), Integrator(zeros(3, 2)))
