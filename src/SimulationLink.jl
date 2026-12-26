@@ -10,6 +10,7 @@ module SimulationLink
 
 using LinearAlgebra: I, eigvals, issuccess, lu, mul!, norm
 import HTTP, JSON, Random, TOML
+using RecipesBase: @recipe, @series
 using OrdinaryDiffEqRosenbrock: Rodas5P
 using OrdinaryDiffEqTsit5: Tsit5
 using NonlinearSolveFirstOrder: Dogbox, FastShortcutBoundedPolyalg
@@ -19,6 +20,8 @@ using SciMLBase: NonlinearFunction, NonlinearLeastSquaresProblem, ODEFunction, O
 export AbstractBlock, Port, Continuous, Periodic, Triggered, check_block
 export Model, add!, connect!, check_model, execution_order
 export simulate, SimulationResult, save_csv
+export name_signal!
+export signal_at, resample_signals, signal_statistics, step_info, spectrum, compare_results, plot_signals
 export trim, operating_point, OperatingPoint, linearise, linearize, LinearModel, frequency_response, step_response
 export operspec, addoutputspec!, findop, linio, setlinio!, getlinio, sim
 export open_editor, load_model, save_model, register_block!, Setting
@@ -57,10 +60,12 @@ include("trim.jl")
 include("findop.jl")
 include("linearise.jl")
 include("responses.jl")
+include("postprocess.jl")
 include("library.jl")
 include("workspace.jl")
 include("modelfile.jl")
 include("editor.jl")
+include("plots.jl")
 include("analysis.jl")
 include("scripts.jl")
 include("precompile.jl")

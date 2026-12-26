@@ -92,8 +92,8 @@ The [block reference](docs/blocks.md) lists the ports and settings of each.
 
 ## Documentation
 
-- **[User guide](docs/guide.md):** your first model, the editor, subsystems, solvers, trimming and
-  linearising, scripts, a table of MATLAB equivalents, and what to do when something goes wrong
+- **[User guide](docs/guide.md):** your first model, the editor, subsystems, plotting and measuring,
+  solvers, trimming and linearising, scripts, a table of MATLAB equivalents, and what to do when something goes wrong
 - **[Block reference](docs/blocks.md):** every block with its ports and settings
 - **Help in Julia:** type `?` and a name, such as `?simulate`
 - **Design notes**, for people who work on the package: [the engine](docs/design/001-engine.md) and
@@ -105,7 +105,7 @@ The [block reference](docs/blocks.md) lists the ports and settings of each.
 2. **Flight dynamics:** an example built from basic blocks is done; ready-made 6-DOF, atmosphere and gravity blocks to come
 3. **Aircraft model:** aerodynamics, propulsion, actuators, sensors, wind
 4. **Control design:** trim, linearisation, Bode and step plots are done; autopilots and Monte Carlo to come
-5. **Graphical editor:** first version done; live plots to come
+5. **Graphical editor:** first version done, with plots, measurements and comparison of runs; plots that move during a run to come
 
 ## Development
 

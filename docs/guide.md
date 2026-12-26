@@ -12,6 +12,7 @@ How to build, simulate and analyse models with SimulationLink. For installation,
 - [Subsystems](#subsystems)
 - [Sampled systems](#sampled-systems)
 - [Keeping signals](#keeping-signals)
+- [Plotting and measuring](#plotting-and-measuring)
 - [Choosing a solver](#choosing-a-solver)
 - [Trim and linearise](#trim-and-linearise)
 - [Working from a script, as with Simulink](#working-from-a-script-as-with-simulink)
@@ -51,8 +52,10 @@ model runs once there are none.
 |---|---|
 | Add a block | Drag it from the library, or click it there |
 | Connect | Drag from port to port. An output can feed many inputs, but an input has one source |
+| Name a signal | Double-click its wire and type, or click the wire and use the panel. An empty name takes it away |
 | Change settings | Click a block and use the panel on the right, or double-click the block |
-| See a signal | Connect it to a `Scope`, run, and double-click the scope |
+| See signals | Connect them to a `Scope`, run, and double-click the scope. Or press **Plot signals** to choose any signal |
+| Add a signal to a scope | Drag a wire onto the scope. It gets another input if all are taken |
 | Select several blocks | Shift+click, or drag around them |
 | Move the view, zoom | Right-drag, mouse wheel |
 | Fit the model in the window | Space |
@@ -108,7 +111,7 @@ m = load_model("motor.toml"; Kp = 3)
 out = simulate("motor.toml"; stop = 5, parameters = (Kp = 3,))
 ```
 
-A signal is named `block.port`, or just `block` if that is clear. Where a signal jumps,
+A signal is named `block.port`, or just `block` if that is clear. You can also [give it a name](#signal-names). Where a signal jumps,
 the time appears twice in the result, with the values before and after.
 
 ## Your own calculations
@@ -184,6 +187,87 @@ different sample times, and continuous ones, can be mixed in one model.
 A `ToWorkspace` block stores a signal in a variable of its own after a run. In code,
 `simulate(m; stop = 5, save = ["x.out"])` keeps only the signals you name, and
 `save_csv("run.csv", result)` writes them to a file.
+
+## Plotting and measuring
+
+### Scopes
+
+A `Scope` shows as many signals as you like, of any size. Drag each wire onto the scope: it adds an input when all are taken
+and takes on the size of the signal. In its settings, **Plots** puts the signals in one plot or each in its own, and
+**Labels** names them, as in `target, speed`.
+
+**Plot signals** in the toolbar opens a similar window with a list of every signal of the run, so a model needs no
+scopes at all. Both windows have the same tools:
+
+| To | Do |
+|---|---|
+| Read values | Point at the plot |
+| Zoom in | Drag sideways for a time range, up or down for a range of values, or diagonally for both. The mouse wheel zooms in time |
+| Move, show everything | Right-drag, double-click |
+| Hide a line | Click its name |
+| Read values and times exactly | **Cursors**: drag the two lines, or type their times |
+| Measure | **Measure**: minimum, maximum, mean, RMS, standard deviation, peak to peak, rise time, settling time and overshoot, of what is on screen or between the cursors |
+| See frequencies | **Spectrum**, of the same part. The average, at 0 Hz, is left out |
+| Compare with an earlier run | Choose it in the list. **Difference** plots the latest run minus the earlier one. The last five runs are kept |
+| Save | **Save…**: the numbers as CSV, or a picture on white for a document |
+
+One plot shows up to eight lines.
+
+### Signal names
+
+Give a signal a name of its own, such as `pitch rate`, by double-clicking its wire. The name is saved with the model. It is shown
+on the wire, in scopes without **Labels**, in **Plot signals** and in saved data, and it finds the signal in Julia:
+
+```julia
+m = load_model("ramp.toml")
+name_signal!(m, "x.out", "height")          # the same from code
+out = simulate(m; stop = 5)
+out["height"][end]
+```
+
+- All branches of a wire carry the same signal, so they share the name.
+- Two signals in one diagram cannot have the same name, and a name cannot contain any of `. / , [ ] "`.
+- For a signal inside a subsystem, put the subsystem first: `out["controller/error"]`.
+- If a block has the same name as a signal, the signal is meant. `out["block.port"]` always means that port.
+- After changing a name in the editor, run again to see it in plots and in `out`.
+
+### In Julia
+
+These work on any result, whether from `simulate` or `out` from the editor:
+
+```julia
+out = simulate(load_model("motor.toml"); stop = 5)
+
+plot_signals(out, "motor", "voltage_limit"; layout = "separate")       # the same window, from a script
+
+s = step_info(out, "motor"; from = 0.5)          # the step is at 0.5 s
+s.rise_time, s.settling_time, s.overshoot
+
+signal_statistics(out, "motor"; from = 2)         # minimum, maximum, mean, rms, std, peak_to_peak
+signal_at(out, "motor", 1.234)                    # between two steps too
+even = resample_signals(out, 0.01)                # the same result, every 0.01 s
+f = spectrum(out, "motor"; from = 2)              # f.frequency in Hz, f.amplitude
+
+slower = simulate("motor.toml"; stop = 5, parameters = (Kp = 1,))
+compare_results(out, slower, "motor").largest     # the largest difference
+plot_signals(["Kp = 4" => out, "Kp = 1" => slower], "motor")
+```
+
+`step_info` also takes a linear model, as in `step_info(linearise(m))`.
+
+A solver takes long steps where little happens, and only its steps are recorded. Averages allow for that, but a fast signal needs
+enough points. For a spectrum or a precise peak, give `simulate` a small `maxstep`, about a twentieth of the shortest
+period you care about. The editor records at least 500 points in a run with a variable step.
+
+For figures to print, install the package [Plots](https://docs.juliaplots.org) once with `using Pkg; Pkg.add("Plots")`. It knows results of
+SimulationLink. It also plots one signal against another, such as a flight path:
+
+```
+using Plots
+plot(out, "motor", "voltage_limit")
+plot(out["motor"], out["voltage_limit"])        # one against the other
+savefig("motor.pdf")
+```
 
 ## Choosing a solver
 
@@ -288,6 +372,9 @@ published values within 1%. The effects of the controls are typical values, not 
 | `bode(sys)`, `step(sys)` | `frequency_response(sys)`, `step_response(sys)`, or the plots in the editor |
 | `in = in.setExternalInput([t u])` | `sim(mdl; inputs = [t u])`, or by name |
 | `in = in.setVariable('mass', 1200)` | `sim(mdl; parameters = (mass = 1200,))` |
+| `stepinfo(y, t)`, `stepinfo(sys)` | `step_info(out, "speed")`, `step_info(sys)` |
+| Simulation Data Inspector | **Plot signals** in the editor, or `plot_signals(out)` |
+| `resample(ts, times)` | `resample_signals(out, times)` |
 
 Things that differ from MATLAB:
 

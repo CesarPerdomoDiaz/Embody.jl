@@ -1,8 +1,8 @@
 // The diagram: drawing it, and everything done to it with the mouse.
 import { byId, svg, toast } from "./dom.js";
-import { addBlock, app, commit, connect, findBlock, place, portsOf, problemsHere, snapshot, split } from "./model.js";
+import { addBlock, app, commit, connect, connectToScope, findBlock, place, portsOf, problemsHere, signalName, snapshot, split } from "./model.js";
 import { allPorts, boxOf, drawBlock, GRID, portPosition } from "./shapes.js";
-import { openPointMenu, pointMark, pointOn } from "./points.js";
+import { openNameBox, openPointMenu, pointMark, pointOn } from "./points.js";
 import { branchPoints, route, segments } from "./routing.js";
 
 const canvas = byId("canvas");
@@ -48,8 +48,15 @@ function drawWire({ from, to, points, size, index }, first, wrongWires) {
     svg("path", { class: "wire" + (size.length ? " vector" : "") + wrong, d }),
     svg("path", { class: "arrow" + wrong, d: "M0 0L-8 -3.5V3.5Z", transform: `translate(${end.x} ${end.y}) rotate(${angle})` }),
     size.length > 0 && first && svg("text", { class: "wire-size", x: points[0].x + (points[1].x > points[0].x ? 6 : -22), y: points[0].y - 6 }, size.join("×")),
+    first && signalName(from) && nameLabel(signalName(from), points),
     first && pointOn(from) && pointMark(pointOn(from), points[0].x + 8, points[0].y),
   ].filter(Boolean);
+}
+
+// Below the longest stretch of a wire that goes across.
+function nameLabel(name, points) {
+  const across = segments(points).filter(([a, b]) => a.y === b.y).sort(([a, b], [c, d]) => Math.abs(d.x - c.x) - Math.abs(b.x - a.x))[0] ?? [points[0], points[0]];
+  return svg("text", { class: "signal-name", x: (across[0].x + across[1].x) / 2, y: across[0].y + 12 }, name);
 }
 
 export function draw() {
@@ -115,7 +122,12 @@ function findTarget(port, point) {
   const block = findBlockAt(point);
   if (block) {
     const ports = allPorts(block).filter(p => p.output !== port.output);
-    if (port.output) return ports.find(p => !app.doc.connections.some(c => c.to === p.path)) ?? null;
+    const free = ports.find(p => !app.doc.connections.some(c => c.to === p.path));
+    if (port.output && !free && block.type === "Scope") {       // a scope gets another input
+      const box = boxOf(block);
+      return { path: `${block.name}.`, output: false, x: box.x, y: box.y + box.h };
+    }
+    if (port.output) return free ?? null;
     return ports.length === 1 ? ports[0] : null;
   }
   const wire = port.output ? null : findWireAt(point);
@@ -150,6 +162,12 @@ canvas.addEventListener("pointerdown", event => {
     app.selection.clear();
     app.wire = wire.to;
     app.onChange();
+    const twice = lastClick.wire === wire.from && event.timeStamp - lastClick.time < 450;
+    lastClick = twice ? {} : { wire: wire.from, time: event.timeStamp };
+    if (twice) {
+      event.preventDefault();             // or the canvas takes the focus from the box
+      openNameBox(wire.from, event.clientX, event.clientY);
+    }
   } else {
     gesture = { kind: "marquee", start: point, point, kept: event.shiftKey ? new Set(app.selection) : new Set() };
     app.selection = new Set(gesture.kept);
@@ -217,7 +235,9 @@ canvas.addEventListener("pointerup", event => {
     const dragged = Math.hypot(point.x - done.from.x, point.y - done.from.y) > near(6);
     if (dragged && target) {
       const [from, to] = done.port.output ? [done.port.path, target.path] : [target.path, done.port.path];
-      if (connect(from, to)) toast(`${to} had another wire, which this one replaces.`);
+      const [name, input] = split(to), taken = app.doc.connections.some(c => c.to === to);
+      if (findBlock(name).type === "Scope" && !taken) connectToScope(from, findBlock(name), input);
+      else if (connect(from, to)) toast(`${to} had another wire, which this one replaces.`);
     } else if (!dragged) {
       app.selection = new Set([split(done.port.path)[0]]);
       app.wire = null;

@@ -85,6 +85,8 @@ h2 { font-size: 12px; font-weight: 600; margin: 10px 0 4px; border-bottom: 1px s
 .arrow, .branch { fill: #000; }
 .arrow.wrong { fill: var(--error); }
 .wire-size { font: 10px Arial, sans-serif; fill: #444; }
+.signal-name { font: 11px Arial, sans-serif; fill: #17395e; text-anchor: middle; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+.name-box { position: absolute; width: 130px; z-index: 5; }
 .pending { fill: none; stroke: var(--error); stroke-width: 1.4; stroke-dasharray: 6 4; }
 .pending.ready { stroke: #000; stroke-dasharray: none; }
 .target { fill: none; stroke: var(--halo); stroke-width: 3; }
@@ -122,11 +124,38 @@ dialog footer button { min-width: 74px; }
 
 /* Scope windows */
 #scopes { position: absolute; inset: 0; pointer-events: none; }
-.scope-window { position: absolute; width: 600px; height: 380px; min-width: 280px; min-height: 200px; max-width: 100%; max-height: 100%; display: flex; flex-direction: column; resize: both; overflow: hidden;
+.scope-window { position: absolute; width: 640px; height: 420px; min-width: 280px; min-height: 200px; max-width: 100%; max-height: 100%; display: flex; flex-direction: column; resize: both; overflow: hidden;
   pointer-events: auto; background: #f0f0f0; border: 1px solid #7a7a7a; box-shadow: 0 6px 20px rgb(0 0 0 / .35); }
 .scope-window header { display: flex; align-items: center; background: #fff; padding: 2px 2px 2px 10px; cursor: move; touch-action: none; user-select: none; }
 .scope-window footer { display: flex; justify-content: space-between; padding: 2px 22px 2px 10px; border-top: 1px solid var(--line); min-height: 22px; }
-.scope-body { flex: 1; min-height: 0; background: #2b2b2b; color: #e4e4e4; display: flex; flex-direction: column; }
+.scope-window.wide { width: 820px; }
+.signal-view { flex: 1; min-height: 0; display: flex; }
+.signal-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.signal-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.signal-bar button[aria-pressed=true], .tabs button[aria-pressed=true] { background: #17395e; border-color: #17395e; color: #fff; }
+.signal-bar select { max-width: 150px; }
+.signal-bar label { white-space: nowrap; }
+.signal-bar input { vertical-align: middle; }
+.tabs { display: flex; }
+.panes { flex: 1; min-height: 90px; background: #2b2b2b; color: #e4e4e4; display: flex; flex-direction: column; overflow-y: auto; }
+.pane { flex: 1 0 98px; min-height: 98px; display: flex; flex-direction: column; }
+.pane .plot-svg { touch-action: none; user-select: none; }
+.pane .legend button { background: none; border: none; color: inherit; padding: 0; text-align: left; }
+.pane .legend strong { display: inline-block; min-width: 4.8em; }
+.pane .legend button:hover { background: none; text-decoration: underline; }
+.pane .legend button[aria-pressed=false] { opacity: .55; text-decoration: line-through; }
+.measures { flex: none; max-height: 45%; overflow: auto; padding: 2px 8px; border-top: 1px solid var(--line); }
+.measures p { margin: 4px 0; }
+.measures input { width: 70px; padding: 1px 4px; }
+.measures .numbers { margin: 4px 0; white-space: nowrap; }
+.signal-side { width: 180px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--panel); padding: 6px; gap: 6px; }
+.signal-list { flex: 1; overflow-y: auto; }
+.signal-list label { display: block; overflow-wrap: anywhere; padding: 1px 0; }
+.signal-list input { vertical-align: middle; }
+.signal-list small, .signal-list p { color: var(--muted); }
+/* A window from plot_signals: only the signals */
+.plots-only #toolbar, .plots-only #library, .plots-only #inspector, .plots-only #path-bar, .plots-only #canvas, .plots-only #hint, .plots-only #problems, .plots-only #status, .plots-only #file-name, .plots-only #title-bar .tab, .plots-only .scope-window header { display: none; }
+.plots-only .scope-window { inset: 0 !important; width: auto; height: auto; resize: none; border: none; }
 .legend { display: flex; flex-wrap: wrap; gap: 2px 16px; padding: 5px 12px 0; min-height: 22px; font-variant-numeric: tabular-nums; }
 .legend .key { display: inline-block; width: 18px; border-top: 3px solid; vertical-align: middle; margin-right: 6px; }
 .plot-svg { flex: 1; min-height: 0; width: 100%; }
@@ -135,6 +164,8 @@ dialog footer button { min-width: 74px; }
 .plot-svg .rule { stroke: #4b4b4b; stroke-width: 1; stroke-dasharray: 1 3; }
 .plot-svg .curve { fill: none; stroke-width: 2; stroke-linejoin: round; }
 .plot-svg .crosshair { stroke: #c8c8c8; stroke-width: 1; }
+.plot-svg .cursor { stroke: #fff; stroke-width: 1.5; stroke-dasharray: 5 3; }
+.plot-svg .zoom-area { fill: #fff; fill-opacity: .15; stroke: #c8c8c8; }
 
 #toast { position: fixed; bottom: 34px; left: 50%; transform: translateX(-50%); background: #2b2b2b; color: #fff; padding: 8px 16px; opacity: 0; transition: opacity .15s; pointer-events: none; max-width: 70vw; }
 #toast.shown { opacity: 1; }
@@ -157,8 +188,6 @@ dialog:has(.analysis) { width: 760px; max-width: 96vw; }
 .numbers th, .numbers td { border: 1px solid var(--line); padding: 2px 8px; text-align: right; background: #fff; }
 .numbers th { font-weight: 400; background: #e6e6e6; text-align: left; }
 .responses .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 6px 0; }
-.responses .tabs { display: flex; }
-.responses .tabs button[aria-pressed=true] { background: #17395e; border-color: #17395e; color: #fff; }
 .responses select { max-width: 220px; }
 .responses .screen-area { background: #2b2b2b; color: #e4e4e4; padding-bottom: 4px; }
 .responses .plot-svg { display: block; }

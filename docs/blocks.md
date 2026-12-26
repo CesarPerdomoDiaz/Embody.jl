@@ -424,13 +424,16 @@ Inputs: `bus` (2-element vector). Outputs: `a`, `b`.
 
 ### Scope
 
-Plots a signal.
+Plots one or more signals.
 
 Inputs: `in`. Outputs: none.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| Signal size (`size`) | scalar | Blank for a scalar, 3 for a 3-vector, [3, 3] for a matrix |
+| Number of inputs (`inputs`) | `1` | Number of signals, or a list of sizes such as [[3], []] |
+| Size of each signal (`size`) | scalar | Blank for a scalar, 3 for a 3-vector, [3, 3] for a matrix |
+| Plots (`layout`) | `overlay` | All in one plot, or each in its own. One of `overlay`, `separate` |
+| Labels (`labels`) | blank | Such as target, speed. Blank for the names of the signals connected |
 
 ### ToWorkspace
 

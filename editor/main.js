@@ -6,12 +6,13 @@ import { addInMiddle, cancelGesture, draw, fit, onOpenBlock, zoom } from "./canv
 import { openAnalysis } from "./analysis.js";
 import { openDialog } from "./dialog.js";
 import { drawInspector, onOpenReference } from "./inspector.js";
-import { anyOpen, keepScopes, openScope, setResults, setStale } from "./plot.js";
+import { anyOpen, keepScopes, openPlots, openScope, setResults, setStale } from "./scopes.js";
 import { thumbnail } from "./shapes.js";
 
 // Where Save writes: a file Julia opened, one chosen in this window, or nowhere yet.
 let file = null;           // { path } or { handle, name }
 let running = false;
+let plotsOnly = false;     // a window from `plot_signals`, without a model
 let modelOfRun = null;     // the model as it was when last run
 
 // ---- Drawing everything ----
@@ -112,9 +113,9 @@ async function run() {
     else {
       setRunProblems([]);
       const first = modelOfRun === null;
-      setResults(answer.scopes);
+      setResults(answer.scopes, answer.runs);
       if (first && !anyOpen() && answer.scopes.length) openScope(answer.scopes[0].name);
-      if (answer.scopes.length === 0) toast("The model ran. Add a Scope to see a signal.");
+      if (answer.scopes.length === 0) toast("The model ran. Use Plot signals to see any signal, or add a Scope.");
       if (answer.not_set.length) toast(`Not stored in the workspace: ${answer.not_set.join(", ")}. The name is already something else there.`, 8);
       modelOfRun = model;
     }
@@ -239,6 +240,7 @@ const actions = {
   "new": () => { if (mayDiscard()) show(emptyDocument(), null); },
   open: guard(open), save: guard(save), "save-as": guard(saveAs), run: guard(run), stop: guard(() => call("stop")),
   analyse: guard(async () => { await finishTyping(); openAnalysis(problems => { setRunProblems(problems); app.onChange(); }); }),
+  signals: () => openPlots(),
   undo, redo, flip: flipSelection, group, delete: deleteSelection, fit, "zoom-in": () => zoom(1.25), "zoom-out": () => zoom(0.8),
 };
 for (const [id, action] of Object.entries(actions)) byId(id).addEventListener("click", () => action());
@@ -267,7 +269,8 @@ byId("step").addEventListener("change", event => {
 byId("search").addEventListener("input", drawLibrary);
 
 document.addEventListener("keydown", event => {
-  if (byId("dialog").open) return;
+  if (byId("dialog").open || plotsOnly) return;
+  if (event.target.closest(".scope-window") && !(event.ctrlKey || event.metaKey)) return;
   const typing = event.target.matches("input, select"), key = event.key.toLowerCase();
   const does = action => { event.preventDefault(); action(); };
   if (event.ctrlKey || event.metaKey) {
@@ -302,16 +305,24 @@ document.addEventListener("keydown", event => {
 
 window.addEventListener("beforeunload", event => { if (isDirty()) event.preventDefault(); });
 window.addEventListener("pagehide", sayGoodbye);
-window.addEventListener("focus", () => { if (!running) check(); });     // back from the Julia prompt
+window.addEventListener("focus", () => { if (!running && !plotsOnly) check(); });     // back from the Julia prompt
 
 // ---- Start ----
 
 try {
   const start = await call("start");
-  for (const type of start.library) app.library.set(type.name, type);
-  for (const name of start.examples) byId("examples").append(html("option", { value: name }, name.replaceAll("_", " ")));
-  drawLibrary();
-  show(start.document ?? emptyDocument(), start.path ? { path: start.path } : null);
+  if (start.plots) {
+    plotsOnly = true;
+    document.body.classList.add("plots-only");
+    document.title = "Signals – SimulationLink";
+    setResults([], start.runs);
+    openPlots({ ...start.plots, compare: "all" });
+  } else {
+    for (const type of start.library) app.library.set(type.name, type);
+    for (const name of start.examples) byId("examples").append(html("option", { value: name }, name.replaceAll("_", " ")));
+    drawLibrary();
+    show(start.document ?? emptyDocument(), start.path ? { path: start.path } : null);
+  }
 } catch (error) {
   toast(error.message, 60);
 }

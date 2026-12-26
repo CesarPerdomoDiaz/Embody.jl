@@ -237,6 +237,20 @@ export function addBlock(type, x, y) {
 }
 
 // An input has one source, so a new wire replaces the old one.
+// The name of a signal is kept on every wire that carries it.
+export const signalName = (from, doc = app.doc) => doc.connections.find(c => c.from === from && c.name)?.name ?? "";
+const wireOf = (from, to, name) => ({ from, to, ...(name ? { name } : {}) });
+
+// What is wrong with a name for the signal from an output, or "".
+export function problemWithName(from, name) {
+  if (/[./,[\]"\p{Cc}]/u.test(name)) return "A signal name cannot contain any of . / , [ ] and \"";
+  const other = name && app.doc.connections.find(c => c.name === name && c.from !== from);
+  return other ? `"${name}" is already the name of the signal from ${other.from}` : "";
+}
+export function nameSignal(from, name) {
+  edit(doc => { for (const c of doc.connections) if (c.from === from) { if (name) c.name = name; else delete c.name; } });
+}
+
 export function connect(from, to) {
   const replaced = app.doc.connections.some(c => c.to === to && c.from !== from);
   app.selection.clear();
@@ -244,7 +258,7 @@ export function connect(from, to) {
   edit(doc => {
     if (doc.connections.some(c => c.to === to && c.from === from)) return;
     doc.connections = doc.connections.filter(c => c.to !== to);
-    doc.connections.push({ from, to });
+    doc.connections.push(wireOf(from, to, signalName(from, doc)));
   });
   return replaced;
 }
@@ -309,12 +323,13 @@ export function rename(from, to) {
 // with undefined for the default. Resolves to what is now wrong with the block.
 let settingChange = Promise.resolve([]);
 export const settled = () => settingChange;      // wait for this before using the model
-export function changeSettings(name, values) {
-  settingChange = settingChange.then(() => applySettings(name, values));
+// `also(doc)` can change more in the same step.
+export function changeSettings(name, values, also) {
+  settingChange = settingChange.then(() => applySettings(name, values, also));
   return settingChange;
 }
 
-async function applySettings(name, values) {
+async function applySettings(name, values, also) {
   const block = findBlock(name), full = fullName(name);
   if (!block) return [];
   const set = block => {
@@ -338,11 +353,36 @@ async function applySettings(name, values) {
     set(findBlock(name));
     if (!ports) return;                    // the value is wrong; keep the wires while it is fixed
     app.ports[full] = ports;
+    // A single input is called `in`, and the first of several `in1`.
+    for (const [old, now] of [["in", "in1"], ["in1", "in"]]) {
+      if (ports.inputs.some(p => p.name === old) || !ports.inputs.some(p => p.name === now)) continue;
+      for (const c of doc.connections) if (c.to === `${name}.${old}`) c.to = `${name}.${now}`;
+    }
     const exists = (path, list) => split(path)[0] !== name || list.some(p => p.name === split(path)[1]);
     dropPoints(root, signal => signal.startsWith(full + ".") && ![...ports.outputs, ...ports.inputs].some(p => signal === `${full}.${p.name}`));
     doc.connections = doc.connections.filter(c => exists(c.from, ports.outputs) && exists(c.to, ports.inputs));
+    also?.(doc);
   });
   return problems;
+}
+
+// Connect an output to a scope, which takes signals of any size and as many as wanted.
+// `input` is where, or nothing for the first free one, or a new one.
+export async function connectToScope(from, block, input) {
+  const inputs = portsOf(block).inputs, source = split(from);
+  const isFree = p => !app.doc.connections.some(c => c.to === `${block.name}.${p.name}`);
+  let k = inputs.findIndex(p => input ? p.name === input : isFree(p));
+  if (k < 0) k = inputs.length;
+  const size = portsOf(findBlock(source[0])).outputs.find(p => p.name === source[1])?.size ?? [];
+  const sizes = inputs.map(p => p.size);
+  sizes[k] = size;
+  const same = sizes.every(s => String(s) === String(sizes[0]));
+  const values = { inputs: same ? sizes.length : sizes, size: same && sizes[0].length ? sizes[0] : undefined };
+  if (k === inputs.length && block.labels) values.labels = `${block.labels}, ${source[0]}`;
+  await changeSettings(block.name, values, doc => {
+    const to = `${block.name}.${sizes.length === 1 ? "in" : `in${k + 1}`}`;
+    doc.connections = [...doc.connections.filter(c => c.to !== to), wireOf(from, to, signalName(from, doc))];
+  });
 }
 
 export function flipSelection() {
@@ -380,7 +420,9 @@ export function paste() {
       doc.layout[names[b.name]] = copy.layout[b.name];
       doc.blocks.push({ ...b, name: names[b.name] });
     }
-    for (const c of copy.connections) doc.connections.push({ from: move(c.from), to: move(c.to) });
+    // A name stays with the original if that is in this diagram.
+    const used = new Set(doc.connections.map(c => c.name));
+    for (const c of copy.connections) doc.connections.push(wireOf(move(c.from), move(c.to), used.has(c.name) ? "" : c.name));
   });
 }
 
@@ -414,12 +456,12 @@ export function groupSelection() {
     if (isInside(c.from) && isInside(c.to)) inner.connections.push({ ...c });
     else if (isInside(c.to)) {
       const isNew = !ports.has(c.from), port = portFor(c.from, "Inport");
-      inner.connections.push({ from: `${port}.out`, to: c.to });
-      if (isNew) outside.push({ from: c.from, to: `${name}.${port}` });
+      inner.connections.push(wireOf(`${port}.out`, c.to, c.name));
+      if (isNew) outside.push(wireOf(c.from, `${name}.${port}`, c.name));
     } else if (isInside(c.from)) {
       const isNew = !ports.has(c.from), port = portFor(c.from, "Outport");
-      if (isNew) inner.connections.push({ from: c.from, to: `${port}.in` });
-      outside.push({ from: `${name}.${port}`, to: c.to });
+      if (isNew) inner.connections.push(wireOf(c.from, `${port}.in`, c.name));
+      outside.push(wireOf(`${name}.${port}`, c.to, c.name));
     } else outside.push({ ...c });
   }
   for (const b of chosen) { inner.blocks.push(structuredClone(b)); inner.layout[b.name] = { ...place(b.name) }; }

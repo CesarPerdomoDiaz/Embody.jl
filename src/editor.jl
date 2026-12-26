@@ -4,6 +4,13 @@
 const EDITOR_FILES = joinpath(pkgdir(@__MODULE__), "editor")
 const EXAMPLE_FILES = joinpath(pkgdir(@__MODULE__), "examples")
 
+# A result kept for the plots on the page.
+struct Run
+    number::Int
+    name::String
+    result::SimulationResult
+end
+
 """
     EditorSession
 
@@ -19,9 +26,11 @@ mutable struct EditorSession
     @atomic requests::Int              # how many have arrived
     closed::Base.Event
     opened::Vector{EditorSession}      # on models that this one uses
+    runs::Vector{Run}                  # the latest ones, oldest first
+    plots::Any                         # what to show instead of a model, for `plot_signals`
 end
 EditorSession(token, path = nothing, saved_text = nothing, workspace = nothing) =
-    EditorSession(token, path, saved_text, workspace, nothing, false, 0, Base.Event(), EditorSession[])
+    EditorSession(token, path, saved_text, workspace, nothing, false, 0, Base.Event(), EditorSession[], Run[], nothing)
 
 editor_url(s::EditorSession) = "http://127.0.0.1:$(HTTP.port(s.server))/#$(s.token)"
 Base.isopen(s::EditorSession) = !s.closed.set
@@ -128,7 +137,7 @@ function reply(status, type, body)
     headers = ["Content-Type" => type, "Cache-Control" => "no-store",
         "X-Content-Type-Options" => "nosniff", "Referrer-Policy" => "no-referrer",
         "Content-Security-Policy" =>
-            "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"]
+            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"]
     return HTTP.Response(status, headers, body)
 end
 
@@ -164,7 +173,7 @@ function respond_api(s::EditorSession, action, body)
     if action == "start"
         doc = s.saved_text === nothing ? nothing : to_json(parse_document(s.saved_text))
         return reply_json((; library = library_description(), document = doc, path = s.path,
-            examples = example_names()))
+            examples = example_names(), s.plots, runs = describe_runs(s)))
     elseif action == "check"
         return reply_json((; check_document(get_document(body), s.workspace, get_place(s, body))...,
             workspace = workspace_variables(s.workspace), shares_workspace = s.workspace !== nothing))
@@ -188,6 +197,8 @@ function respond_api(s::EditorSession, action, body)
     elseif action == "open_file"
         open_reference(s, get_text(body, "file", ""), get_place(s, body))
         return reply_json((; ok = true))
+    elseif action in ("signals", "measure", "spectrum", "csv")
+        return reply_json(read_signals(s, action, body))
     elseif action == "bye"
         close_unless_reopened(s)
         return reply_json((; ok = true))
@@ -385,13 +396,14 @@ function run_document(s::EditorSession, doc, place = Place())
         return failure(message_of(e))
     end
     flat, _ = flatten(m)
-    scopes = [scope_data(result, name) for (name, b) in zip(flat.names, flat.blocks) if b isa Scope && shown_name(m, name) == name]
+    scopes = describe_scopes(m)
+    keep_run!(s, result)
     variables = Dict{String,Any}("out" => result)
     for (name, b) in zip(flat.names, flat.blocks)
         b isa ToWorkspace && (variables[b.variable] = (; result.time, values = result["$name.in"]))
     end
     not_set = [name for (name, value) in variables if !set_variable(s.workspace, name, value)]
-    return (; scopes, not_set)
+    return (; scopes, not_set, runs = describe_runs(s))
 end
 
 # The solver chosen in the model file, as options for `simulate`.
@@ -403,17 +415,7 @@ function solver_options(settings, stop)
     return (; step, method = solver)
 end
 
-function scope_data(r::SimulationResult, name)
-    size = r.slots["$name.in"].size
-    values = reshape(r["$name.in"], length(r.time), :)
-    keep = points_to_plot(values)
-    labels = size == () ? [""] : ["[" * join(Tuple(k), ", ") * "]" for k in vec(CartesianIndices(size))]
-    finite(v) = isfinite(v) ? v : nothing  # a gap in the plot
-    return (; name, time = r.time[keep],
-        lines = [(; label = labels[k], values = finite.(values[keep, k])) for k in axes(values, 2)])
-end
-
-# Rows to send for a plot. A long run is thinned by keeping the lowest and highest
+# Rows to send for a plot. A long one is thinned by keeping the lowest and highest
 # point of every stretch, so that no peak is lost.
 function points_to_plot(values; stretches = 1000)
     n = Base.size(values, 1)

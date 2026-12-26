@@ -129,7 +129,8 @@ function linear_model(m::Model, points, at::Union{Nothing,Real,OperatingPoint})
 
     set_due!(c, 0)
     evaluate_outputs!(c, copy(c.x), time)
-    slots = [find_signal(c, p.signal) for p in points]
+    given = named_signals(m)
+    slots = [find_signal(c, get(given, p.signal, p.signal)) for p in points]
     inputs, input_slots = [p.signal for p in points if is_input(p)], slots[is_input.(points)]
     outputs, output_slots = [p.signal for p in points if is_output(p)], slots[is_output.(points)]
     allunique(slot.range for slot in input_slots) || throw(ArgumentError("the same signal is an input twice"))

@@ -148,6 +148,10 @@ function build_level(doc, title, level, values, workspace, place, problems)
         any(path -> (block = first(split(path, '.')); block in names && !haskey(m.numbers, block)), (from, to)) && continue
         try
             connect!(m, from => to)
+            # Wires from the same output carry the same signal, so one name is enough.
+            name = get(entry, "name", "")
+            name isa AbstractString || throw(ArgumentError("the name of a signal must be text"))
+            isempty(name) || name_signal!(m, from, name)
         catch e
             e isa ArgumentError || rethrow()
             push!(problems, Problem(e.msg; connection = k, level))
@@ -344,7 +348,7 @@ function level_document(m::Model, folder)
         entry
     end
     connections = [Dict{String,Any}("from" => output_name(m, m.sources[(i, j)]),
-        "to" => "$(m.names[i]).$(p.name)")
+        "to" => "$(m.names[i]).$(p.name)", (haskey(m.signals, m.sources[(i, j)]) ? ("name" => m.signals[m.sources[(i, j)]],) : ())...)
         for (i, b) in enumerate(m.blocks) for (j, p) in enumerate(inports(b)) if haskey(m.sources, (i, j))]
     return Dict{String,Any}("blocks" => blocks, "connections" => connections)
 end
@@ -397,7 +401,7 @@ function print_level(io, doc, path)
         inside && print_level(io, entry, "$(path)blocks.")
     end
     for entry in get(doc, "connections", [])
-        print_table(io, "[[$(path)connections]]", entry; order = ["from", "to"])
+        print_table(io, "[[$(path)connections]]", entry; order = ["from", "to", "name"])
     end
     layout = get(doc, "layout", Dict{String,Any}())
     for name in (get(b, "name", "") for b in blocks)

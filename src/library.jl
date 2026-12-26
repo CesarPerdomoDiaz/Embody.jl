@@ -179,8 +179,15 @@ register_block!(Demux; category = "Routing", summary = "Splits a vector into par
     settings = [Setting("outputs", :parts, 2, "Number of scalars, or a list of sizes such as [[3], []]"; label = "Number of outputs")],
     build = parts -> parts_block(Demux, parts), values = b -> (parts_value(b.sizes),))
 
-register_block!(Scope; category = "Viewing", summary = "Plots a signal",
-    settings = [size_setting()], build = size -> Scope(; size), values = b -> (b.size,))
+scope_block(parts, size, layout, labels) = parts isa Integer ? Scope(parts; size, layout, labels) :
+    size == () ? Scope(parts...; layout, labels) : throw(ArgumentError("give the sizes in only one of the two settings"))
+scope_parts(b) = allequal(b.sizes) ? (length(b.sizes), first(b.sizes)) : (b.sizes, ())
+register_block!(Scope; category = "Viewing", summary = "Plots one or more signals",
+    settings = [Setting("inputs", :parts, 1, "Number of signals, or a list of sizes such as [[3], []]"; label = "Number of inputs"),
+        Setting("size", :size, (), "Blank for a scalar, 3 for a 3-vector, [3, 3] for a matrix"; label = "Size of each signal"),
+        choice("layout", "overlay", LAYOUTS, "All in one plot, or each in its own", "Plots"),
+        Setting("labels", :text, "", "Such as target, speed. Blank for the names of the signals connected"; label = "Labels")],
+    build = scope_block, values = b -> (scope_parts(b)..., b.layout, join(b.labels, ", ")))
 
 # ---- More sources and maths ----
 

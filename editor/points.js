@@ -1,6 +1,6 @@
 // Linear analysis points: marks on wires that say where a linear model begins and ends.
-import { html, svg } from "./dom.js";
-import { app, edit, fullName } from "./model.js";
+import { byId, html, svg, toast } from "./dom.js";
+import { app, edit, fullName, nameSignal, problemWithName, signalName } from "./model.js";
 
 export const POINT_TYPES = {
   input: "Input", output: "Output", openinput: "Open-loop input", openoutput: "Open-loop output",
@@ -31,6 +31,33 @@ export function pointMark(type, x, y) {
     svg("title", {}, `Linear analysis point: ${POINT_TYPES[type] ?? type}`), parts.map((d, k) => arrow(k * 9, d)));
 }
 
+// A box on the wire to type the signal's name in. Enter keeps it, and Escape does not.
+export function openNameBox(from, x, y) {
+  const work = byId("work"), frame = work.getBoundingClientRect(), before = signalName(from);
+  const box = html("input", { class: "name-box", value: before, "aria-label": `Name of the signal from ${from}`, placeholder: "Signal name", spellcheck: "false", autocomplete: "off" });
+  let done = false;
+  const finish = keep => {
+    if (done) return;
+    const name = box.value.trim(), problem = keep && name !== before && problemWithName(from, name);
+    if (problem) toast(problem);
+    done = true;
+    box.remove();
+    if (keep && !problem && name !== before) nameSignal(from, name);
+  };
+  box.addEventListener("keydown", event => {
+    if (event.key !== "Enter" && event.key !== "Escape") return;
+    event.stopPropagation();
+    const problem = event.key === "Enter" && box.value.trim() !== before && problemWithName(from, box.value.trim());
+    if (problem) toast(problem); else finish(event.key === "Enter");
+  });
+  box.addEventListener("blur", () => finish(true));
+  work.append(box);
+  box.style.left = `${Math.max(0, Math.min(x - frame.left - 60, work.clientWidth - box.offsetWidth))}px`;
+  box.style.top = `${Math.max(0, Math.min(y - frame.top - 12, work.clientHeight - box.offsetHeight))}px`;
+  box.focus();
+  box.select();
+}
+
 let menu = null;
 function closeMenu() { menu?.remove(); menu = null; }
 
@@ -39,7 +66,8 @@ export function openPointMenu(from, x, y) {
   const now = pointOn(from), signal = fullName(from);
   const item = ([type, text]) => html("button", { role: "menuitemradio", "aria-checked": String(type === now),
     onclick: () => { closeMenu(); setPoint(signal, type); } }, (type === now ? "✓ " : "") + text);
-  menu = html("div", { class: "menu", role: "menu" }, html("div", { class: "menu-title" }, "Linear analysis point"),
+  menu = html("div", { class: "menu", role: "menu" }, html("button", { role: "menuitem", onclick: () => { closeMenu(); openNameBox(from, x, y); } }, "Name this signal…"),
+    html("div", { class: "menu-title" }, "Linear analysis point"),
     Object.entries({ "": "None", ...POINT_TYPES }).map(item));
   document.body.append(menu);
   menu.style.left = Math.min(x, innerWidth - menu.offsetWidth - 4) + "px";

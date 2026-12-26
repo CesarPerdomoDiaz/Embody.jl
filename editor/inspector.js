@@ -1,6 +1,6 @@
 // The panel on the right: settings of the selected block, or of the model.
 import { byId, control, html } from "./dom.js";
-import { allBlocks, app, changeSettings, edit, enter, findBlock, fullName, isReference, isSubsystem, rename, typeOf, usedFromWorkspace, usesOfVariables } from "./model.js";
+import { allBlocks, app, changeSettings, edit, enter, findBlock, fullName, isReference, isSubsystem, nameSignal, problemWithName, rename, signalName, typeOf, usedFromWorkspace, usesOfVariables } from "./model.js";
 import { POINT_TYPES, pointChoice, setPoint } from "./points.js";
 import { formatValue, NAME, parseValue, placeholder } from "./values.js";
 
@@ -10,14 +10,14 @@ let openReference = () => {};       // set by main.js, because it starts another
 export const onOpenReference = action => { openReference = action; };
 
 const SHORTCUTS = [["Drag port to port", "Connect"], ["Double-click", "Parameters, scope or contents"], ["Wheel", "Zoom"],
-  ["Right-drag", "Move the view"], ["Right-click wire", "Linear analysis point"], ["Shift+click", "Select several"], ["F", "Flip"], ["Ctrl+G", "Group into a subsystem"], ["Esc", "Leave a subsystem"], ["Delete", "Delete"],
+  ["Right-drag", "Move the view"], ["Double-click wire", "Name the signal"], ["Right-click wire", "Name, linear analysis point"], ["Shift+click", "Select several"], ["F", "Flip"], ["Ctrl+G", "Group into a subsystem"], ["Esc", "Leave a subsystem"], ["Delete", "Delete"],
   ["Ctrl+C, V, D", "Copy, paste, duplicate"], ["Ctrl+Z, Y", "Undo, redo"], ["Ctrl+Enter", "Run"], ["Space", "Fit to window"]];
 
 export function drawInspector() {
   const block = app.selection.size === 1 && !app.wire ? findBlock([...app.selection][0]) : null;
   const messages = block ? app.problems.filter(p => p.blocks.includes(fullName(block.name))).map(p => p.message) : [];
   // Rebuild only when something shown here has changed, to keep what is being typed.
-  const now = JSON.stringify([block, messages, app.place, app.selection.size, app.wire, app.path, app.root.linear_points, !block && app.root.variables, !block && app.root.name,
+  const now = JSON.stringify([block, messages, app.place, app.selection.size, app.wire, app.path, app.root.linear_points, app.wire && app.doc.connections, !block && app.root.variables, !block && app.root.name,
     !block && [app.workspace, app.sharesWorkspace, usedFromWorkspace()]]);
   if (now === shown) return;
   shown = now;
@@ -86,6 +86,11 @@ function wirePanel() {
   return [
     html("h1", {}, "Properties: signal"),
     html("p", {}, `${wire.from} → ${wire.to}`),
+    field("Signal name", "Shown on the wire, in scopes and in plots. In Julia, out[\"name\"] is the signal.", textBox("signal-name", signalName(wire.from), name => {
+      const problem = problemWithName(wire.from, name);
+      if (problem) throw new Error(problem);
+      nameSignal(wire.from, name);
+    })),
     html("div", { class: "field" }, html("label", { for: "field-point" }, "Linear analysis point"),
       pointChoice(wire.from, { id: "field-point", "data-key": "point" }),
       html("small", {}, "Where a linear model begins or ends. Used by linearise, here and in scripts.")),

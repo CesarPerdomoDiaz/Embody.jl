@@ -246,19 +246,41 @@ end
 
 """
     Scope(; size = ())
+    Scope(n; size = (), layout = "overlay", labels = "")
+    Scope(sizes...; layout = "overlay", labels = "")
 
-Marks a signal to look at. Read it from a result as `result["name.in"]`.
+Marks signals to look at together. `Scope(3)` takes three, and `Scope((3,), ())` a 3-vector and a
+scalar. In the editor its window shows them in one plot, or with `layout = "separate"` in one below
+the other. `labels` names them, as in `"target, speed"`; without it they have the names of the
+signals connected.
+
+Read them from a result as `result["name.in"]`, or `result["name.in2"]` if there are several.
 Every signal is recorded, so a scope is a convenience, not a requirement.
 
-Ports: input `in`, of the given `size`.
+Ports: input `in`, or inputs `in1`, `in2`, … if there are several.
 """
-struct Scope{N} <: AbstractBlock
-    size::Dims{N}
+struct Scope{S<:Tuple} <: AbstractBlock
+    sizes::S
+    layout::String
+    labels::Vector{String}
 
-    Scope(; size::Dims{N} = ()) where {N} = new{N}(size)
+    function Scope(sizes::Dims...; layout::AbstractString = "overlay", labels::AbstractString = "")
+        layout in LAYOUTS || throw(ArgumentError("`layout` must be one of $(quoted_list(LAYOUTS)); got `$layout`"))
+        names = isempty(strip(labels)) ? String[] : String[strip(name) for name in split(labels, ',')]
+        length(names) in (0, length(sizes)) || throw(ArgumentError(
+            "give one label for each input, separated by commas: there are $(length(names)) for $(length(sizes)) input(s)"))
+        return new{typeof(sizes)}(sizes, layout, names)
+    end
 end
+function Scope(n::Integer; size::Dims = (), options...)
+    n >= 1 || throw(ArgumentError("a scope needs at least one input"))
+    return Scope(ntuple(_ -> size, n)...; options...)
+end
+Scope(; size::Dims = (), options...) = Scope(size; options...)
 
-inports(b::Scope) = (Port(:in; size = b.size),)
+const LAYOUTS = ["overlay", "separate"]
+
+inports(b::Scope) = length(b.sizes) == 1 ? (Port(:in; size = only(b.sizes)),) : numbered_ports(:in, b.sizes)
 
 """
     ToWorkspace(variable; size = ())

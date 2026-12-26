@@ -45,6 +45,23 @@ a parameter dialog on double-click and dark scope windows.
 - Scope lines use a fixed colour order that was checked for colour blindness on the
   dark screen. From the fifth line on they are also dashed.
 
+## Signal names
+
+A name belongs to an output, and is stored on each wire from it (`name` in `[[connections]]`), so it follows when blocks are
+renamed, copied or grouped. In Julia it is in `Model.signals`, one table for each diagram.
+
+## Plots
+
+- `editor/plot.js` draws axes, `signals.js` a plot of signals with its tools, and `scopes.js` the windows.
+  Scopes, the window for any signal and `plot_signals` all use the same view.
+- **Julia keeps the runs and the page asks for what it shows** (`src/plots.jl`). Long signals are thinned, so the page asks
+  again after zooming. Measurements use every recorded point, with the functions of `src/postprocess.jl`, so
+  the page and a script always agree.
+- The last five runs are kept, or fewer above 1 GB.
+- **A signal is a straight line between points, and jumps where a time appears twice.** Every average is over time,
+  because the solver's steps vary.
+- `RecipesBase` lets the package Plots draw results without this package needing it.
+
 ## Workspace
 
 The rules follow Simulink, and are in `src/workspace.jl`.

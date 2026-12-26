@@ -1,0 +1,79 @@
+// Windows that float over the diagram: one for each scope, and one to plot any signal.
+import { byId, html } from "./dom.js";
+import { setRuns, signalView } from "./signals.js";
+
+const layer = byId("scopes");
+const PLOTS = "";                        // the name of the window for any signal; no block can have it
+const windows = new Map();               // scope name => its open window
+let scopes = new Map(), hasRuns = false, stale = false, front = 1;
+
+export function setResults(list, runs = []) {
+  scopes = new Map(list.map(s => [s.name, s]));
+  hasRuns = runs.length > 0;
+  stale = false;
+  setRuns(runs);
+  for (const w of windows.values()) w.update();
+}
+
+export const anyOpen = () => windows.size > 0;
+
+// The model has changed since the last run.
+export function setStale(value) {
+  if (value === stale) return;
+  stale = value;
+  for (const w of windows.values()) w.note();
+}
+
+// Close the windows of scopes that no longer exist.
+export function keepScopes(names) {
+  for (const [name, w] of windows) if (name !== PLOTS && !names.has(name)) w.close();
+}
+
+export const openScope = name => openWindow(name, name, {});
+export const openPlots = ({ signals = [], layout, compare } = {}) => openWindow(PLOTS, "Signals", { choose: true, layout, compare,
+  signals: signals.map(signal => ({ signal, label: signal })) });
+
+function openWindow(name, heading, options) {
+  if (windows.has(name)) { windows.get(name).raise(); return; }
+  const status = html("span", {}), clock = html("span", {});
+  let message = "";
+  const note = () => {
+    status.textContent = !hasRuns ? "Run the model to see signals" : stale ? "The model has changed since this run"
+      : name !== PLOTS && !scopes.has(name) ? "Run the model again to see this scope" : message || "Ready";
+  };
+  const view = signalView({ ...options, onStatus: (text, time) => { message = text; clock.textContent = time; note(); },
+    // Make room for the table, as far as there is any.
+    onTable: shown => {
+      const height = Math.max(200, node.offsetHeight + (shown ? 170 : -170));
+      node.style.height = `${height}px`;
+      node.style.top = `${Math.max(0, Math.min(node.offsetTop, layer.clientHeight - height))}px`;
+    } });
+  const close = () => { view.close(); node.remove(); windows.delete(name); };
+  const raise = () => { node.style.zIndex = ++front; };
+  const title = html("header", {}, heading, html("button", { class: "close", "aria-label": `Close ${heading}`, onclick: close }, "×"));
+  const node = html("section", { class: "scope-window" + (options.choose ? " wide" : ""), role: "dialog", "aria-label": name === PLOTS ? heading : `Scope ${name}`, tabindex: "-1" },
+    title, view.node, html("footer", {}, status, clock));
+  const offset = 24 * (windows.size % 6);
+  node.style.left = `${Math.max(10, layer.clientWidth - (options.choose ? 860 : 680) - offset)}px`;
+  node.style.top = `${Math.max(10, layer.clientHeight - 460 - offset)}px`;
+  node.addEventListener("pointerdown", raise);
+  title.addEventListener("pointerdown", event => {
+    if (event.target !== title) return;
+    title.setPointerCapture(event.pointerId);
+    const dx = event.clientX - node.offsetLeft, dy = event.clientY - node.offsetTop;
+    title.onpointermove = move => {     // always leave part of the title bar in reach
+      node.style.left = `${Math.min(layer.clientWidth - 60, Math.max(60 - node.offsetWidth, move.clientX - dx))}px`;
+      node.style.top = `${Math.min(layer.clientHeight - 28, Math.max(0, move.clientY - dy))}px`;
+    };
+    title.onpointerup = title.onpointercancel = () => { title.onpointermove = null; };
+  });
+  const update = () => {
+    if (name === PLOTS) view.update();
+    else view.update(scopes.get(name)?.signals ?? [], scopes.get(name)?.layout);
+    note();
+  };
+  windows.set(name, { update, note, raise, close });
+  layer.append(node);
+  raise();
+  update();
+}

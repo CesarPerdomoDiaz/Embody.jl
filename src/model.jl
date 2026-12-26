@@ -24,12 +24,14 @@ struct Model
     points::Vector{LinearPoint}         # marked for `linearise`
     # In a flat model: a block inside an enabled or triggered subsystem => its `GateControl`.
     gates::Dict{Int,Int}
+    signals::Dict{PortIndex,String}     # output => the name given to its signal
 end
 
 Model(name::AbstractString) =
-    Model(name, String[], AbstractBlock[], Dict{String,Int}(), Dict{PortIndex,PortIndex}(), LinearPoint[], Dict{Int,Int}())
+    Model(name, String[], AbstractBlock[], Dict{String,Int}(), Dict{PortIndex,PortIndex}(), LinearPoint[], Dict{Int,Int}(),
+        Dict{PortIndex,String}())
 
-Base.copy(m::Model) = Model(m.name, copy(m.names), copy(m.blocks), copy(m.numbers), copy(m.sources), copy(m.points), copy(m.gates))
+Base.copy(m::Model) = Model(m.name, copy(m.names), copy(m.blocks), copy(m.numbers), copy(m.sources), copy(m.points), copy(m.gates), copy(m.signals))
 
 """
     setlinio!(model, points)
@@ -128,6 +130,35 @@ end
 
 unconnected_inputs(m::Model) = PortIndex[(i, j) for (i, b) in enumerate(m.blocks)
     for j in eachindex(inports(b)) if !haskey(m.sources, (i, j))]
+
+"""
+    name_signal!(model, "block.port", name)
+
+Give the signal of a connected output a name, such as `"pitch rate"`, or take it away with `""`. It
+is saved with the model, shown on the wire in the editor and on scopes, and finds the signal
+in a result: `result["pitch rate"]`. If a block has the same name, the signal is meant.
+
+A signal inside a subsystem is found with the subsystem's name before it, as in
+`result["controller/error"]`.
+"""
+function name_signal!(m::Model, signal::AbstractString, name::AbstractString)
+    output, _ = find_port(m, signal, outports, "output", inports, "input")
+    name = String(strip(name))
+    isempty(name) && (delete!(m.signals, output); return m)
+    occursin(r"[./,\[\]\"\p{Cc}]", name) && throw(ArgumentError(
+        "invalid signal name $(repr(name)): it cannot contain any of . / , [ ] and \""))
+    any(==(output), values(m.sources)) || throw(ArgumentError("cannot name `$signal`: connect it first"))
+    for (other, taken) in m.signals
+        taken == name && other != output && throw(ArgumentError(
+            "`$name` is already the name of the signal from `$(output_name(m, other))`"))
+    end
+    m.signals[output] = name
+    return m
+end
+
+# The names given to signals, also in subsystems, with the outputs they are from.
+named_signals(m::Model) = Dict{String,String}(prefix * name => prefix * output_name(level, output)
+    for (level, prefix) in all_levels(m) for (output, name) in level.signals)
 
 # Look up "block.port". The `other` arguments are the opposite direction, used
 # only to explain a connection made the wrong way round.

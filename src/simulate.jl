@@ -4,7 +4,8 @@
 Signals recorded by [`simulate`](@ref). `result.time` holds the times and
 `result["block.port"]` the values: a vector for a scalar signal, otherwise an
 array whose first dimension is time. The port can be left out if there is only one, so
-`result["speed"]` is the signal of an `Outport` named `speed`.
+`result["speed"]` is the signal of an `Outport` named `speed`. A signal with a name of its
+own, given in the editor or with [`name_signal!`](@ref), is found by that too.
 
 Where a signal jumps, the time appears twice, with the values before and after.
 """
@@ -12,16 +13,16 @@ struct SimulationResult
     time::Vector{Float64}
     values::Matrix{Float64}         # signal storage × time
     slots::Dict{String,SignalSlot}
+    names::Dict{String,String}      # a name given to a signal => its key in `slots`
 end
+SimulationResult(time, values, slots) = SimulationResult(time, values, slots, Dict{String,String}())
 
 Base.keys(r::SimulationResult) = sort!(collect(keys(r.slots)))
 Base.show(io::IO, r::SimulationResult) = print(io, "SimulationResult with ",
     length(r.time), " time points from ", first(r.time), " to ", last(r.time), " s")
 
 function Base.getindex(r::SimulationResult, name::AbstractString)
-    key = signal_key(r.slots, name)
-    key === nothing && throw(ArgumentError("no signal named `$name`; the result has $(quoted_list(keys(r)))"))
-    slot = r.slots[key]
+    slot = signal_slot(r, name)
     return reshape(permutedims(r.values[slot.range, :]), length(r.time), slot.size...)
 end
 
@@ -95,7 +96,9 @@ function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 
     step === nothing && !(method in VARIABLE_METHODS) && throw(ArgumentError(method in FIXED_METHODS ?
         "method `$method` needs a `step`" : "unknown method `$method`; use one of $(quoted_list([VARIABLE_METHODS; FIXED_METHODS]))"))
     c = compile(m)
-    saved, slots = choose_signals(c.slots, save)
+    given = named_signals(m)
+    saved, slots = choose_signals(c.slots, save, given)
+    filter!(((_, key),) -> haskey(slots, key), given)
     t0, t1 = Float64(start), Float64(stop)
     ticks, tick_times = sample_ticks(c.base, c.multiples, t0, t1)
     # The run is split into segments at the times where a signal may jump: when a
@@ -146,7 +149,7 @@ function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 
     conditions_changed!(c, x_start, t0, :decide)
     copyto!(c.was_on, c.on)
     record_jump(x_start, t0)
-    finish() = SimulationResult(time, reshape(values, :, length(time)), slots), c, driven
+    finish() = SimulationResult(time, reshape(values, :, length(time)), slots, given), c, driven
 
     if step !== nothing
         times = step_times(step, c.base, c.multiples, t0, t1)
@@ -376,11 +379,11 @@ function fixed_step(method, n)
 end
 
 # Where to find the chosen signals, and their new places when only those are kept.
-choose_signals(slots, ::Nothing) = nothing, slots
-function choose_signals(slots, names)
+choose_signals(slots, ::Nothing, given) = nothing, slots
+function choose_signals(slots, names, given)
     saved, kept = Int[], Dict{String,SignalSlot}()
     for name in names
-        key = signal_key(slots, name)
+        key = haskey(given, name) ? given[name] : signal_key(slots, name)
         key === nothing && throw(ArgumentError(
             "cannot save `$name`: there is no such signal; the model has $(quoted_list(sort!(collect(keys(slots)))))"))
         slot = slots[key]
@@ -400,7 +403,7 @@ function save_csv(path::AbstractString, r::SimulationResult, names = keys(r))
     columns, headings = Vector{Float64}[], String[]
     for name in names
         values = reshape(r[name], length(r.time), :)
-        shape = r.slots[name].size
+        shape = signal_slot(r, name).size
         for (k, index) in enumerate(CartesianIndices(shape))
             push!(columns, values[:, k])
             push!(headings, isempty(shape) ? name : "$name[$(join(Tuple(index), ';'))]")
