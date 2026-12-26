@@ -54,6 +54,9 @@ function driver(code, steps)
     """
 end
 
+# C libraries write "not a number" in different ways, such as `nan`, `-nan` and, on Windows, `-nan(ind)`.
+read_number(text) = occursin("nan", lowercase(text)) ? NaN : parse(Float64, text)
+
 # The outputs of the C for several models, each with a matrix of inputs with a row for each step.
 function run_c(compiler, codes, inputs)
     mktempdir() do folder
@@ -66,7 +69,7 @@ function run_c(compiler, codes, inputs)
         open(io -> foreach(u -> foreach(row -> println(io, join(row, " ")), eachrow(u)), inputs), joinpath(folder, "in.txt"), "w")
         compiler.compile(folder, ["main.c"; [c.name * ".c" for c in codes]])
         compiler.execute(folder)
-        numbers = parse.(Float64, readlines(joinpath(folder, "out.txt")))
+        numbers = read_number.(readlines(joinpath(folder, "out.txt")))
         at = 0
         return map(codes, inputs) do c, u
             columns = sum(c_length(v) for (_, v) in c.outputs)
