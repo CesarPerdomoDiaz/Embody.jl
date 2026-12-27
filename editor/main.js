@@ -7,12 +7,15 @@ import { openAnalysis } from "./analysis.js";
 import { openCode } from "./code.js";
 import { openDialog } from "./dialog.js";
 import { drawInspector, onOpenReference } from "./inspector.js";
-import { anyOpen, keepScopes, openPlots, openScope, setResults, setStale } from "./scopes.js";
+import { anyOpen, followResults, keepScopes, openPlots, openScope, setResults, setStale } from "./scopes.js";
 import { thumbnail } from "./shapes.js";
 
 // Where Save writes: a file Julia opened, one chosen in this window, or nowhere yet.
 let file = null;           // { path } or { handle, name }
 let running = false;
+let paused = false, canContinue = false;
+let liveKeys = new Set();     // the keys that the running model listens to
+const held = new Set();
 let plotsOnly = false;     // a window from `plot_signals`, without a model
 let modelOfRun = null;     // the model as it was when last run
 
@@ -47,9 +50,13 @@ app.onChange = () => {
   byId("file-name").title = isDirty() ? "There are unsaved changes" : "";
   byId("path-bar").replaceChildren(...[app.root.name, ...app.path].flatMap((name, k) => ["▸ ",
     k === app.path.length ? html("strong", {}, name) : html("button", { class: "link", onclick: () => goTo(app.path.slice(0, k)) }, name), " "]));
-  byId("state").textContent = running ? "Running…" : app.linked && app.behind ? "The model in the workspace waits until this is put right" : app.problems.length ? `${app.problems.length} problem(s)` : "Ready";
+  byId("state").textContent = running ? paused ? "Paused" : "Running…" : app.linked && app.behind ? "The model in the workspace waits until this is put right" : app.problems.length ? `${app.problems.length} problem(s)` : "Ready";
   byId("run").disabled = running;
-  byId("stop").disabled = !running;
+  byId("stop").disabled = byId("pause").disabled = !running;
+  byId("pause").setAttribute("aria-pressed", paused);
+  byId("continue").disabled = running || !canContinue;
+  byId("real-time").checked = (app.root.simulation.pace ?? 0) > 0;
+  byId("real-time").disabled = running;
   keepScopes(new Set([...allBlocks()].filter(({ block }) => block.type === "Scope").map(({ name }) => name)));
   document.title = `${isDirty() ? "● " : ""}${app.root.name} – SimulationLink`;
   if (modelOfRun !== null) setStale(essentials() !== modelOfRun);
@@ -100,17 +107,22 @@ function drawLibrary() {
 
 // ---- Running ----
 
-async function run() {
+async function run(goOn = false) {
   if (running) return;
   running = true;
+  paused = false;
   await finishTyping();
   await check();            // the workspace may have changed
   app.onChange();
   const model = essentials();
   try {
-    const answer = await ask("simulate");
-    if (answer.stopped) toast("Stopped.");
-    else if (answer.problems) setRunProblems(answer.problems);
+    const request = ask("simulate", { go_on: goOn });
+    watchRun();
+    const answer = await request;
+    if (answer.problems) {
+      setRunProblems(answer.problems);
+      if (shownLive) setResults([]);
+    }
     else {
       setRunProblems([]);
       const first = modelOfRun === null;
@@ -119,13 +131,89 @@ async function run() {
       if (answer.scopes.length === 0) toast("The model ran. Use Plot signals to see any signal, or add a Scope.");
       if (answer.not_set.length) toast(`Not stored in the workspace: ${answer.not_set.join(", ")}. The name is already something else there.`, 8);
       modelOfRun = model;
+      canContinue = true;
+      if (answer.stopped) toast(`Stopped at ${Number(answer.time.toPrecision(5))} s. Continue goes on from there.`);
+      else if (answer.behind > 0.5) toast(`The model could not keep up with real time, and lost ${answer.behind.toFixed(1)} s. A longer step or sample time helps.`, 8);
     }
   } catch (error) {
     toast(error.message, 8);
   }
   running = false;
+  liveKeys = new Set();
+  held.clear();
   app.onChange();
 }
+
+// ---- While it runs ----
+
+let shownLive = false;        // whether the scopes show a run that is still going on
+const wait = seconds => new Promise(done => setTimeout(done, 1000 * seconds));
+
+async function watchRun() {
+  let number = null;
+  shownLive = false;
+  while (running) {
+    await wait(0.2);
+    if (!running) return;
+    let answer;
+    try { answer = await call("live", { plots: true, run: number }); } catch { continue; }
+    if (!running || !answer.running) continue;
+    if (liveKeys.size === 0 && answer.keys.length) {
+      liveKeys = new Set(answer.keys);
+      toast(`This window sends these keys to the model: ${answer.keys.join(", ")}`, 6);
+    }
+    if (answer.runs) {
+      number = answer.runs.at(-1).number;
+      const first = modelOfRun === null && !shownLive;
+      shownLive = true;
+      setResults(answer.scopes, answer.runs);
+      if (first && !anyOpen() && answer.scopes.length) openScope(answer.scopes[0].name);
+    } else if (number !== null) followResults(answer.from, answer.to);
+    if (!paused && answer.to !== undefined) byId("state").textContent = `Running: ${answer.to.toFixed(1)} s`;
+  }
+}
+
+function pause() {
+  if (!running) return;
+  paused = !paused;
+  app.onChange();
+  return call("live", { paused });
+}
+
+const keyName = event => event.key === " " ? "space" : event.key.toLowerCase();
+// One request after the other, or a release could overtake its press. A short press lasts long enough
+// for the model to see it.
+let sending = false, unsent = [];
+async function sendKeys() {
+  unsent.push([...held]);
+  if (sending) return;
+  sending = true;
+  try {
+    while (running && unsent.length) {
+      // After a pause, only the first change and the last state matter.
+      if (unsent.length > 4) unsent.splice(1, unsent.length - 2);
+      await call("live", { keys: unsent.shift() });
+      await wait(0.03);
+    }
+  } catch { /* the run itself reports that the server is gone */ }
+  unsent = [];
+  sending = false;
+}
+function pilotKey(event, down) {
+  const key = keyName(event);
+  if (!running || !liveKeys.has(key)) return false;
+  if (down && (event.ctrlKey || event.metaKey || event.target.matches("input, select, textarea"))) return false;
+  event.preventDefault();
+  if (down !== held.has(key)) {
+    if (down) held.add(key); else held.delete(key);
+    sendKeys();
+  }
+  return true;
+}
+// In front of everything else, because a scope or button may have the focus.
+window.addEventListener("keydown", event => { if (pilotKey(event, true)) event.stopPropagation(); }, true);
+window.addEventListener("keyup", event => { if (pilotKey(event, false)) event.stopPropagation(); }, true);
+window.addEventListener("blur", () => { if (held.size) { held.clear(); sendKeys(); } });
 
 onOpenBlock(block => {
   if (block.type === "Scope") openScope(fullName(block.name));
@@ -156,6 +244,7 @@ function show(doc, newFile, place = newFile?.path ? "file" : "unknown", linked =
   file = newFile;
   app.place = place;
   modelOfRun = null;
+  canContinue = false;
   setResults([]);
   keepScopes(new Set());
   const lost = replaceDocument(doc);
@@ -242,7 +331,7 @@ function guard(action) {
 const duplicate = () => { if (copySelection()) paste(); };
 const actions = {
   "new": () => { if (mayDiscard()) show(emptyDocument(), null); },
-  open: guard(open), save: guard(save), "save-as": guard(saveAs), run: guard(run), stop: guard(() => call("stop")),
+  open: guard(open), save: guard(save), "save-as": guard(saveAs), run: guard(() => run()), continue: guard(() => run(true)), pause: guard(pause), stop: guard(() => call("stop")),
   analyse: guard(async () => { await finishTyping(); openAnalysis(problems => { setRunProblems(problems); app.onChange(); }); }),
   signals: () => openPlots(),
   "c-code": guard(async () => { await finishTyping(); await openCode(problems => { setRunProblems(problems); app.onChange(); }, answer => {
@@ -269,6 +358,9 @@ byId("solver").addEventListener("change", event => edit((_, doc) => {
   const solver = event.target.value;
   if (solver === "variable") delete doc.simulation.solver; else doc.simulation.solver = solver;
   if (isFixed(solver)) doc.simulation.step ??= 0.001; else delete doc.simulation.step;
+}));
+byId("real-time").addEventListener("change", event => edit((_, doc) => {
+  if (event.target.checked) doc.simulation.pace = 1; else delete doc.simulation.pace;
 }));
 byId("step").addEventListener("change", event => {
   const step = Number(event.target.value);

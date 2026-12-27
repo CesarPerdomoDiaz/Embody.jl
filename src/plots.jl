@@ -6,6 +6,7 @@
 
 const MOST_RUNS = 5
 
+# What the page knows is replaced after each run, so a run keeps the number it had while it went on.
 function keep_run!(s::EditorSession, result, title = "")
     number = isempty(s.runs) ? 1 : last(s.runs).number + 1
     push!(s.runs, Run(number, isempty(title) ? "Run $number" : "Run $number: $title", result))

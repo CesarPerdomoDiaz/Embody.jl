@@ -1,6 +1,6 @@
 // Windows that float over the diagram: one for each scope, and one to plot any signal.
 import { byId, html } from "./dom.js";
-import { setRuns, signalView } from "./signals.js";
+import { followRun, setRuns, signalView } from "./signals.js";
 
 const layer = byId("scopes");
 const PLOTS = "";                        // the name of the window for any signal; no block can have it
@@ -13,6 +13,12 @@ export function setResults(list, runs = []) {
   stale = false;
   setRuns(runs);
   for (const w of windows.values()) w.update();
+}
+
+// A run that is still going on has reached a new time.
+export function followResults(from, to) {
+  followRun(from, to);
+  for (const w of windows.values()) w.follow();
 }
 
 export const anyOpen = () => windows.size > 0;
@@ -74,7 +80,7 @@ function openWindow(name, heading, options) {
     else view.update(scopes.get(name)?.signals ?? [], scopes.get(name)?.layout);
     note();
   };
-  windows.set(name, { update, note, raise, close });
+  windows.set(name, { update, follow: view.follow, note, raise, close });
   layer.append(node);
   raise();
   update();

@@ -238,14 +238,16 @@ async function checkNow() {
   app.onChange();
 }
 
-// Every { param } in the settings of a block, also among the values given to another model.
+// Every { param } and { expr } in the settings of a block, also among the values given to another model.
 export const usesOfVariables = block => Object.entries(block)
   .flatMap(([key, value]) => key === "variables" && isReference(block) ? Object.values(value ?? {}) : [value])
-  .filter(value => typeof value?.param === "string");
+  .filter(value => typeof value?.param === "string" || typeof value?.expr === "string");
+// The names in one of these. In an expression, a name before a bracket is a function.
+export const namesIn = value => value.param !== undefined ? [value.param] : value.expr.match(/(?<![\p{L}\p{N}_.])[\p{L}_][\p{L}\p{N}_]*(?!\s*\(|[\p{L}\p{N}_])/gu) ?? [];
 
 // The workspace variables this model uses. Its own variables come first.
 export function usedFromWorkspace() {
-  const wanted = new Set([...allBlocks()].flatMap(({ block }) => usesOfVariables(block).map(v => v.param)));
+  const wanted = new Set([...allBlocks()].flatMap(({ block }) => usesOfVariables(block).flatMap(namesIn)));
   return app.workspace.filter(v => wanted.has(v.name) && !(v.name in app.root.variables));
 }
 

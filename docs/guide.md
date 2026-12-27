@@ -69,8 +69,9 @@ model runs once there are none.
 | Run | Ctrl+Enter |
 | Open, save, save as | Ctrl+O, Ctrl+S, Ctrl+Shift+S |
 
-Write a vector as `[1, 2, 3]` and a matrix as `[1, 2; 3, 4]`. A setting can be a number or the name of a variable, but not
-a calculation such as `2*pi`. Every signal has a size, one number unless you set another one on the block,
+Write a vector as `[1, 2, 3]` and a matrix as `[1, 2; 3, 4]`. A setting can also be the name of a variable, or a
+calculation such as `2*pi*f` or `[wn^2, 2*zeta*wn; 0, 1]`. It can use arithmetic and functions such as `sqrt`, `sin`
+and `max`, but no other Julia code, so a model from somebody else cannot do harm when you open it. Every signal has a size, one number unless you set another one on the block,
 and connected ports must have the same size.
 
 ## Variables and the Julia workspace
@@ -353,6 +354,75 @@ simulate(m; stop = 5, step = 0.001, method = "rk4")     # or "heun", "euler"
 
 The error is then not controlled, so compare with a shorter step.
 
+## Stopping, saving and going on
+
+Every result remembers the full state at its end. Go on from there, also with other settings in the blocks:
+
+```julia
+first = simulate(m; stop = 10)
+later = simulate(m; from = first, stop = 20)
+whole = vcat(first, later)
+
+save_state("cruise.toml", first)                              # for another day
+later = simulate(m; from = load_state("cruise.toml"), stop = 20)
+```
+
+The parts together equal one long run, including delays, noise and sampled blocks. In the editor, **Stop** keeps the results
+so far and **Continue** goes on to the stop time, or after that, for as long again. The model must keep the same
+blocks. This state is more than an operating point from [trim](#trim-and-linearise), which starts a new run at 0 s.
+
+## Flying the model in real time
+
+Tick **Real time** in the toolbar, or in code use `simulate(m; stop = 60, pace = 1)`. With `pace = 0.5`, it runs at half speed. The
+scopes show the last 30 seconds while the model runs, and **Pause** holds it.
+
+To try it, choose **fly aircraft** in the **Examples** list and press **Run**:
+
+| Key | Does |
+|---|---|
+| Up, Down | Nose down, nose up |
+| Left, Right | Roll |
+| A, D | Rudder |
+| W, S | More and less throttle |
+
+These come from `Keyboard` blocks, which work while the editor's window is active. A `Joystick` block reads a joystick, gamepad or USB
+transmitter, also in runs without the editor. Which axis is which depends on the device: look at them in a scope first.
+
+If the model is too slow for real time, it runs late instead of skipping, and the editor tells you how much time was lost. Windows
+can interrupt a run for some milliseconds, so this is for pilots and other programs, not for hardware that needs exact timing.
+
+### FlightGear: the view in 3D
+
+[FlightGear](https://www.flightgear.org) is a free flight simulator. The `FlightGear` block sends it the position and attitude, and it only
+draws. The example has this block already. Start FlightGear with this command, then run the model:
+
+```text
+fgfs --fdm=null --native-fdm=socket,in,30,,5500,udp --timeofday=noon --lat=37.6189 --lon=-122.375
+```
+
+FlightGear's window is then the active one, so the keys no longer reach the editor. Use a `Joystick` block, put the windows side by
+side and click the editor, or fly with FlightGear's own controls: the `FlightGearControls` block receives them.
+
+### ArduPilot: an autopilot flies the model
+
+The `ArduPilot` block connects to ArduPilot's software-in-the-loop simulator (SITL). ArduPilot is the autopilot and your model the
+aircraft:
+
+1. Give the block the turn rates, the acceleration without gravity, attitude, velocity and position. The aircraft in
+   the examples has all of these as outputs.
+2. Connect its output `servos` to the throttle and the control surfaces. Channels 1 to 4 are normally aileron, elevator,
+   throttle and rudder for a plane.
+3. Press **Run**. The model waits for ArduPilot.
+4. Start ArduPilot: `sim_vehicle.py -v ArduPlane --model JSON:127.0.0.1 --console --map`. If it runs in WSL, use the address of Windows
+   as seen from WSL.
+
+ArduPilot sets the speed of the run, so leave **Real time** off.
+
+### Other programs and boards
+
+`UDPSend` and `UDPReceive` exchange numbers with any program or board on the network. A model that is only opened never sends or receives
+anything; that begins when it runs.
+
 ## Trim and linearise
 
 **Trim** finds a steady operating point, and **linearise** gives the matrices `A`, `B`, `C`
@@ -547,6 +617,7 @@ Open these larger ones from the **Examples** list in the editor.
 | digital motor control | A DC motor with a controller that samples every 10 ms and a 24 V limit. Subsystems, and variables `Kp`, `Ki` and `Ts` to change |
 | autopilot modes | Enabled and triggered subsystems, and an aircraft from a file of its own |
 | aircraft trim harness | A model prepared for trimming and linearising, used by [aircraft_trim.jl](../examples/aircraft_trim.jl) |
+| fly aircraft | The aircraft below in real time, with the keyboard, and FlightGear if it is running |
 | six dof aircraft | A full six degree of freedom aircraft from basic blocks, used by [six_dof_aircraft.jl](../examples/six_dof_aircraft.jl) |
 
 An example you change is not saved back. Use **Save as** to keep a copy. The autopilot example also needs
@@ -563,6 +634,8 @@ An example you change is not saved back. Use **Save as** to keep a copy. The aut
 | there is no file `engine.toml` in the folder … | See [Using a model in many places](#using-a-model-in-many-places) |
 | A signal may be growing without limit | The model is unstable. Check the sign of each feedback first |
 | A run is very slow | Try **Variable: stiff**. See [Choosing a solver](#choosing-a-solver) |
+| cannot listen on UDP port … | Another program or run uses the port, or the system keeps it for itself. Close the other one, or choose another port in both programs |
+| The keys do nothing | Tick **Real time**, and click in the editor's window |
 | A short pulse is missed | Give `simulate` a smaller `maxstep` |
 | Julia is not responding | Julia was closed. Save your work with **Save as**, then start the editor again |
 | The editor looks the same after an update | Restart Julia |

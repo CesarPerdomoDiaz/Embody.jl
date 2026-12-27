@@ -11,6 +11,11 @@ const PORT_GAP = 20;
 // Line drawings around the middle of a block: faint axes, then the main line.
 const DRAWINGS = {
   Step: ["", "M-12 9H0V-9H12"],
+  SignalGenerator: ["M-14 0H14", "M-13 0V-9H-4V9H5V-9H13V0"],
+  Noise: ["M-14 0H14", "M-13 2L-10 -7L-7 5L-4 -3L-1 10L2 -9L5 4L8 -5L11 7L13 0"],
+  Quantiser: ["M-14 0H14M0 -13V13", "M-12 10H-6V5H-1V0H4V-5H9V-10H13"],
+  Relay: ["M-14 0H14M0 -13V13", "M-13 8H6V-8H13M-6 8V-8H6"],
+  Backlash: ["M-14 0H14M0 -13V13", "M-4 10L-10 10L4 -10H10L-4 10"],
   Sine: ["M-13 0H13M-13 -12V12", "M-13 0C-9 -14 -4 -14 0 0S9 14 13 0"],
   Saturation: ["M-14 0H14M0 -13V13", "M-13 9H-7L7 -9H13"],
   RateLimiter: ["M-13 9H-7V-9H13", "M-13 9H-7L7 -9H13"],
@@ -33,6 +38,7 @@ const CONTROLS = {
 };
 const SIGNS = { Sum: "signs", Product: "operations" };
 const SHOWN_FUNCTION = { exp: "eᵘ", log: "ln", log10: "log₁₀", square: "u²", reciprocal: "1/u" };
+const SHOWN_KEY = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" };
 const SHOWN_OPERATOR = { "==": "=", "!=": "≠", "<=": "≤", ">=": "≥" };
 const SHOWN_SIGN = { "-": "−", "*": "×", "/": "÷" };
 
@@ -92,6 +98,11 @@ function form(block, { inputs, outputs }) {
     case "Lookup2D": return labelled([], true, false);
     case "Trigonometry": return labelled([value(block, "function")], inputs.length > 1, false);
     case "MathFunction": return box([SHOWN_FUNCTION[value(block, "function")] ?? value(block, "function")]);
+    case "Atmosphere": case "Gravity": case "FlightGear": case "FlightGearControls": case "ArduPilot":
+      return labelled([], inputs.length > 1, outputs.length > 1);
+    case "Keyboard": return box([shorten([value(block, "increase"), value(block, "decrease")].filter(Boolean).map(key => SHOWN_KEY[key] ?? key).join(" "), 16)]);
+    case "Joystick": return labelled([], false, true);
+    case "UDPSend": case "UDPReceive": return box([`UDP ${value(block, "port")}`]);
     case "Abs": return box(["|u|"]);
     case "Sqrt": return box(["√u"]);
     case "MinMax": return box([value(block, "which")]);

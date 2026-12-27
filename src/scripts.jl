@@ -37,7 +37,8 @@ function simulate(path::AbstractString; parameters = (;), workspace::Union{Nothi
     settings = get(doc, "simulation", Dict{String, Any}())
     stop = get(options, :stop, get(settings, "stop", 10.0))
     solver = any(key -> haskey(options, key), (:step, :method, :maxstep)) ? (;) :
-             solver_options(settings, stop - get(options, :start, 0.0))
+             solver_options(settings, stop -
+                                      get(options, :start, start_of(get(options, :from, nothing))))
     from = !haskey(options, :from) && get(settings, "from", nothing) == "trim" ?
            (; from = trim_document(m, doc, workspace)) : (;)
     return simulate(m; stop, solver..., from..., options...)

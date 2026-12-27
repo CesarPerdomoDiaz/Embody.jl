@@ -6,6 +6,7 @@ import { drawFrame, lineDashes, lineStyle, MOST_LINES, show, withMargin } from "
 
 let runs = [];              // the ones Julia keeps, oldest first: { number, name, from, to, signals }
 export const setRuns = list => { runs = list; };
+export const followRun = (from, to) => Object.assign(runs.at(-1) ?? {}, { from, to });
 
 const MOST_LISTED = 300;
 const MEASURES = [["minimum", "Min"], ["maximum", "Max"], ["mean", "Mean"], ["rms", "RMS"], ["std", "Std dev"], ["peak_to_peak", "Peak to peak"]];
@@ -38,7 +39,7 @@ export function signalView({ signals = [], layout = "overlay", choose = false, c
   const id = ++views;
   const zooms = { time: null, spectrum: null };     // null shows everything
   let blockLayout = layout, kind = "time", cursors = null, measuring = false, difference = false;
-  let panes = [], shown = [], complete = false, request = 0, timer, measureTimer, gesture = null;
+  let following = false, panes = [], shown = [], complete = false, request = 0, timer, measureTimer, gesture = null;
   const hidden = new Set(), heights = new Map();    // lines switched off, and limits chosen by zooming, for each plot
 
   // ---- What to show ----
@@ -467,6 +468,13 @@ export function signalView({ signals = [], layout = "overlay", choose = false, c
       fillCompare();
       fillList();
       load();
+    },
+    // While a run goes on. Never ask again before the last answer has come.
+    follow() {
+      if (following || document.hidden) return;
+      following = true;
+      heights.clear();
+      fetchLines().finally(() => { following = false; });
     },
     close() { watcher.disconnect(); clearTimeout(timer); clearTimeout(measureTimer); request++; measureRequest++; },
   };

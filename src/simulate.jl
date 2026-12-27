@@ -14,6 +14,10 @@ struct SimulationResult
     values::Matrix{Float64}         # signal storage × time
     slots::Dict{String, SignalSlot}
     names::Dict{String, String}      # a name given to a signal => its key in `slots`
+    final::Any                       # the `SimulationState` at the end, if known
+end
+function SimulationResult(time, values, slots, names)
+    SimulationResult(time, values, slots, names, nothing)
 end
 function SimulationResult(time, values, slots)
     SimulationResult(time, values, slots, Dict{String, String}())
@@ -58,7 +62,7 @@ function Base.getindex(r::SimulationResult, name::AbstractString)
 end
 
 """
-    simulate(model; stop, start = 0.0, reltol = 1e-6, abstol = 1e-8,
+    simulate(model; stop, start = 0.0, pace = 0, reltol = 1e-6, abstol = 1e-8,
              maxstep = (stop - start) / 50, save = nothing, from = nothing)
     simulate(model; stop, method = "stiff", ...)
     simulate(model; stop, step, method = "rk4", ...)
@@ -91,7 +95,19 @@ the error is not controlled: compare with a shorter step. `method` is `"euler"`,
 sample periods of the model. Switches take effect at the next step.
 
 `from` is an [`OperatingPoint`](@ref) to begin at, found by [`findop`](@ref),
-[`trim`](@ref) or [`operating_point`](@ref).
+[`trim`](@ref) or [`operating_point`](@ref). It can also be an earlier result, or a saved
+[`SimulationState`](@ref): the run then goes on where that one stopped, with sampled blocks, delays and noise as if
+it had never stopped. Settings of blocks may have changed in between. `vcat` joins the two results:
+
+```julia
+first = simulate(m; stop = 10)
+later = simulate(m; from = first, stop = 20)
+whole = vcat(first, later)
+```
+
+With `pace = 1` the run keeps to real time, with `pace = 0.5` it takes twice as long, and with the usual `pace = 0` it goes as
+fast as it can. This is for flying with a [`Joystick`](@ref), or working with other programs. Windows and other
+usual systems can interrupt a program for some milliseconds, so it does not suit hardware that needs exact timing.
 
 `inputs` drives the `Inport` blocks of the top diagram. It is either
 
@@ -106,17 +122,33 @@ operating point says about the same input. Any other `Inport` keeps the value of
 point, or 0.
 
 `after_step` is a function called after every solver step. It can stop the run
-early by throwing an exception.
+early by throwing an exception, or by returning `:stop`, which gives the result so far.
 """
 simulate(m::Model; options...) = first(run_simulation(m; options...))
 
 # Returns the result, the compiled model as it is at the end, and the inputs that had data.
-function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 1e-6,
+function run_simulation(m::Model; live::Union{Nothing, LiveRun} = nothing, pace::Real = 0, options...)
+    live === nothing && (live = LiveRun(pace))
+    links = Tuple{BlockRunner, Any}[]
+    try
+        return run_linked(m, live, links; options...)
+    finally
+        foreach(((r, link),) -> close_link(r.block, link), links)
+    end
+end
+
+function run_linked(m::Model, live::LiveRun, links; stop::Real,
+        from = nothing, start::Real = start_of(from), reltol::Real = 1e-6,
         abstol::Real = 1e-8, maxstep::Real = (stop - start) / 50, save = nothing,
-        step::Union{Nothing, Real} = nothing, method::Union{Nothing, AbstractString} = nothing, from = nothing,
+        step::Union{Nothing, Real} = nothing, method::Union{Nothing, AbstractString} = nothing,
         inputs = nothing, interpolate::Bool = true, after_step = () -> nothing)
     isfinite(start) && isfinite(stop) && start < stop || throw(ArgumentError(
         "`stop` must be later than `start`, and both finite; got $start and $stop"))
+    state = from isa SimulationResult ? final_state(from) :
+            from isa SimulationState ? from : nothing
+    state === nothing || start == state.time ||
+        throw(ArgumentError(
+            "the run goes on from $(state.time) s, so it cannot start at $start s"))
     maxstep > 0 || throw(ArgumentError("`maxstep` must be positive, got $maxstep"))
 
     driven, knots = String[], Float64[]
@@ -134,17 +166,24 @@ function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 
     saved, slots = choose_signals(c.slots, save, given)
     filter!(((_, key),) -> haskey(slots, key), given)
     t0, t1 = Float64(start), Float64(stop)
-    ticks, tick_times = sample_ticks(c.base, c.multiples, t0, t1)
+    origin = state === nothing ? t0 : state.origin      # sample times count from here
+    ticks, tick_times = sample_ticks(c.base, c.multiples, origin, t1, t0)
     # The run is split into segments at the times where a signal may jump: when a
     # source switches, and when sampled blocks run.
     jumps = sort!(union(filter(t -> t0 < t <= t1, c.switch_times), filter(>(t0), tick_times)))
     ends = !isempty(jumps) && last(jumps) == t1 ? jumps : [jumps; t1]
 
     time, values = Float64[], Float64[]
+    function keep_row(t)
+        lock(live.lock) do
+            push!(time, t)
+            append!(values, saved === nothing ? c.signals : view(c.signals, saved))
+            live.started = true
+        end
+    end
     function record(x, t, seen_by_blocks = t)
         evaluate_outputs!(c, x, seen_by_blocks)
-        push!(time, t)
-        append!(values, saved === nothing ? c.signals : view(c.signals, saved))
+        keep_row(t)
         foreach(r -> run_accept!(r, t), c.runners)
         keep_signals!(c)
     end
@@ -164,10 +203,16 @@ function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 
     next_tick = 1
     function record_jump(x, t)
         due = next_tick <= length(ticks) && tick_times[next_tick] == t
-        due && set_due!(c, ticks[next_tick])
+        if due
+            set_due!(c, ticks[next_tick])
+            foreach(((r, link),) -> r.due[] && receive!(r.z, r.block, link, t), links)
+        end
         settle!(x, t)
         record(x, t)
         if due
+            foreach(
+                ((r, link),) -> r.due[] && r.gate.active &&
+                                send!(r.block, link, r.u, t), links)
             update_states!(c)
             set_due!(c, nothing)
             next_tick += 1
@@ -175,21 +220,52 @@ function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 
         finish_moment!(c)
     end
 
+    # Whether to go on after a step to time t.
+    carry_on(t) = after_step() !== :stop && keep_pace!(live, t)
+
+    # The package is compiled with a few runs, which should not reach other programs.
+    installing = ccall(:jl_generating_output, Cint, ()) != 0
+    for r in c.runners
+        link = installing ? nothing : open_link(r.block, live)
+        link === nothing || push!(links, (r, link))
+    end
+    lock(
+        () -> (live.time, live.values, live.slots, live.names) = (
+            time, values, slots, given), live.lock)
+
     # This comes before the solver starts, because it needs the first samples.
-    from === nothing || restore_point!(c, from, t0; except = driven)
-    set_due!(c, 0)
-    start_states!(c, t0)
-    x_start = copy(c.x)
-    conditions_changed!(c, x_start, t0, :decide)
-    copyto!(c.was_on, c.on)
-    record_jump(x_start, t0)
-    finish() = SimulationResult(time, reshape(values, :, length(time)), slots, given), c,
-    driven
+    if state === nothing
+        from === nothing || restore_point!(c, from, t0; except = driven)
+        set_due!(c, 0)
+        start_states!(c, t0)
+        x_start = copy(c.x)
+        conditions_changed!(c, x_start, t0, :decide)
+        copyto!(c.was_on, c.on)
+        record_jump(x_start, t0)
+    else
+        restore_run_state!(c, state; except = driven)
+        set_due!(c, nothing)
+        x_start = copy(c.x)
+        # Settings that were changed since then count from now on.
+        changed = conditions_changed!(c, x_start, t0)
+        keep_row(t0)
+        if changed
+            settle!(x_start, t0)
+            record(x_start, t0)
+            finish_moment!(c)
+        end
+    end
+    function finish(x, t)
+        copyto!(c.x, x)
+        return SimulationResult(time, reshape(values, :, length(time)), slots, given,
+            capture_state(c, t, origin)), c, driven
+    end
+    keep_pace!(live, t0) || return finish(x_start, t0)
 
     if step !== nothing
-        times = step_times(step, c.base, c.multiples, t0, t1)
+        times = step_times(step, c.base, c.multiples, origin, t1, t0)
         c.largest_step >= Float64(Periodic(step).period) || throw(ArgumentError(
-            "the step must not exceed $(c.largest_step) s, the shortest time delay in the model"))
+            "the step must not exceed $(c.largest_step) s, because of a time delay or a fast wave in the model"))
         advance! = fixed_step(method, length(c.x))
         for (t, next) in zip(times, times[2:end])
             # Until the step ends, blocks see only times before anything switches.
@@ -214,9 +290,9 @@ function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 
             else
                 record(x_start, next)
             end
-            after_step()
+            carry_on(next) || return finish(x_start, next)
         end
-        return finish()
+        return finish(x_start, t1)
     end
 
     # Within a segment, blocks never see its end time, only the instant before.
@@ -240,7 +316,7 @@ function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 
     # The solver needs at least one state, so a model without any gets a dummy.
     has_states = !isempty(c.x)
     solver_rhs! = has_states ? rhs! : (dx, x, p, t) -> (fill!(dx, 0); nothing)
-    longest = min(Float64(maxstep), c.largest_step)
+    longest = min(Float64(maxstep), c.largest_step, live_step(live))
     stiff = method == "stiff" && has_states
     jac, tgrad = stiff ? rate_slopes(c, seen) : (nothing, nothing)
     solver = init(
@@ -335,7 +411,7 @@ function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 
     end
 
     usual_dtmin = solver.opts.dtmin
-    next_stop = 1
+    next_stop, going = 1, true
     for (k, segment_end) in enumerate(ends)
         limit[] = max(since[], prevfloat(segment_end))
         if next_stop <= length(stops) && stops[next_stop] == segment_end
@@ -348,16 +424,24 @@ function run_simulation(m::Model; stop::Real, start::Real = 0.0, reltol::Real = 
                     error("simulation failed at t = $(solver.t) s ($status). A signal may be " *
                           "growing without limit, or changing too fast for the tolerances")
                 finish_step!(segment_end)
-                after_step()
+                going = carry_on(solver.t)
+                going || break
             end
+            going || solver.t >= segment_end || return finish(states(), solver.t)
         end
         insorted(segment_end, jumps) ? record_jump(states(), segment_end) :
         last(time) < segment_end && record(states(), segment_end)
+        going || return finish(states(), segment_end)
         since[] = segment_end
         # The derivative the solver saved belongs to the old segment.
         k < length(ends) && derivative_discontinuity!(solver, true)
     end
-    return finish()
+    return finish(states(), t1)
+end
+
+function start_of(from)
+    from isa SimulationResult ? final_state(from).time :
+    from isa SimulationState ? from.time : 0.0
 end
 
 # How the derivatives change with the states and with time, for the stiff solver, from small

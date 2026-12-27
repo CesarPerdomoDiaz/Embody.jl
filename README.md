@@ -84,16 +84,18 @@ result["scope.in"]   # the ramp, ending at 4.0
 
 | Group | Blocks |
 |---|---|
-| Sources | `Constant`, `Step`, `Sine`, `Clock` |
+| Sources | `Constant`, `Step`, `Sine`, `SignalGenerator`, `Noise`, `Clock` |
 | Maths | `Gain`, `Sum`, `Product`, `Abs`, `Sqrt`, `Trigonometry`, `MathFunction`, `MinMax`, `DotProduct`, `CrossProduct` |
 | Control | `PID` (continuous or sampled, with limits and anti-windup) |
-| Limits and logic | `Saturation`, `RateLimiter`, `DeadZone`, `Switch`, `Compare`, `Logic` |
+| Limits and logic | `Saturation`, `RateLimiter`, `DeadZone`, `Switch`, `Compare`, `Logic`, `Quantiser`, `Relay`, `Backlash` |
 | Tables | `Lookup1D`, `Lookup2D` |
 | Dynamics | `Integrator` (with limits and reset), `Derivative`, `TransferFunction`, `StateSpace`, `LowPassFilter`, `TimeDelay` |
 | Sampled | `ZeroOrderHold`, `UnitDelay`, `DiscreteIntegrator`, `DiscreteTransferFunction`, `DiscreteStateSpace` |
 | Routing | `Mux`, `Demux`, `Selector`, `BusCreator`, `BusSelector`, `Goto`, `From` |
 | Subsystems | `Subsystem` (always running, enabled or triggered), `ModelReference`, `Inport`, `Outport` |
 | Viewing | `Scope`, `ToWorkspace` |
+| Flight | `Atmosphere`, `Gravity`, `FlightGear`, `FlightGearControls`, `ArduPilot` |
+| Live | `Keyboard`, `Joystick`, `UDPSend`, `UDPReceive` |
 | Your own | `Formula`, `JuliaFunction` |
 
 The [block reference](docs/blocks.md) lists the ports and settings of each.
@@ -101,17 +103,18 @@ The [block reference](docs/blocks.md) lists the ports and settings of each.
 ## Documentation
 
 - **[User guide](docs/guide.md):** your first model, the editor, subsystems, plotting and measuring,
-  solvers, trimming and linearising, scripts, C code, a table of MATLAB equivalents, and what to do when something goes wrong
+  solvers, real time, FlightGear and ArduPilot, trimming and linearising, scripts, C code, a table of MATLAB equivalents, and what to do when something goes wrong
 - **[Examples](examples/features/README.md):** one short script for each feature, such as trim, Bode, C code and SIL
 - **[Block reference](docs/blocks.md):** every block with its ports and settings
 - **Help in Julia:** type `?` and a name, such as `?simulate`
 - **Design notes**, for people who work on the package: [the engine](docs/design/001-engine.md),
-  [the editor](docs/design/002-editor.md) and [C code](docs/design/003-c-code.md)
+  [the editor](docs/design/002-editor.md), [C code](docs/design/003-c-code.md) and
+  [real time and links](docs/design/004-live.md)
 
 ## Roadmap
 
 1. **Engine:** blocks, vector signals, continuous and sampled systems
-2. **Flight dynamics:** an example built from basic blocks is done; ready-made 6-DOF, atmosphere and gravity blocks to come
+2. **Flight dynamics:** an aircraft built from basic blocks that you can fly in real time, atmosphere and gravity are done
 3. **Aircraft model:** aerodynamics, propulsion, actuators, sensors, wind
 4. **Control design:** trim, linearisation, Bode and step plots are done; autopilots and Monte Carlo to come
 5. **C code:** done for sampled controllers, with several rates, switched subsystems and software-in-the-loop (SIL) tests; an example on a board to come

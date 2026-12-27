@@ -289,6 +289,49 @@ register_block!(Scope; category = "Viewing", summary = "Plots one or more signal
 
 # ---- More sources and maths ----
 
+register_block!(
+    SignalGenerator; category = "Sources", summary = "Outputs a repeating wave",
+    settings = [choice("wave", "square", WAVES, "The shape", "Wave"),
+        Setting(
+            "amplitude", :number, 1.0, "Half the height of the wave"; label = "Amplitude"),
+        Setting("frequency", :number, 1.0, "Cycles per second"; label = "Frequency (Hz)"),
+        Setting("width", :number, 0.5,
+            "Share of each cycle that a square wave is high, from 0 to 1";
+            label = "Width"),
+        Setting("bias", :number, 0.0, "Added to the wave"; label = "Bias")],
+    build = (wave, amplitude, frequency, width, bias) -> SignalGenerator(
+        wave; amplitude, frequency, width, bias),
+    values = b -> (string(b.wave), b.amplitude, b.frequency, b.width, b.bias))
+
+register_block!(
+    Noise; category = "Sources", summary = "Outputs random numbers, the same in every run",
+    settings = [
+        Setting("deviation", :number, 1.0, "How far the numbers spread";
+            label = "Standard deviation"),
+        Setting("period", :number, 0.1, "Seconds between new numbers";
+            label = "Sample time (s)"),
+        Setting("mean", :number, 0.0, "Average of the numbers"; label = "Mean"),
+        choice("kind", "normal", NOISES, "How the numbers are spread", "Distribution"),
+        Setting(
+            "seed", :number, 1, "Use another whole number for each block"; label = "Seed"),
+        size_setting()],
+    build = (deviation, period, mean, kind, seed, size) -> Noise(
+        deviation, period; mean, kind, seed = whole(seed), size),
+    values = b -> (b.deviation, Float64(b.rate.period), b.mean,
+        b.uniform ? "uniform" : "normal", b.seed, b.size))
+
+register_block!(
+    Gravity; category = "Flight", summary = "The acceleration of gravity at an altitude",
+    settings = [choice("model", "wgs84", GRAVITIES,
+        "wgs84 also needs the latitude in radians; inverse_square is for a round Earth", "Model")],
+    build = Gravity, values = b -> (string(b.model),))
+
+register_block!(Atmosphere; category = "Flight",
+    summary = "Density, pressure, temperature and speed of sound of the standard atmosphere, up to 20 km",
+    settings = [Setting("temperature_offset", :number, 0.0,
+        "Added to the standard temperature, such as 15 for a hot day"; label = "Temperature offset (K)")],
+    build = offset -> Atmosphere(; temperature_offset = offset), values = b -> (b.temperature_offset,))
+
 register_block!(Clock; category = "Sources", summary = "Outputs the time in seconds",
     build = Clock, values = b -> ())
 
@@ -458,6 +501,33 @@ register_block!(
     build = (lower, upper, size) -> DeadZone(lower, upper; size), values = b -> (
         b.lower, b.upper, b.size))
 
+register_block!(Quantiser; category = "Limits and logic",
+    summary = "Rounds to steps, like a sensor with a limited resolution",
+    settings = [
+        Setting("interval", :number, 0.1, "The size of a step"; label = "Interval"),
+        size_setting()],
+    build = (interval, size) -> Quantiser(interval; size), values = b -> (
+        b.interval, b.size))
+
+register_block!(Relay; category = "Limits and logic",
+    summary = "Switches on at one value and off at a lower one",
+    settings = [
+        Setting("on_point", :number, 1.0,
+            "Turns on when the input rises to this"; label = "Switch on at"),
+        Setting("off_point", :number, 0.0,
+            "Turns off when the input falls to this"; label = "Switch off at"),
+        Setting("on_value", :number, 1.0, "Output while on"; label = "Output when on"),
+        Setting("off_value", :number, 0.0, "Output while off"; label = "Output when off"), size_setting()],
+    build = (on_point, off_point, on_value, off_value, size) -> Relay(
+        on_point, off_point; on_value, off_value, size),
+    values = b -> (b.on_point, b.off_point, b.on_value, b.off_value, b.size))
+
+register_block!(
+    Backlash; category = "Limits and logic", summary = "The play in gears or a linkage",
+    settings = [
+        Setting("width", :number, 1.0, "The whole gap"; label = "Width"), size_setting()],
+    build = (width, size) -> Backlash(width; size), values = b -> (b.width, b.size))
+
 register_block!(Switch; category = "Limits and logic",
     summary = "Passes on one of two inputs, chosen by a third",
     settings = [
@@ -596,3 +666,114 @@ register_block!(ToWorkspace; category = "Viewing",
         size_setting()],
     build = (variable, size) -> ToWorkspace(variable; size), values = b -> (
         b.variable, b.size))
+
+# ---- The world outside the model ----
+
+function rate_setting(default = 0.02)
+    Setting(
+        "period", :number, default, "Seconds between samples"; label = "Sample time (s)")
+end
+function port_setting(default)
+    Setting("port", :number, default, "Of UDP, from 1 to 65535"; label = "Port")
+end
+function address_setting(help = "127.0.0.1 is this computer")
+    Setting("address", :text, "127.0.0.1", help; label = "Address")
+end
+function packet_settings()
+    (choice("format", "float64", PACKETS, "How each number is written", "Format"),
+        choice("byte_order", "little", ["little", "big"],
+            "Which byte of a number comes first", "Byte order"))
+end
+byte_order(b) = b.big_endian ? "big" : "little"
+
+register_block!(Keyboard; category = "Live",
+    summary = "A control moved with two keys while the model runs",
+    settings = [
+        Setting("increase", :text, "ArrowUp",
+            "A letter, digit, Space, or a name such as ArrowRight or PageUp";
+            label = "Key to increase"),
+        Setting("decrease", :text, "ArrowDown", "As above"; label = "Key to decrease"),
+        Setting(
+            "rate", :number, 2.0, "Change per second while a key is held"; label = "Rate"),
+        choice("released", "return", ["return", "stay"],
+            "return: back to the initial value, like a stick. stay: like a throttle", "When released"),
+        Setting("x0", :number, 0.0, "Where it starts"; label = "Initial value"),
+        Setting("lower", :number, -1.0, "Lowest output"; label = "Lower limit"),
+        Setting("upper", :number, 1.0, "Highest output"; label = "Upper limit"), rate_setting()],
+    build = (increase, decrease, rate, released, x0, lower, upper, period) -> Keyboard(
+        increase, decrease; rate, centre = released == "return", x0, lower, upper, period),
+    values = b -> (
+        b.increase, b.decrease, b.speed, b.centre ? "return" : "stay", b.x0, b.lower,
+        b.upper, Float64(b.rate.period)))
+
+register_block!(
+    Joystick; category = "Live", summary = "Reads a joystick, gamepad or USB transmitter",
+    settings = [
+        Setting(
+            "axes", :number, 4, "How many to read, from -1 to 1"; label = "Number of axes"),
+        Setting("buttons", :number, 4, "How many to read, 1 while pressed";
+            label = "Number of buttons"),
+        Setting("number", :number, 1, "Which one, if there are several"; label = "Device"),
+        Setting("dead_zone", :number, 0.05,
+            "This close to the centre counts as 0"; label = "Dead zone"),
+        rate_setting()],
+    build = (axes, buttons, number, dead_zone, period) -> Joystick(
+        period; axes = whole(axes), buttons = whole(buttons), number = whole(number), dead_zone),
+    values = b -> (b.axes, b.buttons, b.number, b.dead_zone, Float64(b.rate.period)))
+
+register_block!(
+    UDPSend; category = "Live", summary = "Sends a signal to another program or computer",
+    settings = [address_setting(), port_setting(5000),
+        packet_settings()..., rate_setting(), size_setting()],
+    build = (address, port, format, order, period, size) -> UDPSend(
+        address, whole(port); format, big_endian = order == "big", period, size),
+    values = b -> (
+        b.address, b.port, string(b.format), byte_order(b), Float64(b.rate.period), b.size))
+
+register_block!(UDPReceive; category = "Live",
+    summary = "Receives a signal from another program or computer",
+    settings = [port_setting(5001), packet_settings()...,
+        Setting("x0", :number, 0.0,
+            "Output until data arrives, which also sets the signal size";
+            label = "Initial output"), rate_setting(),
+        address_setting("0.0.0.0 to receive from other computers too")],
+    build = (port, format, order, x0, period, address) -> UDPReceive(
+        whole(port); format, big_endian = order == "big", x0, period, address),
+    values = b -> (
+        b.port, string(b.format), byte_order(b), b.x0, Float64(b.rate.period), b.address))
+
+register_block!(
+    FlightGear; category = "Flight", summary = "Shows the aircraft in 3D in FlightGear",
+    settings = [
+        Setting("latitude", :number, 37.6189,
+            "Of the point north = 0, east = 0, in degrees"; label = "Latitude"),
+        Setting("longitude", :number, -122.375,
+            "In degrees, negative to the west"; label = "Longitude"),
+        address_setting(), port_setting(5500), rate_setting()],
+    build = (latitude, longitude, address, port, period) -> FlightGear(
+        latitude, longitude; address, port = whole(port), period),
+    values = b -> (b.latitude, b.longitude, b.address, b.port, Float64(b.rate.period)))
+
+register_block!(FlightGearControls; category = "Flight",
+    summary = "The controls that a pilot moves in FlightGear",
+    settings = [port_setting(5501), rate_setting()],
+    build = (port, period) -> FlightGearControls(whole(port); period),
+    values = b -> (b.port, Float64(b.rate.period)))
+
+register_block!(ArduPilot; category = "Flight",
+    summary = "Lets ArduPilot's simulator (SITL) fly the model",
+    settings = [
+        Setting(
+            "channels", :number, 8, "How many servo outputs to use"; label = "Channels"),
+        choice("output", "pwm", SERVO_OUTPUTS,
+            "pwm: 1000 to 2000 µs. scaled: -1 to 1", "Output"),
+        rate_setting(0.0025), port_setting(9002),
+        Setting("wait", :number, 60.0, "Before the run gives up";
+            label = "Seconds to wait for ArduPilot"),
+        Setting("address", :text, "0.0.0.0",
+            "Where to listen; 127.0.0.1 for this computer only";
+            label = "Address")],
+    build = (channels, output, period, port, wait, address) -> ArduPilot(
+        period; channels = whole(channels), output, port = whole(port), wait, address),
+    values = b -> (b.channels, b.scaled ? "scaled" : "pwm",
+        Float64(b.rate.period), b.port, b.wait, b.address))

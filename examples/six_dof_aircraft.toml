@@ -1606,6 +1606,11 @@ name = "acceleration"
 type = "Outport"
 size = [3]
 
+[[blocks.blocks.blocks]]
+name = "felt_acceleration"
+type = "Outport"
+size = [3]
+
 [[blocks.blocks.connections]]
 from = "mass.out"
 to = "copy.in1"
@@ -1658,6 +1663,10 @@ to = "velocity.in"
 from = "sum.out"
 to = "acceleration.in"
 
+[[blocks.blocks.connections]]
+from = "divide_by_mass.out"
+to = "felt_acceleration.in"
+
 [blocks.blocks.layout.force]
 x = 40
 y = 130
@@ -1701,6 +1710,10 @@ y = 210
 [blocks.blocks.layout.acceleration]
 x = 790
 y = 130
+
+[blocks.blocks.layout.felt_acceleration]
+x = 790
+y = 390
 
 [[blocks.blocks]]
 name = "rotation"
@@ -2918,6 +2931,16 @@ type = "Outport"
 name = "east"
 type = "Outport"
 
+[[blocks.blocks.blocks]]
+name = "join_velocity"
+type = "Mux"
+inputs = 3
+
+[[blocks.blocks.blocks]]
+name = "ground_velocity"
+type = "Outport"
+size = [3]
+
 [[blocks.blocks.connections]]
 from = "velocity.out"
 to = "uvw.in"
@@ -2994,6 +3017,22 @@ to = "north.in"
 from = "east_state.out"
 to = "east.in"
 
+[[blocks.blocks.connections]]
+from = "undo_heading.along"
+to = "join_velocity.in1"
+
+[[blocks.blocks.connections]]
+from = "undo_heading.across"
+to = "join_velocity.in2"
+
+[[blocks.blocks.connections]]
+from = "undo_pitch.along"
+to = "join_velocity.in3"
+
+[[blocks.blocks.connections]]
+from = "join_velocity.out"
+to = "ground_velocity.in"
+
 [blocks.blocks.layout.velocity]
 x = 40
 y = 160
@@ -3053,6 +3092,14 @@ y = 170
 [blocks.blocks.layout.east]
 x = 1110
 y = 250
+
+[blocks.blocks.layout.join_velocity]
+x = 950
+y = 330
+
+[blocks.blocks.layout.ground_velocity]
+x = 1110
+y = 330
 
 [[blocks.blocks]]
 name = "air_data"
@@ -3473,6 +3520,24 @@ name = "body_rates"
 type = "Outport"
 size = [3]
 
+[[blocks.blocks]]
+name = "north"
+type = "Outport"
+
+[[blocks.blocks]]
+name = "east"
+type = "Outport"
+
+[[blocks.blocks]]
+name = "ground_velocity"
+type = "Outport"
+size = [3]
+
+[[blocks.blocks]]
+name = "felt_acceleration"
+type = "Outport"
+size = [3]
+
 [[blocks.connections]]
 from = "elevator.out"
 to = "controls.elevator"
@@ -3609,6 +3674,22 @@ to = "angles.in"
 from = "rotation.rates"
 to = "body_rates.in"
 
+[[blocks.connections]]
+from = "navigation.north"
+to = "north.in"
+
+[[blocks.connections]]
+from = "navigation.east"
+to = "east.in"
+
+[[blocks.connections]]
+from = "navigation.ground_velocity"
+to = "ground_velocity.in"
+
+[[blocks.connections]]
+from = "translation.felt_acceleration"
+to = "felt_acceleration.in"
+
 [blocks.layout.throttle]
 x = 40
 y = 110
@@ -3717,6 +3798,22 @@ y = 450
 x = 1340
 y = 500
 
+[blocks.layout.north]
+x = 1340
+y = 550
+
+[blocks.layout.east]
+x = 1340
+y = 600
+
+[blocks.layout.ground_velocity]
+x = 1340
+y = 650
+
+[blocks.layout.felt_acceleration]
+x = 1340
+y = 700
+
 [[blocks]]
 name = "throttle"
 type = "Inport"
@@ -3779,6 +3876,24 @@ name = "attitude_view"
 type = "Scope"
 size = [3]
 
+[[blocks]]
+name = "north"
+type = "Outport"
+
+[[blocks]]
+name = "east"
+type = "Outport"
+
+[[blocks]]
+name = "ground_velocity"
+type = "Outport"
+size = [3]
+
+[[blocks]]
+name = "felt_acceleration"
+type = "Outport"
+size = [3]
+
 [[connections]]
 from = "throttle.out"
 to = "aircraft.throttle"
@@ -3838,6 +3953,22 @@ to = "speed_view.in"
 [[connections]]
 from = "aircraft.angles"
 to = "attitude_view.in"
+
+[[connections]]
+from = "aircraft.north"
+to = "north.in"
+
+[[connections]]
+from = "aircraft.east"
+to = "east.in"
+
+[[connections]]
+from = "aircraft.ground_velocity"
+to = "ground_velocity.in"
+
+[[connections]]
+from = "aircraft.felt_acceleration"
+to = "felt_acceleration.in"
 
 [layout.aircraft]
 x = 250
@@ -3902,3 +4033,19 @@ y = 40
 [layout.attitude_view]
 x = 640
 y = 525
+
+[layout.north]
+x = 640
+y = 660
+
+[layout.east]
+x = 640
+y = 710
+
+[layout.ground_velocity]
+x = 640
+y = 760
+
+[layout.felt_acceleration]
+x = 640
+y = 810

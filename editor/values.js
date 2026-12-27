@@ -14,7 +14,8 @@ function parseOne(text) {
 // "2", "[1, 2, 3]" or, for a matrix, "[1, 2; 3, 4]".
 function parseNumber(text) {
   if (!text.startsWith("[")) return parseOne(text);
-  if (!text.endsWith("]")) throw new Error("a closing ] is missing");
+  if (!text.includes("]")) throw new Error("a closing ] is missing");
+  if (!text.endsWith("]")) throw new Error("only calculations can follow a ]");
   const rows = text.slice(1, -1).split(";").map(row => row.trim().split(/[\s,]+/).filter(Boolean).map(parseOne));
   if (rows.some(row => row.length === 0)) throw new Error("a row is empty");
   if (rows.some(row => row.length !== rows[0].length)) throw new Error("rows must have equal length");
@@ -59,7 +60,13 @@ export function parseValue(text, kind) {
   if (kind === "parts") return parseParts(text);
   if (kind === "variables") return parseVariables(text);
   if (NAME.test(text) && !SPECIAL.includes(text.toLowerCase())) return { param: text };
-  return parseNumber(text);
+  try {
+    return parseNumber(text);
+  } catch (error) {
+    // Anything with a name or an operator in it is an expression, which Julia reads.
+    if (/[\p{L}*/+^()]/u.test(text.replace(/\d[eE][-+]?\d/g, "")) || /[\d.\s]-|\]\s*['-]/.test(text) && text.split("[").length === text.split("]").length) return { expr: text };
+    throw error;
+  }
 }
 
 export function formatValue(value, kind) {
@@ -71,6 +78,6 @@ export function formatValue(value, kind) {
     const matrix = Array.isArray(value[0]);
     return "[" + (matrix ? value.map(row => row.join(", ")).join("; ") : value.join(", ")) + "]";
   }
-  if (typeof value === "object") return value.param ?? "?";
+  if (typeof value === "object") return value.param ?? value.expr ?? "?";
   return String(value);
 }

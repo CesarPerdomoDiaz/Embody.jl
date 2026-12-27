@@ -73,7 +73,21 @@ function many_blocks!(m)
         "take" => BusSelector(signals, "b"),
         "take2" => BusSelector(signals), "keep" => ToWorkspace("kept"; size = (3,)),
         "send" => Goto("a tag"; scope = "global", size = (3,)), "receive" =>
-            From("a tag"; size = (3,))]
+            From("a tag"; size = (3,)),
+        "generator" =>
+            SignalGenerator("triangle"; amplitude = 2, frequency = 3, width = 0.3),
+        "noise" => Noise(2, 0.05; mean = 1, seed = 7, size = (3,)), "steps" =>
+            Quantiser(0.3; size = (3,)),
+        "relay" => Relay(0.6, 0.2; on_value = 5, off_value = -1), "play" =>
+            Backlash(0.2; size = (3,)),
+        "gravity" => Gravity("inverse_square"), "air" =>
+            Atmosphere(temperature_offset = 10),
+        "keys" => Keyboard("w", "s"; rate = 3, centre = false, x0 = 0.5, lower = 0),
+        "stick" => Joystick(0.05; axes = 2, buttons = 3, number = 16, dead_zone = 0.1),
+        "udp_out" =>
+            UDPSend("127.0.0.1", 5871; format = "text", big_endian = true, size = (3,)),
+        "udp_in" => UDPReceive(5872; format = "float32", x0 = [1, 2, 3], period = 0.05),
+        "fg" => FlightGear(47, 8; port = 5873), "fg_in" => FlightGearControls(5874)]
     scalar, vector = "clock.out", "x.out"
     foreach(b -> add!(m, b...), blocks)
     connect!(m, "make.bus" => "take.bus")
@@ -87,8 +101,9 @@ end
 
 @testset "a saved model gives identical results" begin
     m = many_blocks!(pid_like())
+    # An ArduPilot block waits for ArduPilot.
     @test Set(typeof(b).name.wrapper for (level, _) in SimulationLink.all_levels(m)
-    for b in level.blocks) == Set(t.type for t in LIBRARY)
+    for b in level.blocks) == setdiff(Set(t.type for t in LIBRARY), [ArduPilot])
     path = joinpath(mktempdir(), "model.toml")
     save_model(path, m)
     copy = load_model(path)

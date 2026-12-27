@@ -18,8 +18,11 @@ function common_ticks(periods)
     end
 end
 
-"Ticks from `t0` to `t1` at which some block runs, and their times. Every block runs at `t0`."
-function sample_ticks(base, multiples, t0, t1)
+"""
+Ticks from `t0` to `t1` at which some block runs, and their times. Every block runs at `t0`. For a run that goes
+on from an earlier one, `now` is where it goes on, and only later ticks are given.
+"""
+function sample_ticks(base, multiples, t0, t1, now = t0)
     count(n) = (t1 - t0) / (n * Float64(base)) * (1 + 4eps())
     total = sum(count, multiples; init = 0.0)
     total <= MOST_SAMPLES ||
@@ -27,9 +30,11 @@ function sample_ticks(base, multiples, t0, t1)
                             "samples, and the limit is $MOST_SAMPLES; use a shorter run or longer sample periods"))
     ticks = Int[]
     for n in multiples
-        append!(ticks, n .* (0:floor(Int, count(n))))
+        done = now == t0 ? 0 : max(0, floor(Int, (now - t0) / (n * Float64(base))) - 1)
+        append!(ticks, n .* (done:floor(Int, count(n))))
     end
     sort!(unique!(ticks))
+    now == t0 || filter!(k -> tick_time(base, k, t0, t1) > now + 16eps(now), ticks)
     return ticks, [tick_time(base, k, t0, t1) for k in ticks]
 end
 
@@ -39,7 +44,7 @@ function tick_time(base, k, t0, t1)
 end
 
 "Times from `t0` to `t1` every `step` seconds, which must fit the sample periods. The last step may be shorter."
-function step_times(step, base, multiples, t0, t1)
+function step_times(step, base, multiples, t0, t1, now = t0)
     h = Periodic(step).period
     isempty(multiples) || isinteger(base // h) ||
         throw(ArgumentError("the step of $(Float64(h)) s does not " *
@@ -48,6 +53,7 @@ function step_times(step, base, multiples, t0, t1)
     count <= MOST_SAMPLES || throw(ArgumentError(
         "this run needs about $(round(count; sigdigits = 2)) steps, and the limit is $MOST_SAMPLES; use a longer step"))
     times = [tick_time(h, k, t0, t1) for k in 0:floor(Int, count * (1 + 4eps()))]
+    now == t0 || (times = [now; filter(>(now + 16eps(now)), times)])
     t1 - last(times) > 16eps(t1) ? push!(times, t1) : (times[end] = t1)
     return times
 end

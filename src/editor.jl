@@ -30,12 +30,15 @@ mutable struct EditorSession
     opened::Vector{EditorSession}      # on models that this one uses
     runs::Vector{Run}                  # the latest ones, oldest first
     plots::Any                         # what to show instead of a model, for `plot_signals`
+    live::Union{Nothing, LiveRun}      # the run that is going on
+    live_model::Any                    # its scopes and the keys it listens to
+    finished::Union{Nothing, SimulationResult}    # the last run of the model, to go on from
 end
 function EditorSession(
         token, path = nothing, saved_text = nothing, workspace = nothing, model = nothing)
     EditorSession(
         token, model, ReentrantLock(), path, saved_text, workspace, nothing, false,
-        0, Base.Event(), EditorSession[], Run[], nothing)
+        0, Base.Event(), EditorSession[], Run[], nothing, nothing, nothing, nothing)
 end
 
 editor_url(s::EditorSession) = "http://127.0.0.1:$(HTTP.port(s.server))/#$(s.token)"
@@ -51,10 +54,16 @@ end
 
 function Base.close(s::EditorSession)
     isopen(s) || return nothing
-    @atomic s.stop_run = true
+    stop_run!(s)
     notify(s.closed)
     HTTP.forceclose(s.server)
     return nothing
+end
+
+function stop_run!(s::EditorSession)
+    @atomic s.stop_run = true
+    live = s.live
+    live === nothing || (@atomic live.stopping = true)
 end
 
 """
@@ -227,7 +236,10 @@ function respond_api(s::EditorSession, action, body)
             workspace = workspace_variables(s.workspace), shares_workspace = s.workspace !==
                                                                              nothing))
     elseif action == "simulate"
-        return reply_json(run_document(s, get_document(body), get_place(s, body)))
+        return reply_json(run_document(s, get_document(body), get_place(s, body);
+            go_on = get(body, "go_on", false) === true))
+    elseif action == "live"
+        return reply_json(watch_run(s, body))
     elseif action in ("trim", "linearise")
         return reply_json(analyse_document(s, get_document(body), action, get_place(s, body)))
     elseif action == "c_code"
@@ -238,7 +250,7 @@ function respond_api(s::EditorSession, action, body)
             s, get_document(body), get(body, "subsystem", nothing),
             get(body, "period", nothing), get_place(s, body)))
     elseif action == "stop"
-        @atomic s.stop_run = true
+        stop_run!(s)
         return reply_json((; ok = true))
     elseif action == "parse"
         return reply_json((;
@@ -567,22 +579,50 @@ function prepare_run(s::EditorSession, doc, place)
     return (; m, settings, stop, options, after_step, failure)
 end
 
-function run_document(s::EditorSession, doc, place = Place())
+# With `go_on`, the run goes on where the last one ended: to the stop time, or if that was reached, as long again.
+function run_document(s::EditorSession, doc, place = Place(); go_on = false)
+    s.live === nothing || throw(ArgumentError("the model is already running"))
     prepared = prepare_run(s, doc, place)
     haskey(prepared, :problems) && return prepared
-    (; m, settings, stop, options, after_step, failure) = prepared
-    result = try
-        from = get(settings, "from", nothing) == "trim" ?
-               trim_document(m, doc, s.workspace) : nothing
-        # The model may call functions defined after the editor started.
-        Base.invokelatest(simulate, m; stop, from, after_step, options...)
-    catch e
-        e isa RunStopped && return (; stopped = true)
-        e isa InterruptException && rethrow()
-        return failure(message_of(e))
+    (; m, settings, stop, options, failure) = prepared
+    earlier = go_on ? s.finished : nothing
+    go_on && earlier === nothing &&
+        return failure("there is no run to continue; press Run first")
+    pace = get(settings, "pace", 0)
+    pace isa Real && isfinite(pace) && pace >= 0 ||
+        return failure("the pace must be 0 or more")
+    if earlier !== nothing
+        reached = final_state(earlier).time
+        stop > reached || (stop += reached)
     end
     flat, _ = flatten(m)
     scopes = describe_scopes(m)
+    s.live_model = (; scopes,
+        run = Ref(0),
+        keys = unique(lowercase(key)
+        for b in flat.blocks if b isa Keyboard
+        for key in (b.increase, b.decrease) if !isempty(key)))
+    s.live = live = LiveRun(pace)
+    runs = length(s.runs) == 0 ? 0 : last(s.runs).number
+    result = try
+        from = earlier !== nothing ? earlier :
+               get(settings, "from", nothing) == "trim" ?
+               trim_document(m, doc, s.workspace) : nothing
+        # The model may call functions defined after the editor started. Yielding lets the server hear
+        # a request to stop while the run continues.
+        new = Base.invokelatest(
+            simulate, m; stop, from, live, after_step = yield, options...)
+        earlier === nothing ? new : vcat(earlier, new)
+    catch e
+        # What was shown while it ran is not a result.
+        !isempty(s.runs) && last(s.runs).number > runs && pop!(s.runs)
+        e isa InterruptException && rethrow()
+        return failure(message_of(e))
+    finally
+        s.live = nothing
+    end
+    s.finished = result
+    !isempty(s.runs) && last(s.runs).number > runs && pop!(s.runs)
     keep_run!(s, result)
     variables = Dict{String, Any}("out" => result)
     for (name, b) in zip(flat.names, flat.blocks)
@@ -591,7 +631,37 @@ function run_document(s::EditorSession, doc, place = Place())
     end
     not_set = [name
                for (name, value) in variables if !set_variable(s.workspace, name, value)]
-    return (; scopes, not_set, runs = describe_runs(s))
+    return (; scopes, not_set, runs = describe_runs(s), stopped = (@atomic live.stopping),
+        time = last(result.time), behind = live.behind)
+end
+
+const LIVE_WINDOW = 30      # seconds of the model shown while it runs
+
+# What the page sends and asks for while a run goes on: the keys held down, whether to pause, and,
+# with `plots`, the latest signals, which it then reads like those of any other run.
+function watch_run(s::EditorSession, body)
+    live = s.live
+    live === nothing && return (; running = false)
+    keys = get(body, "keys", nothing)
+    keys isa AbstractVector && all(k -> k isa AbstractString, keys) && set_keys!(live, keys)
+    paused = get(body, "paused", nothing)
+    paused isa Bool && (@atomic live.paused = paused)
+    answer = (;
+        running = true, paused = (@atomic live.paused), live.behind, s.live_model.keys)
+    get(body, "plots", false) === true || return answer
+    result = recent_result(live, LIVE_WINDOW)
+    result === nothing && return answer
+    number = s.live_model.run
+    if !isempty(s.runs) && last(s.runs).number == number[]
+        s.runs[end] = Run(number[], last(s.runs).name, result)
+        get(body, "run", nothing) == number[] &&
+            return (; answer..., from = first(result.time), to = last(result.time))
+    else
+        keep_run!(s, result)
+        number[] = last(s.runs).number
+    end
+    return (; answer..., from = first(result.time), to = last(result.time),
+        s.live_model.scopes, runs = describe_runs(s))
 end
 
 # The solver chosen in the model file, as options for `simulate`.

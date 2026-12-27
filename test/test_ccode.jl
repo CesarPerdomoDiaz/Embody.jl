@@ -148,7 +148,7 @@ function static_blocks()
         "product" => Product("*/*"; size = V), "inverse" => Product("/*"),
         "sat" => Saturation(-1, 0.5; size = M), "low" => Saturation(-0.3, Inf), "free" =>
             Saturation(-Inf, Inf),
-        "zone" => DeadZone(-0.1, 0.9; size = V),
+        "zone" => DeadZone(-0.1, 0.9; size = V), "steps" => Quantiser(0.3; size = M),
         "mux" => Mux((3,), (), (3,)), "demux" => Demux((2,), (), (3,)),
         "select" => Selector([3, 1, 3], 3), "one" => Selector(2, 3),
         "make" => BusCreator("a[3], b"), "abs" => Abs(size = V), "sqrt" => Sqrt(),
@@ -186,6 +186,8 @@ function sampled_blocks()
             [0 0 1; 0 0 0; 1 0 0], T; x0 = [1, -1]), "ss1" =>
             DiscreteStateSpace(0.9, 1, 2, 0, T),
         "low_pass" => LowPassFilter(5, T; size = V),
+        "relay" => Relay(0.5, -0.4; on_value = 3, off_value = -1), "relays" =>
+            Relay(1, -1; size = V),
         ("pid_$j$k" => PID(gains...; period = T, filter, anti_windup, size, l...)
         for (j, gains) in enumerate((
             (2, 3, 0.1), (2,), (0, 5), (0, 0, 0.2), (1, 0, -0.1), (-1, 4), (0,)))
@@ -474,6 +476,7 @@ end
         return message(() -> c_code(m, "c"))
     end
     @test problem(Gain(1), UnitDelay(0.1)) == ""
+    @test occursin("`c/b1`", problem(Keyboard()))
     text = problem(Integrator(), TransferFunction([1], [1, 1]), PID(1, 2))
     @test occursin("`c/b1`: an Integrator is continuous; use a DiscreteIntegrator", text) &&
           occursin("`c/b2`", text) &&

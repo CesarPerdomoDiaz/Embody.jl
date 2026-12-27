@@ -186,17 +186,17 @@ that depend on the past need one without that memory.
 linear_form(b::AbstractBlock) = b
 
 """
-    save_state(block, x, z, y, u)
+    keep_state(block, x, z, y, u)
 
 The states `(x, z)` that `linear_form(block)` has when this block has these states,
 outputs and inputs.
 """
-save_state(::AbstractBlock, x, z, y, u) = copy(x), copy(z)
+keep_state(::AbstractBlock, x, z, y, u) = copy(x), copy(z)
 
 """
     restore_state!(x, z, block, saved_x, saved_z, t)
 
-The opposite of `save_state`, for a run that begins at time `t`.
+The opposite of `keep_state`, for a run that begins at time `t`.
 """
 function restore_state!(x, z, ::AbstractBlock, saved_x, saved_z, t)
     copyto!(x, saved_x)
@@ -215,6 +215,33 @@ limit_state!(x, ::AbstractBlock) = nothing
 # Change a state that the solver is only trying, where it would look like an event that
 # has not been handled yet. `was_on` has the block's conditions after the last event.
 trial_state!(x, ::AbstractBlock, was_on) = nothing
+
+# ---- The world outside the model ----
+
+"""
+    open_link(block, live)
+
+Called when a run starts, for a sampled block that exchanges data with something outside the model. Returns
+what the block needs for that, such as a socket, or `nothing` if it has no link.
+"""
+open_link(::AbstractBlock, live) = nothing
+
+"Called with what `open_link` returned when the run ends, also after an error."
+close_link(::AbstractBlock, link) = nothing
+
+"""
+    receive!(z, block, link, t)
+
+Called once at each sample, before the outputs. Writes what has arrived to the discrete state `z`.
+"""
+receive!(z, ::AbstractBlock, link, t) = nothing
+
+"""
+    send!(block, link, u, t)
+
+Called once at each sample, when all signals are known. Sends the inputs `u`.
+"""
+send!(::AbstractBlock, link, u, t) = nothing
 
 "The longest step, in seconds, the solver may take because of this block."
 largest_step(::AbstractBlock) = Inf

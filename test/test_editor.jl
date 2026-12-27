@@ -275,7 +275,8 @@ try
         @test !istaskdone(run)
         call(session, "stop")
         @test timedwait(() -> istaskdone(run), 20) == :ok
-        @test fetch(run)[2] == Dict("stopped" => true)
+        r = fetch(run)[2]
+        @test r["stopped"] && 0 < r["time"] < 100
     end
 
     @testset "subsystems" begin
@@ -421,6 +422,8 @@ try
     @testset "examples run" begin
         for name in example_names()
             _, r = call(session, "example", Dict("name" => name))
+            # The one to fly has no target, and is in real time: see test_live.jl.
+            haskey(r["document"]["simulation"], "pace") && continue
             _, r = call(session, "simulate", merge(r, Dict("is_example" => true)))
             @test !isempty(r["scopes"])
             # Every example settles on its target.

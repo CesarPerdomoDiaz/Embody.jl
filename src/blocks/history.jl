@@ -214,7 +214,7 @@ end
 
 # While it is not limiting, a rate limiter passes its input on unchanged.
 linear_form(b::RateLimiter) = Gain(1; b.size)
-save_state(::RateLimiter, x, z, y, u) = Float64[], Float64[]
+keep_state(::RateLimiter, x, z, y, u) = Float64[], Float64[]
 restore_state!(x, z, ::RateLimiter, saved_x, saved_z, t) = nothing    # `start!` does this
 
 # A delay of T seconds, approximated by (6 - 2Ts) / (6 + 4Ts + T²s²). This is close for
@@ -246,7 +246,7 @@ function derivatives!(dx, b::SmoothDelay, x, z, u, t)
     end
 end
 
-function save_state(b::TimeDelay, x, z, y, u)
+function keep_state(b::TimeDelay, x, z, y, u)
     [v for (now, input) in zip(y[1], u[1]) for v in (now, (4now + 2input) / b.delay)],
     Float64[]
 end

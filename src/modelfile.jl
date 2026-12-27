@@ -238,7 +238,10 @@ function used_variables(doc)
     names = Set{Any}()
     for b in blocks, v in (b isa Table ? values(b) : ()),
         entry in (v isa Table ? (v, values(v)...) : ())
-        entry isa Table && push!(names, get(entry, "param", nothing))
+        entry isa Table || continue
+        push!(names, get(entry, "param", nothing))
+        get(entry, "expr", nothing) isa AbstractString &&
+            union!(names, expression_names(entry["expr"]))
     end
     foreach(b -> b isa Table && haskey(b, "blocks") && union!(names, used_variables(b)), blocks)
     return names
@@ -336,10 +339,13 @@ function read_setting(s::Setting, value, variables, workspace)
         for (name, v) in value)
     end
     if value isa Table
-        name = get(value, "param", nothing)
-        length(value) == 1 && name isa AbstractString || throw(ArgumentError(
-            "write a variable as { param = \"name\" }"))
-        value = haskey(variables, name) ? variables[name] : workspace_value(workspace, name)
+        name, expression = get(value, "param", nothing), get(value, "expr", nothing)
+        length(value) == 1 && (name isa AbstractString || expression isa AbstractString) ||
+            throw(ArgumentError(
+                "write a variable as { param = \"name\" }, and an expression as { expr = \"2 * name\" }"))
+        lookup(name) = haskey(variables, name) ? variables[name] :
+                       workspace_value(workspace, name)
+        value = name === nothing ? evaluate_expression(expression, lookup) : lookup(name)
         value isa NotDefined && throw(ArgumentError("there is no variable named `$name`" *
                             (workspace === nothing ? "" :
                              " in the model or the Julia workspace")))

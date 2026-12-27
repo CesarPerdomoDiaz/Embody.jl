@@ -18,7 +18,8 @@ const PAGES = [
     "docs/blocks.md" => "blocks.md",
     "docs/design/001-engine.md" => "design/001-engine.md",
     "docs/design/002-editor.md" => "design/002-editor.md",
-    "docs/design/003-c-code.md" => "design/003-c-code.md"
+    "docs/design/003-c-code.md" => "design/003-c-code.md",
+    "docs/design/004-live.md" => "design/004-live.md"
 ]
 
 lines_of(file) = split(replace(read(joinpath(ROOT, file), String), "\r\n" => "\n"), '\n')
@@ -110,7 +111,8 @@ makedocs(;
         "Block reference" => "blocks.md",
         "Functions and types" => "reference.md",
         "Design notes" =>
-            ["design/001-engine.md", "design/002-editor.md", "design/003-c-code.md"]
+            ["design/001-engine.md", "design/002-editor.md", "design/003-c-code.md",
+                "design/004-live.md"]
     ])
 
 # On GitHub only: puts the website in the branch `gh-pages`.

@@ -60,9 +60,11 @@ Simulate to `time` and return the [`OperatingPoint`](@ref) there. The options ar
 of [`simulate`](@ref). To find a steady state directly, use [`findop`](@ref) or [`trim`](@ref).
 """
 function operating_point(m::Model; time::Real, from = nothing, options...)
+    from === nothing || from isa OperatingPoint ||
+        throw(ArgumentError("`from` must be an operating point here"))
     _, c, driven = run_simulation(m; options..., from, stop = time, save = String[])
     states = Dict(name =>
-                      map(v -> Vector{Float64}(v), save_state(r.block, r.x, r.z, r.y, r.u))
+                      map(v -> Vector{Float64}(v), keep_state(r.block, r.x, r.z, r.y, r.u))
     for (name, r) in zip(c.names, c.runners))
     offsets = from === nothing ? Dict{String, Vector{Float64}}() : copy(from.offsets)
     # An Inport on its own is 0, so what it had here must be added to it.

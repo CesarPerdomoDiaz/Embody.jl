@@ -44,6 +44,35 @@ Inputs: none. Outputs: `out`.
 | Phase (rad) (`phase`) | `0.0` | In radians |
 | Bias (`bias`) | `0.0` | Added to the wave |
 
+### SignalGenerator
+
+Outputs a repeating wave.
+
+Inputs: none. Outputs: `out`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Wave (`wave`) | `square` | The shape. One of `sine`, `square`, `triangle`, `sawtooth` |
+| Amplitude (`amplitude`) | `1.0` | Half the height of the wave |
+| Frequency (Hz) (`frequency`) | `1.0` | Cycles per second |
+| Width (`width`) | `0.5` | Share of each cycle that a square wave is high, from 0 to 1 |
+| Bias (`bias`) | `0.0` | Added to the wave |
+
+### Noise
+
+Outputs random numbers, the same in every run.
+
+Inputs: none. Outputs: `out`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Standard deviation (`deviation`) | `1.0` | How far the numbers spread |
+| Sample time (s) (`period`) | `0.1` | Seconds between new numbers |
+| Mean (`mean`) | `0.0` | Average of the numbers |
+| Distribution (`kind`) | `normal` | How the numbers are spread. One of `normal`, `uniform` |
+| Seed (`seed`) | `1` | Use another whole number for each block |
+| Signal size (`size`) | scalar | Blank for a scalar, 3 for a 3-vector, [3, 3] for a matrix |
+
 ### Clock
 
 Outputs the time in seconds.
@@ -191,6 +220,42 @@ Inputs: `in`. Outputs: `out`.
 |---|---|---|
 | Start (`lower`) | `-0.5` | Where the zone starts |
 | End (`upper`) | `0.5` | Where the zone ends |
+| Signal size (`size`) | scalar | Blank for a scalar, 3 for a 3-vector, [3, 3] for a matrix |
+
+### Quantiser
+
+Rounds to steps, like a sensor with a limited resolution.
+
+Inputs: `in`. Outputs: `out`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Interval (`interval`) | `0.1` | The size of a step |
+| Signal size (`size`) | scalar | Blank for a scalar, 3 for a 3-vector, [3, 3] for a matrix |
+
+### Relay
+
+Switches on at one value and off at a lower one.
+
+Inputs: `in`. Outputs: `out`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Switch on at (`on_point`) | `1.0` | Turns on when the input rises to this |
+| Switch off at (`off_point`) | `0.0` | Turns off when the input falls to this |
+| Output when on (`on_value`) | `1.0` | Output while on |
+| Output when off (`off_value`) | `0.0` | Output while off |
+| Signal size (`size`) | scalar | Blank for a scalar, 3 for a 3-vector, [3, 3] for a matrix |
+
+### Backlash
+
+The play in gears or a linkage.
+
+Inputs: `in`. Outputs: `out`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Width (`width`) | `1.0` | The whole gap |
 | Signal size (`size`) | scalar | Blank for a scalar, 3 for a 3-vector, [3, 3] for a matrix |
 
 ### Switch
@@ -469,6 +534,68 @@ Inputs: `in`. Outputs: none.
 | Variable name (`variable`) | `signal` | Holds time and values |
 | Signal size (`size`) | scalar | Blank for a scalar, 3 for a 3-vector, [3, 3] for a matrix |
 
+## Flight
+
+### Gravity
+
+The acceleration of gravity at an altitude.
+
+Inputs: `altitude`, `latitude`. Outputs: `g`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Model (`model`) | `wgs84` | wgs84 also needs the latitude in radians; inverse_square is for a round Earth. One of `wgs84`, `inverse_square` |
+
+### Atmosphere
+
+Density, pressure, temperature and speed of sound of the standard atmosphere, up to 20 km.
+
+Inputs: `altitude`. Outputs: `density`, `pressure`, `temperature`, `speed_of_sound`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Temperature offset (K) (`temperature_offset`) | `0.0` | Added to the standard temperature, such as 15 for a hot day |
+
+### FlightGear
+
+Shows the aircraft in 3D in FlightGear.
+
+Inputs: `north`, `east`, `altitude`, `attitude` (3-element vector). Outputs: none.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Latitude (`latitude`) | `37.6189` | Of the point north = 0, east = 0, in degrees |
+| Longitude (`longitude`) | `-122.375` | In degrees, negative to the west |
+| Address (`address`) | `127.0.0.1` | 127.0.0.1 is this computer |
+| Port (`port`) | `5500` | Of UDP, from 1 to 65535 |
+| Sample time (s) (`period`) | `0.02` | Seconds between samples |
+
+### FlightGearControls
+
+The controls that a pilot moves in FlightGear.
+
+Inputs: none. Outputs: `aileron`, `elevator`, `rudder`, `throttle`, `flaps`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Port (`port`) | `5501` | Of UDP, from 1 to 65535 |
+| Sample time (s) (`period`) | `0.02` | Seconds between samples |
+
+### ArduPilot
+
+Lets ArduPilot's simulator (SITL) fly the model.
+
+Inputs: `rates` (3-element vector), `acceleration` (3-element vector), `attitude` (3-element vector), `velocity` (3-element vector), `position` (3-element vector). Outputs: `servos` (8-element vector).
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Channels (`channels`) | `8` | How many servo outputs to use |
+| Output (`output`) | `pwm` | pwm: 1000 to 2000 µs. scaled: -1 to 1. One of `pwm`, `scaled` |
+| Sample time (s) (`period`) | `0.0025` | Seconds between samples |
+| Port (`port`) | `9002` | Of UDP, from 1 to 65535 |
+| Seconds to wait for ArduPilot (`wait`) | `60.0` | Before the run gives up |
+| Address (`address`) | `0.0.0.0` | Where to listen; 127.0.0.1 for this computer only |
+
 ## Your own
 
 ### Formula
@@ -590,3 +717,66 @@ Its ports are the `Inport` and `Outport` blocks inside, and `enable` or `trigger
 | Runs (`runs`) | `always` | enabled: while the enable input is above 0. rising, falling, either: once each time the trigger input crosses 0 that way. One of `always`, `enabled`, `rising`, `falling`, `either` |
 | States when enabled again (`states`) | `held` | If enabled: whether states are held or start afresh when it is enabled again. One of `held`, `reset` |
 | Outputs while off (`outputs`) | `held` | If enabled: whether outputs are held or become 0 while it is off. One of `held`, `reset` |
+
+## Live
+
+### Keyboard
+
+A control moved with two keys while the model runs.
+
+Inputs: none. Outputs: `out`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Key to increase (`increase`) | `ArrowUp` | A letter, digit, Space, or a name such as ArrowRight or PageUp |
+| Key to decrease (`decrease`) | `ArrowDown` | As above |
+| Rate (`rate`) | `2.0` | Change per second while a key is held |
+| When released (`released`) | `return` | return: back to the initial value, like a stick. stay: like a throttle. One of `return`, `stay` |
+| Initial value (`x0`) | `0.0` | Where it starts |
+| Lower limit (`lower`) | `-1.0` | Lowest output |
+| Upper limit (`upper`) | `1.0` | Highest output |
+| Sample time (s) (`period`) | `0.02` | Seconds between samples |
+
+### Joystick
+
+Reads a joystick, gamepad or USB transmitter.
+
+Inputs: none. Outputs: `axes` (4-element vector), `buttons` (4-element vector).
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Number of axes (`axes`) | `4` | How many to read, from -1 to 1 |
+| Number of buttons (`buttons`) | `4` | How many to read, 1 while pressed |
+| Device (`number`) | `1` | Which one, if there are several |
+| Dead zone (`dead_zone`) | `0.05` | This close to the centre counts as 0 |
+| Sample time (s) (`period`) | `0.02` | Seconds between samples |
+
+### UDPSend
+
+Sends a signal to another program or computer.
+
+Inputs: `in`. Outputs: none.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Address (`address`) | `127.0.0.1` | 127.0.0.1 is this computer |
+| Port (`port`) | `5000` | Of UDP, from 1 to 65535 |
+| Format (`format`) | `float64` | How each number is written. One of `float64`, `float32`, `text` |
+| Byte order (`byte_order`) | `little` | Which byte of a number comes first. One of `little`, `big` |
+| Sample time (s) (`period`) | `0.02` | Seconds between samples |
+| Signal size (`size`) | scalar | Blank for a scalar, 3 for a 3-vector, [3, 3] for a matrix |
+
+### UDPReceive
+
+Receives a signal from another program or computer.
+
+Inputs: none. Outputs: `out`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Port (`port`) | `5001` | Of UDP, from 1 to 65535 |
+| Format (`format`) | `float64` | How each number is written. One of `float64`, `float32`, `text` |
+| Byte order (`byte_order`) | `little` | Which byte of a number comes first. One of `little`, `big` |
+| Initial output (`x0`) | `0.0` | Output until data arrives, which also sets the signal size |
+| Sample time (s) (`period`) | `0.02` | Seconds between samples |
+| Address (`address`) | `127.0.0.1` | 0.0.0.0 to receive from other computers too |

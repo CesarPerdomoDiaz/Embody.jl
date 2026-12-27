@@ -7,6 +7,9 @@ using PrecompileTools: @compile_workload
         doc = JSON.parse(
             JSON.json(to_json(read_document(joinpath(EXAMPLE_FILES, "$name.toml"))));
             dicttype = Dict{String, Any})
+        # A short run, and not in real time.
+        delete!(doc["simulation"], "pace")
+        doc["simulation"]["stop"] = min(doc["simulation"]["stop"], 10.0)
         body = Dict{String, Any}("document" => doc)
         JSON.json(check_document(get_document(body), nothing, Place(EXAMPLE_FILES)))
         session = EditorSession("")

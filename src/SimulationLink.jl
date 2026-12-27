@@ -9,7 +9,10 @@ See `docs/design/001-engine.md` for the design.
 module SimulationLink
 
 using LinearAlgebra: I, eigvals, issuccess, lu, mul!, norm
-import HTTP, JSON, Random, TOML
+import HTTP, ISAtmosphere, JSON, Random, TOML
+import Geodesy, GLFW
+using Sockets: UDPSocket, bind, getaddrinfo, recvfrom, send
+using StableRNGs: StableRNG
 using RecipesBase: @recipe, @series
 using OrdinaryDiffEqRosenbrock: Rodas5P
 using OrdinaryDiffEqTsit5: Tsit5
@@ -21,7 +24,8 @@ using SciMLBase: NonlinearFunction, NonlinearLeastSquaresProblem, ODEFunction, O
 
 export AbstractBlock, Port, Continuous, Periodic, Triggered, check_block
 export Model, add!, connect!, check_model, execution_order
-export simulate, SimulationResult, save_csv
+export simulate, SimulationResult, save_csv, SimulationState, final_state, save_state,
+       load_state
 export name_signal!
 export signal_at, resample_signals, signal_statistics, step_info, spectrum, compare_results,
        plot_signals
@@ -30,13 +34,16 @@ export trim, operating_point, OperatingPoint, linearise, linearize, LinearModel,
 export operspec, addoutputspec!, findop, linio, setlinio!, getlinio, sim
 export generate_c, sil_test, SILResult
 export open_editor, load_model, save_model, register_block!, Setting
-export Constant, Step, Sine, Clock
+export Constant, Step, Sine, Clock, SignalGenerator, Noise
 export Gain, Sum, Product, Abs, Sqrt, Trigonometry, MathFunction, MinMax, DotProduct,
        CrossProduct, Formula, JuliaFunction
+export Gravity, Atmosphere, FlightGear, FlightGearControls, ArduPilot
+export Keyboard, Joystick, UDPSend, UDPReceive
 export Integrator, Derivative, TransferFunction, StateSpace, LowPassFilter, TimeDelay
 export ZeroOrderHold, UnitDelay, DiscreteIntegrator, DiscreteTransferFunction,
        DiscreteStateSpace
-export PID, Saturation, RateLimiter, DeadZone, Switch, Compare, Logic, Lookup1D, Lookup2D
+export PID, Saturation, RateLimiter, DeadZone, Quantiser, Relay, Backlash, Switch, Compare,
+       Logic, Lookup1D, Lookup2D
 export Mux, Demux, Selector, BusCreator, BusSelector, Goto, From, Subsystem, ModelReference,
        Inport, Outport, Scope, ToWorkspace
 
@@ -55,6 +62,9 @@ include("blocks/tables.jl")
 include("blocks/history.jl")
 include("blocks/buses.jl")
 include("blocks/formula.jl")
+include("blocks/signals.jl")
+include("blocks/environment.jl")
+include("blocks/links.jl")
 include("blocks/subsystem.jl")
 include("blocks/tags.jl")
 include("points.jl")
@@ -64,7 +74,9 @@ include("flatten.jl")
 include("order.jl")
 include("sampling.jl")
 include("compile.jl")
+include("live.jl")
 include("simulate.jl")
+include("state.jl")
 include("inputs.jl")
 include("trim.jl")
 include("findop.jl")
@@ -73,6 +85,7 @@ include("responses.jl")
 include("postprocess.jl")
 include("library.jl")
 include("workspace.jl")
+include("expressions.jl")
 include("modelfile.jl")
 include("drawing.jl")
 include("ccode.jl")

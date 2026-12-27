@@ -29,6 +29,9 @@ There, most also open a window with plots. From a terminal, `julia 04_trim.jl` o
 | [16_parameter_study.jl](16_parameter_study.jl) | Run a model file with several values |
 | [17_generate_c.jl](17_generate_c.jl) | **C code** from a controller |
 | [18_sil_test.jl](18_sil_test.jl) | **SIL:** test the C code in the loop. Needs a C compiler |
+| [19_stop_and_continue.jl](19_stop_and_continue.jl) | Stop a run, save its state, and go on later |
+| [20_expressions_and_air.jl](20_expressions_and_air.jl) | Calculations in settings, the atmosphere and gravity |
+| [21_real_time.jl](21_real_time.jl) | Run in **real time** and exchange data with another program |
 
 Processor-in-the-loop (PIL) tests, on a real board, are not possible yet.
 

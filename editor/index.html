@@ -35,8 +35,11 @@
     <div class="stack"><select id="solver" title="How to step through time" aria-label="Solver">
       <option value="variable">Variable step</option><option value="stiff">Variable: stiff</option><option value="euler">Fixed: Euler</option><option value="heun">Fixed: Heun</option><option value="rk4">Fixed: RK4</option></select>
       <span id="step-size"><label for="step">Step (s)</label> <input id="step" inputmode="decimal" size="6" title="The length of every step"></span></div>
+    <div class="stack"><label title="Keep to real time, to fly the model or work with other programs"><input id="real-time" type="checkbox"> Real time</label>
+      <button id="continue" title="Go on from where the last run stopped" disabled>Continue</button></div>
     <button id="run" title="Run the model (Ctrl+Enter)"><svg viewBox="0 0 24 24"><circle class="go" cx="12" cy="12" r="11"/><path class="white" d="M9 6.5v11l9-5.5z"/></svg>Run</button>
-    <button id="stop" title="Stop the run" disabled><svg viewBox="0 0 24 24"><path class="halt" d="M4 4h16v16H4z"/></svg>Stop</button>
+    <button id="pause" title="Pause the run, or let it go on" aria-pressed="false" disabled><svg viewBox="0 0 24 24"><path class="blue" d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg>Pause</button>
+    <button id="stop" title="Stop the run, and keep what it has so far" disabled><svg viewBox="0 0 24 24"><path class="halt" d="M4 4h16v16H4z"/></svg>Stop</button>
   </div><div class="label">SIMULATE</div></div>
   <div class="section"><div class="tools">
     <button id="analyse" title="Find a steady operating point, and a linear model there"><svg viewBox="0 0 24 24"><path d="M3 2v19h19"/><path class="stroke-blue" d="M4 20C8 20 9 6 21 5"/><path class="stroke-red" style="stroke-width:1.8" d="M6 20L17 3"/><circle class="paper" cx="11" cy="12" r="2.4"/></svg>Trim / linearise</button>

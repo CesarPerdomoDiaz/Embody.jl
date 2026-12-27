@@ -54,7 +54,16 @@ const CHECKS = Dict(
     "17_generate_c.jl" =>
         e -> occursin("#include <math.h>", e.source) &&
              occursin("use a DiscreteIntegrator", e.reason),
-    "18_sil_test.jl" => e -> e.r.passed)
+    "18_sil_test.jl" => e -> e.r.passed,
+    "19_stop_and_continue.jl" =>
+        e -> isapprox(e.joined["level"][end], e.at_once["level"][end]; atol = 1e-6),
+    "20_expressions_and_air.jl" =>
+        e -> isapprox(e.out["speed"][end], fall_by_hand(e.out["altitude"][end]); rtol = 0.03) &&
+             e.fastest > 1.4 * e.out["speed"][end],
+    "21_real_time.jl" => e -> isapprox(e.out["level"][end], 1; atol = 0.1))
+
+# The speed at which the drag equals the weight.
+fall_by_hand(altitude) = sqrt(2 * 80 * 9.80 / (1.225 * exp(-altitude / 9500) * 0.7))
 
 # The loop is (1.2 s + 3) / s * 20 / (s + 20) * (4 s + 6) / (s^2 + 3 s + 9).
 function margin_by_hand()

@@ -285,7 +285,8 @@ function c_obstacle(b::Union{Constant, Gain, Sum, Product, Saturation, Mux,
         Demux, ZeroOrderHold, UnitDelay, DiscreteIntegrator,
         DiscreteTransferFunction, DiscreteStateSpace, LowPassFilter{Periodic},
         PID{Periodic}, BusCreator, BusSelector, Selector,
-        Compare, Logic, Switch, DeadZone, Lookup1D, Lookup2D, ElementFunction, MinMax,
+        Compare, Logic, Switch, DeadZone, Quantiser, Relay,
+        Lookup1D, Lookup2D, ElementFunction, MinMax,
         DotProduct, CrossProduct, Inport, Outport, GateControl, GateOutput})
     nothing
 end
@@ -302,7 +303,7 @@ c_obstacle(::TimeDelay) = "a TimeDelay is continuous; use a UnitDelay"
 function c_obstacle(::RateLimiter)
     "a RateLimiter works continuously, and cannot be written as C code yet"
 end
-function c_obstacle(::Union{Step, Clock, Sine})
+function c_obstacle(::Union{Step, Clock, Sine, SignalGenerator})
     "it depends on the time, which the code does not know; use an Inport instead"
 end
 function c_obstacle(::JuliaFunction)
@@ -352,6 +353,17 @@ function c_outputs(w, b::Saturation, name, y, u, z)
 end
 function c_outputs(w, b::DeadZone, name, y, u, z)
     define(w, y[1], k -> "$(at(u[1], k)) - $(limited(w, at(u[1], k), b))")
+end
+function c_outputs(w, b::Quantiser, name, y, u, z)
+    q = c_number(b.interval)
+    define(w, y[1], k -> "$q * rint($(at(u[1], k)) / $q)")
+end
+c_states(b::Relay) = ["on" => zeros(Int8, prod(b.size))]
+function c_outputs(w, b::Relay, name, y, u, z)
+    each(w,
+        z[1],
+        k -> "$(at(u[1], k)) >= $(c_number(b.on_point)) || ($(at(u[1], k)) > $(c_number(b.off_point)) && $(at(z[1], k)))")
+    define(w, y[1], k -> "$(at(z[1], k)) ? $(c_number(b.on_value)) : $(c_number(b.off_value))")
 end
 function c_outputs(w, ::Union{ZeroOrderHold, GateOutput}, name, y, u, z)
     define(w, y[1], k -> at(u[1], k))

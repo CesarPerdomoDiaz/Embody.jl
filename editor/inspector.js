@@ -105,13 +105,18 @@ function pointsPanel() {
     html("button", { onclick: () => setPoint(signal, ""), title: "Remove", "aria-label": `Remove the point on ${signal}` }, "×")))];
 }
 
+function renameIn(value, from, to) {
+  if (value.param === from) value.param = to;
+  if (value.expr !== undefined) value.expr = value.expr.replace(/(?<![\p{L}\p{N}_])[\p{L}_][\p{L}\p{N}_]*(?!\s*\()/gu, name => name === from ? to : name);
+}
+
 function renameVariable(doc, from, to) {
   doc.variables = Object.fromEntries(Object.entries(doc.variables).map(([k, v]) => [k === from ? to : k, v]));
   for (const { block } of allBlocks(doc)) for (const value of usesOfVariables(block)) {
-    if (value.param === from) value.param = to;
+    renameIn(value, from, to);
   }
   for (const list of Object.values(doc.analysis ?? {})) if (Array.isArray(list)) for (const entry of list) {
-    if (entry?.value?.param === from) entry.value.param = to;
+    if (typeof entry?.value === "object" && entry.value) renameIn(entry.value, from, to);
   }
 }
 
@@ -122,7 +127,7 @@ function variableRow(name) {
   }, { "aria-label": "Variable name" });
   const value = textBox("var-" + name, formatValue(app.root.variables[name], "number"), text => {
     const parsed = parseValue(text, "number");
-    if (parsed === undefined || parsed.param) throw new Error("a variable needs a number");
+    if (parsed === undefined || parsed.param || parsed.expr) throw new Error("a variable needs a number");
     edit((_, doc) => { doc.variables[name] = parsed; });
   }, { "aria-label": `Value of ${name}` });
   const remove = html("button", { title: `Delete ${name}`, "aria-label": `Delete ${name}`,

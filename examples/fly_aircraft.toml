@@ -1,0 +1,298 @@
+format_version = 1
+name = "Fly the aircraft"
+
+[simulation]
+from = "trim"
+pace = 1
+solver = "rk4"
+step = 0.01
+stop = 600.0
+
+[variables]
+speed = 53.64
+start_altitude = 300.0
+
+[analysis]
+free = [{ signal = "throttle.out", value = 0.4 }, { signal = "elevator.out" }, { signal = "aileron.out" }, { signal = "rudder.out" }]
+moving = ["aircraft/aircraft/navigation/north_state", "aircraft/aircraft/navigation/east_state"]
+targets = [{ signal = "aircraft.speed", value = { param = "speed" } }, { signal = "aircraft.beta", value = 0.0 }, { signal = "aircraft.altitude", value = { param = "start_altitude" } }, { signal = "aircraft.heading", value = 0.0 }]
+
+[[blocks]]
+name = "throttle"
+type = "Inport"
+
+[[blocks]]
+name = "throttle_keys"
+type = "Keyboard"
+increase = "w"
+decrease = "s"
+rate = 0.4
+released = "stay"
+lower = -1.0
+upper = 1.0
+
+[[blocks]]
+name = "throttle_sum"
+type = "Sum"
+
+[[blocks]]
+name = "elevator"
+type = "Inport"
+
+[[blocks]]
+name = "elevator_keys"
+type = "Keyboard"
+increase = "ArrowUp"
+decrease = "ArrowDown"
+rate = 0.4
+lower = -0.12
+upper = 0.12
+
+[[blocks]]
+name = "elevator_sum"
+type = "Sum"
+
+[[blocks]]
+name = "aileron"
+type = "Inport"
+
+[[blocks]]
+name = "aileron_keys"
+type = "Keyboard"
+increase = "ArrowRight"
+decrease = "ArrowLeft"
+rate = 0.6
+lower = -0.15
+upper = 0.15
+
+[[blocks]]
+name = "aileron_sum"
+type = "Sum"
+
+[[blocks]]
+name = "rudder"
+type = "Inport"
+
+[[blocks]]
+name = "rudder_keys"
+type = "Keyboard"
+increase = "a"
+decrease = "d"
+rate = 0.4
+lower = -0.12
+upper = 0.12
+
+[[blocks]]
+name = "rudder_sum"
+type = "Sum"
+
+[[blocks]]
+name = "throttle_range"
+type = "Saturation"
+lower = 0.0
+upper = 1.0
+
+[[blocks]]
+name = "aircraft"
+type = "ModelReference"
+file = "six_dof_aircraft.toml"
+
+[[blocks]]
+name = "angles"
+type = "Mux"
+inputs = 3
+
+[[blocks]]
+name = "flightgear"
+type = "FlightGear"
+
+[[blocks]]
+name = "in_degrees"
+type = "Gain"
+k = { expr = "180 / pi" }
+size = [3]
+
+[[blocks]]
+name = "attitude_view"
+type = "Scope"
+size = [3]
+labels = "bank pitch heading (degrees)"
+
+[[blocks]]
+name = "flight_view"
+type = "Scope"
+inputs = 2
+layout = "separate"
+labels = "altitude (m), speed (m/s)"
+
+[[connections]]
+from = "throttle.out"
+to = "throttle_sum.in1"
+
+[[connections]]
+from = "throttle_keys.out"
+to = "throttle_sum.in2"
+
+[[connections]]
+from = "elevator.out"
+to = "elevator_sum.in1"
+
+[[connections]]
+from = "elevator_keys.out"
+to = "elevator_sum.in2"
+
+[[connections]]
+from = "aileron.out"
+to = "aileron_sum.in1"
+
+[[connections]]
+from = "aileron_keys.out"
+to = "aileron_sum.in2"
+
+[[connections]]
+from = "rudder.out"
+to = "rudder_sum.in1"
+
+[[connections]]
+from = "rudder_keys.out"
+to = "rudder_sum.in2"
+
+[[connections]]
+from = "throttle_sum.out"
+to = "throttle_range.in"
+
+[[connections]]
+from = "throttle_range.out"
+to = "aircraft.throttle"
+
+[[connections]]
+from = "elevator_sum.out"
+to = "aircraft.elevator"
+
+[[connections]]
+from = "aileron_sum.out"
+to = "aircraft.aileron"
+
+[[connections]]
+from = "rudder_sum.out"
+to = "aircraft.rudder"
+
+[[connections]]
+from = "aircraft.bank"
+to = "angles.in1"
+
+[[connections]]
+from = "aircraft.pitch"
+to = "angles.in2"
+
+[[connections]]
+from = "aircraft.heading"
+to = "angles.in3"
+
+[[connections]]
+from = "aircraft.north"
+to = "flightgear.north"
+
+[[connections]]
+from = "aircraft.east"
+to = "flightgear.east"
+
+[[connections]]
+from = "aircraft.altitude"
+to = "flightgear.altitude"
+
+[[connections]]
+from = "angles.out"
+to = "flightgear.attitude"
+
+[[connections]]
+from = "angles.out"
+to = "in_degrees.in"
+
+[[connections]]
+from = "in_degrees.out"
+to = "attitude_view.in"
+
+[[connections]]
+from = "aircraft.altitude"
+to = "flight_view.in1"
+
+[[connections]]
+from = "aircraft.speed"
+to = "flight_view.in2"
+
+[layout.throttle]
+x = 60
+y = 60
+
+[layout.throttle_keys]
+x = 60
+y = 110
+
+[layout.throttle_sum]
+x = 200
+y = 70
+
+[layout.elevator]
+x = 60
+y = 170
+
+[layout.elevator_keys]
+x = 60
+y = 220
+
+[layout.elevator_sum]
+x = 200
+y = 180
+
+[layout.aileron]
+x = 60
+y = 280
+
+[layout.aileron_keys]
+x = 60
+y = 330
+
+[layout.aileron_sum]
+x = 200
+y = 290
+
+[layout.rudder]
+x = 60
+y = 390
+
+[layout.rudder_keys]
+x = 60
+y = 440
+
+[layout.rudder_sum]
+x = 200
+y = 400
+
+[layout.throttle_range]
+x = 290
+y = 60
+
+[layout.aircraft]
+x = 420
+y = 200
+
+[layout.angles]
+x = 700
+y = 330
+
+[layout.flightgear]
+x = 840
+y = 140
+
+[layout.in_degrees]
+x = 840
+y = 330
+
+[layout.attitude_view]
+x = 960
+y = 330
+
+[layout.flight_view]
+x = 840
+y = 430
