@@ -5,7 +5,7 @@ using SimulationLink, Test
 using SimulationLink: neat, table_lines, matrix_lines, Measurements
 
 function shown(x; options...)
-    sprint(show, MIME("text/plain"), x; context = IOContext(stdout, options...))
+    sprint(show, MIME("text/plain"), x; context = IOContext(stdout, :color => false, options...))
 end
 
 @testset "numbers" begin

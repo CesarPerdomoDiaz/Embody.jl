@@ -12,6 +12,7 @@ jobs:
   test:
     name: Julia ${{ matrix.version }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -26,3 +27,5 @@ jobs:
         with:
           delete-old-caches: "false"
       - uses: julia-actions/julia-runtest@v1
+        with:
+          coverage: false     # nothing reads it, and it makes the tests much slower

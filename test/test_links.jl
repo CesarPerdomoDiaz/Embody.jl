@@ -1,7 +1,9 @@
 module LinkTests
 
 using SimulationLink, Test, Sockets
-using SimulationLink: flightgear_packet, read_flightgear_controls!
+using SimulationLink: flightgear_packet, read_flightgear_controls!, listen_on, latest,
+                      send_back,
+                      close_udp
 import JSON
 
 connect_all!(m, pairs...) = foreach(p -> connect!(m, p), pairs)
@@ -94,15 +96,16 @@ end
 
 # Takes the part of ArduPilot, with its two sizes of packet.
 function autopilot(port, frames, channels)
-    socket = UDPSocket()
-    bind(socket, ip"127.0.0.1", 0)
-    answers = Vector{UInt8}[]
-    @async while isopen(socket)
-        try
-            push!(answers, recv(socket))
-        catch       # closed, or on Windows, nobody was listening yet
-            sleep(0.01)
-        end
+    link = listen_on("127.0.0.1", free_port())
+    model = (; host = ip"127.0.0.1", port)
+    gives_up = time() + 60
+    last_time, answer = -1.0, nothing
+    # Whether an answer has come that is not a repeated one.
+    function answered()
+        packet, _, count = latest(link)
+        count == 0 && return false
+        answer = JSON.parse(String(copy(packet)))
+        return answer["timestamp"] > last_time
     end
     replies = map(1:frames) do k
         io = IOBuffer()
@@ -111,15 +114,16 @@ function autopilot(port, frames, channels)
         packet = take!(io)
         # As the real one, it repeats a frame that gets no answer. One is repeated without need.
         while true
-            send(socket, ip"127.0.0.1", port, packet)
-            k == 50 && send(socket, ip"127.0.0.1", port, packet)
-            timedwait(() -> !isempty(answers), 1; pollint = 0.001) == :ok && break
+            time() < gives_up || error("the model does not answer frame $k")
+            send_back(link, model, packet)
+            k == 50 && send_back(link, model, packet)
+            timedwait(answered, 1; pollint = 0.001) == :ok && break
         end
-        answer = popfirst!(answers)
-        k == 50 && (sleep(0.1); empty!(answers))
-        JSON.parse(String(answer))
+        k == 50 && sleep(0.1)
+        last_time = answer["timestamp"]
+        answer
     end
-    close(socket)
+    close_udp(link)
     return replies
 end
 

@@ -144,6 +144,7 @@ mutable struct UDPLink
     const socket::UDPSocket
     const news::Base.Event
     const lock::ReentrantLock
+    const sending::ReentrantLock    # held while something is sent from this socket
     packet::Vector{UInt8}
     sender::Any
     count::Int
@@ -161,9 +162,12 @@ function listen_on(address, port)
         close(socket)
         throw(ArgumentError("cannot listen on UDP port $port; another program or run may be using it, or the system keeps it for itself. Try another port"))
     end
-    link = UDPLink(socket, Base.Event(true), ReentrantLock(), UInt8[], nothing, 0, nothing)
+    link = UDPLink(socket, Base.Event(true), ReentrantLock(),
+        ReentrantLock(), UInt8[], nothing, 0, nothing)
     errormonitor(@async while isopen(socket)
         try
+            # Julia 1.10 would wait for ever if it began to receive in the middle of sending from the same socket.
+            lock(() -> nothing, link.sending)
             sender, packet = recvfrom(socket)
             lock(() -> (link.packet = packet; link.sender = sender; link.count += 1), link.lock)
             notify(link.news)
@@ -180,6 +184,11 @@ latest(l::UDPLink) = (yield(); lock(() -> (l.packet, l.sender, l.count), l.lock)
 function close_udp(l::UDPLink)
     l.timer === nothing || close(l.timer)
     close(l.socket)
+end
+
+"Answers from the socket that listens, as the other program expects."
+function send_back(l::UDPLink, sender, packet)
+    lock(() -> send_packet(l.socket, sender.host, sender.port, packet), l.sending)
 end
 
 function find_address(address)
@@ -479,7 +488,7 @@ function receive!(z, b::ArduPilot, link, t)
             servos = read_servos(packet)
             if servos !== nothing && servos[1] == link.frame && !isempty(link.reply)
                 # It repeats a frame when our answer was lost. The model must not go on without it.
-                send_packet(link.udp.socket, sender.host, sender.port, link.reply)
+                send_back(link.udp, sender, link.reply)
             elseif servos !== nothing
                 link.frame, pulses = servos
                 for k in 1:min(b.channels, length(pulses))
@@ -513,5 +522,5 @@ function send!(b::ArduPilot, link, u, t)
         timestamp = t, imu = (; gyro = list(u[1]), accel_body = list(u[2])),
         position = list(u[5]), attitude = list(u[3]), velocity = list(u[4])))
     link.reply = Vector{UInt8}("\n" * text * "\n")
-    return send_packet(link.udp.socket, sender.host, sender.port, link.reply)
+    return send_back(link.udp, sender, link.reply)
 end
