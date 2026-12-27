@@ -47,6 +47,17 @@ main { flex: 1; display: flex; min-height: 0; }
 #inspector { width: 240px; border-left: 1px solid var(--line); }
 #library h1, #inspector h1 { font-size: 12px; font-weight: 600; margin: 0 -8px 8px; padding: 5px 8px; background: #e6e6e6; border-bottom: 1px solid var(--line); }
 #search { width: 100%; }
+/* The bar beside each side panel, which hides it or brings it back. */
+.fold { flex: none; width: 18px; padding: 6px 0; border: none; border-right: 1px solid var(--line); border-radius: 0; background: #e6e6e6; display: flex; flex-direction: column; align-items: center; gap: 10px; cursor: pointer; }
+.fold:hover { background: #cfe0f1; }
+.fold.right { border-right: none; border-left: 1px solid var(--line); }
+/* An arrow that points to where the panel goes. */
+.fold::before { content: ""; flex: none; border: 6px solid transparent; border-right: 8px solid #17395e; border-left: none; }
+.fold.right::before, .fold[aria-expanded=false]::before { border-left: 8px solid #17395e; border-right: none; }
+.fold.right[aria-expanded=false]::before { border-right: 8px solid #17395e; border-left: none; }
+.fold span { display: none; writing-mode: vertical-rl; font-size: 12px; }
+.fold[aria-expanded=false] { width: 24px; }
+.fold[aria-expanded=false] span { display: block; }
 h2 { font-size: 12px; font-weight: 600; margin: 10px 0 4px; border-bottom: 1px solid var(--line); }
 .library-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
 .library-item { display: flex; flex-direction: column; align-items: center; padding: 3px 1px; border-color: transparent; background: none; cursor: grab; font-size: 11px; overflow-wrap: anywhere; }
@@ -122,6 +133,11 @@ dialog footer button { min-width: 74px; }
 .problem button { padding: 0 6px; }
 .problem .link { background: none; border: none; text-align: left; padding: 2px 0; text-decoration: underline; text-underline-offset: 2px; }
 
+/* In a narrow window, a run gets the room: so another program, such as FlightGear, can be beside it. */
+@media (max-width: 1000px) {
+  .running #library, .running #inspector, .running .fold, .running #toolbar .section:not(:has(#run, #fit)) { display: none; }
+}
+
 /* Scope windows */
 #scopes { position: absolute; inset: 0; pointer-events: none; }
 .scope-window { position: absolute; width: 640px; height: 420px; min-width: 280px; min-height: 200px; max-width: 100%; max-height: 100%; display: flex; flex-direction: column; resize: both; overflow: hidden;
@@ -154,7 +170,7 @@ dialog footer button { min-width: 74px; }
 .signal-list input { vertical-align: middle; }
 .signal-list small, .signal-list p { color: var(--muted); }
 /* A window from plot_signals: only the signals */
-.plots-only #toolbar, .plots-only #library, .plots-only #inspector, .plots-only #path-bar, .plots-only #canvas, .plots-only #hint, .plots-only #problems, .plots-only #status, .plots-only #file-name, .plots-only #title-bar .tab, .plots-only .scope-window header { display: none; }
+.plots-only #toolbar, .plots-only #library, .plots-only #inspector, .plots-only .fold, .plots-only #path-bar, .plots-only #canvas, .plots-only #hint, .plots-only #problems, .plots-only #status, .plots-only #file-name, .plots-only #title-bar .tab, .plots-only .scope-window header { display: none; }
 .plots-only .scope-window { inset: 0 !important; width: auto; height: auto; resize: none; border: none; }
 .legend { display: flex; flex-wrap: wrap; gap: 2px 16px; padding: 5px 12px 0; min-height: 22px; font-variant-numeric: tabular-nums; }
 .legend .key { display: inline-block; width: 18px; border-top: 3px solid; vertical-align: middle; margin-right: 6px; }

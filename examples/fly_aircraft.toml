@@ -278,21 +278,21 @@ x = 420
 y = 200
 
 [layout.angles]
-x = 700
-y = 330
+x = 820
+y = 300
 
 [layout.flightgear]
-x = 840
-y = 140
+x = 970
+y = 440
 
 [layout.in_degrees]
-x = 840
-y = 330
+x = 970
+y = 300
 
 [layout.attitude_view]
-x = 960
-y = 330
+x = 1090
+y = 300
 
 [layout.flight_view]
-x = 840
-y = 430
+x = 970
+y = 190

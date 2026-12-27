@@ -56,6 +56,7 @@ model runs once there are none.
 | Connect | Drag from port to port. An output can feed many inputs, but an input has one source |
 | Name a signal | Double-click its wire and type, or click the wire and use the panel. An empty name takes it away |
 | Change settings | Click a block and use the panel on the right, or double-click the block |
+| Hide a side panel | Click the narrow bar beside it, and again to bring it back |
 | See signals | Connect them to a `Scope`, run, and double-click the scope. Or press **Plot signals** to choose any signal |
 | Add a signal to a scope | Drag a wire onto the scope. It gets another input if all are taken |
 | Select several blocks | Shift+click, or drag around them |
@@ -402,6 +403,8 @@ fgfs --fdm=null --native-fdm=socket,in,30,,5500,udp --timeofday=noon --lat=37.61
 
 FlightGear's window is then the active one, so the keys no longer reach the editor. Use a `Joystick` block, put the windows side by
 side and click the editor, or fly with FlightGear's own controls: the `FlightGearControls` block receives them.
+
+In a narrow window, the editor hides its side panels during a run, to leave room for the diagram and the plots.
 
 ### ArduPilot: an autopilot flies the model
 

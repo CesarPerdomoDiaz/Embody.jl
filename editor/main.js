@@ -51,6 +51,7 @@ app.onChange = () => {
   byId("path-bar").replaceChildren(...[app.root.name, ...app.path].flatMap((name, k) => ["▸ ",
     k === app.path.length ? html("strong", {}, name) : html("button", { class: "link", onclick: () => goTo(app.path.slice(0, k)) }, name), " "]));
   byId("state").textContent = running ? paused ? "Paused" : "Running…" : app.linked && app.behind ? "The model in the workspace waits until this is put right" : app.problems.length ? `${app.problems.length} problem(s)` : "Ready";
+  document.body.classList.toggle("running", running);
   byId("run").disabled = running;
   byId("stop").disabled = byId("pause").disabled = !running;
   byId("pause").setAttribute("aria-pressed", paused);
@@ -403,6 +404,17 @@ document.addEventListener("keydown", event => {
     for (const name of app.selection) { doc.layout[name].x += step[0]; doc.layout[name].y += step[1]; }
   }));
 });
+
+// Hide a side panel, or bring it back.
+for (const button of document.querySelectorAll(".fold")) {
+  button.addEventListener("click", event => {
+    const panel = byId(button.getAttribute("aria-controls")), open = panel.hidden;
+    panel.hidden = !open;
+    button.setAttribute("aria-expanded", open);
+    button.title = `${open ? "Hide" : "Show"} the ${button.textContent.toLowerCase()}`;
+    if (event.detail) byId("canvas").focus();     // after a click, Space fits the model rather than press this again
+  });
+}
 
 window.addEventListener("beforeunload", event => { if (!plotsOnly && wouldLose()) event.preventDefault(); });
 window.addEventListener("pagehide", sayGoodbye);
