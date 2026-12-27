@@ -46,7 +46,7 @@ as everywhere in the editor, although Julia itself does not allow both together.
 function parse_expression(text::AbstractString)
     parsed = try
         Meta.parse(put_rows_in_julia_form(text); raise = false)
-    catch e
+    catch
         throw(ArgumentError("cannot read `$text`"))
     end
     parsed === nothing && throw(ArgumentError("the expression is empty"))
@@ -60,42 +60,42 @@ function put_rows_in_julia_form(text)
     occursin(';', text) || return text
     result, waiting = IOBuffer(), Tuple{Char, IOBuffer}[]
     out() = isempty(waiting) ? result : last(waiting)[2]
-    for c in text
-        if c in "(["
-            push!(waiting, (c, IOBuffer()))
-        elseif c in ")]" && !isempty(waiting)
+    for char in text
+        if char in "(["
+            push!(waiting, (char, IOBuffer()))
+        elseif char in ")]" && !isempty(waiting)
             open, inside = pop!(waiting)
             body = String(take!(inside))
             if open == '[' && occursin('\0', body)      # it has rows
                 rows = map(split(body, '\0')) do row
                     parts = split(row, '\1')
-                    length(parts) == 1 ? row : join(("($p)" for p in parts), " ")
+                    length(parts) == 1 ? row : join(("($part)" for part in parts), " ")
                 end
                 body = join(rows, ";")
             end
-            print(out(), open, replace(body, '\0' => ';', '\1' => ','), c)
-        elseif !isempty(waiting) && last(waiting)[1] == '[' && c in ";,"
-            print(out(), c == ';' ? '\0' : '\1')
+            print(out(), open, replace(body, '\0' => ';', '\1' => ','), char)
+        elseif !isempty(waiting) && last(waiting)[1] == '[' && char in ";,"
+            print(out(), char == ';' ? '\0' : '\1')
         else
-            print(out(), c)
+            print(out(), char)
         end
     end
-    foreach(((c, inside),) -> print(result, c, String(take!(inside))), waiting)     # not closed
+    foreach(((char, inside),) -> print(result, char, String(take!(inside))), waiting)     # not closed
     return replace(String(take!(result)), '\0' => ';', '\1' => ',')
 end
 
 "The names of variables in an expression. One that cannot be read has none."
 function expression_names(text::AbstractString)
     names = Set{String}()
-    function visit(e)
-        e isa Symbol && push!(names, string(e))
-        e isa Expr || return
-        foreach(visit, e.head === :call ? e.args[2:end] : e.args)
+    function visit(node)
+        node isa Symbol && push!(names, string(node))
+        node isa Expr || return
+        foreach(visit, node.head === :call ? node.args[2:end] : node.args)
     end
     try
         visit(parse_expression(text))
-    catch e
-        e isa ArgumentError || rethrow()
+    catch node
+        node isa ArgumentError || rethrow()
     end
     return names
 end
@@ -104,8 +104,8 @@ end
 function evaluate_expression(text::AbstractString, lookup)
     value = try
         expression_value(parse_expression(text), lookup)
-    catch e
-        e isa
+    catch err
+        err isa
         Union{MethodError, DimensionMismatch, BoundsError, DomainError, InexactError} ||
             rethrow()
         throw(ArgumentError("cannot work out `$text`; check the sizes and the number of arguments"))
@@ -116,19 +116,19 @@ function evaluate_expression(text::AbstractString, lookup)
     return number
 end
 
-function expression_value(e, lookup)
+function expression_value(node, lookup)
     value(x) = expression_value(x, lookup)
-    e isa Real && !(e isa Bool) && return e
-    if e isa Symbol
-        found = lookup(string(e))
+    node isa Real && !(node isa Bool) && return node
+    if node isa Symbol
+        found = lookup(string(node))
         found isa NotDefined || return found
-        haskey(FORMULA_CONSTANTS, e) && return FORMULA_CONSTANTS[e]
-        e === :inf && return Inf
-        throw(ArgumentError("there is no variable named `$e` in the model or the Julia workspace"))
+        haskey(FORMULA_CONSTANTS, node) && return FORMULA_CONSTANTS[node]
+        node === :inf && return Inf
+        throw(ArgumentError("there is no variable named `$node` in the model or the Julia workspace"))
     end
-    e isa Expr || throw(ArgumentError("cannot use `$e` in a setting"))
-    arguments = e.args
-    if e.head === :call && arguments[1] isa Symbol
+    node isa Expr || throw(ArgumentError("cannot use `$node` in a setting"))
+    arguments = node.args
+    if node.head === :call && arguments[1] isa Symbol
         name, values = arguments[1], map(value, arguments[2:end])
         if haskey(ARRAY_OPERATIONS, name) && length(values) >= 2
             return foldl(ARRAY_OPERATIONS[name], values)
@@ -139,28 +139,28 @@ function expression_value(e, lookup)
         end
         throw(ArgumentError("unknown function `$name`; a setting can use $(quoted_list(
             sort!([string(k) for k in keys(FORMULA_FUNCTIONS) if Base.isidentifier(k)]); limit = 50))"))
-    elseif e.head === :ref
+    elseif node.head === :ref
         indices = map(value, arguments[2:end])
         all(i -> i isa Integer, indices) ||
-            throw(ArgumentError("in `$e`, the element numbers must be whole"))
+            throw(ArgumentError("in `$node`, the element numbers must be whole"))
         return value(arguments[1])[indices...]
-    elseif e.head === Symbol("'")
+    elseif node.head === Symbol("'")
         return permutedims(value(arguments[1]))
-    elseif e.head in (:vect, :hcat)
+    elseif node.head in (:vect, :hcat)
         return row_of(map(value, arguments))
-    elseif e.head === :vcat
+    elseif node.head === :vcat
         rows = [x isa Expr && x.head === :row ? row_of(map(value, x.args)) :
                 row_of([value(x)])
                 for x in arguments]
         allequal(length.(rows)) || throw(ArgumentError("rows must have equal length"))
         return permutedims(reduce(hcat, rows))
     end
-    throw(ArgumentError("cannot use `$e` in a setting; only arithmetic and functions are allowed"))
+    throw(ArgumentError("cannot use `$node` in a setting; only arithmetic and functions are allowed"))
 end
 
 function row_of(values)
-    all(v -> v isa Real, values) ||
+    all(value -> value isa Real, values) ||
         throw(ArgumentError("the elements of a vector must be single numbers"))
     isempty(values) && throw(ArgumentError("a vector needs at least one number"))
-    return [v for v in promote(values...)]
+    return [value for value in promote(values...)]
 end

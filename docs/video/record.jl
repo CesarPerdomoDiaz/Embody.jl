@@ -22,8 +22,8 @@ const EDITOR_TITLE = "Fly the aircraft – SimulationLink"
 function starting_model(folder; build)
     model = TOML.parsefile(joinpath(EXAMPLES, "fly_aircraft.toml"))
     if build
-        filter!(b -> b["name"] != "flightgear", model["blocks"])
-        filter!(c -> !startswith(c["to"], "flightgear."), model["connections"])
+        filter!(block -> block["name"] != "flightgear", model["blocks"])
+        filter!(connection -> !startswith(connection["to"], "flightgear."), model["connections"])
         delete!(model["layout"], "flightgear")
     end
     cp(joinpath(EXAMPLES, "six_dof_aircraft.toml"), joinpath(folder, "six_dof_aircraft.toml"))
@@ -42,11 +42,13 @@ function find_flightgear()
     if Sys.iswindows()
         programs = get(ENV, "ProgramFiles", "C:\\Program Files")
         versions = filter(startswith("FlightGear"), readdir(programs))
-        prepend!(places, [joinpath(programs, v, "bin", "fgfs.exe") for v in reverse(versions)])
+        prepend!(places, [joinpath(programs, v, "bin", "fgfs.exe")
+                          for v in reverse(versions)])
     end
     k = findfirst(isfile, places)
-    k === nothing && error("FlightGear was not found. Install it from https://www.flightgear.org, " *
-          "or give its program in the environment variable FGFS.")
+    k === nothing &&
+        error("FlightGear was not found. Install it from https://www.flightgear.org, " *
+              "or give its program in the environment variable FGFS.")
     return places[k]
 end
 
@@ -55,17 +57,20 @@ function downloaded_data()
     folder = joinpath(homedir(), "FlightGear", "Downloads")
     isdir(folder) || return String[]
     versions = filter(startswith("fgdata"), readdir(folder; join = true))
-    return isempty(versions) ? String[] : ["--fg-root=" * replace(last(versions), "\\" => "/")]
+    return isempty(versions) ? String[] :
+           ["--fg-root=" * replace(last(versions), "\\" => "/")]
 end
 
 function start_flightgear(folder, (width, height); download)
     # Begin with the view from behind the aircraft.
     view = joinpath(folder, "view.xml")
-    write(view, """
-        <?xml version="1.0"?>
-        <PropertyList><sim><current-view><view-number type="int">2</view-number><view-number-raw type="int">2</view-number-raw></current-view></sim></PropertyList>
-        """)
-    options = [downloaded_data(); "--aircraft=c172p"; "--fdm=null"; "--native-fdm=socket,in,60,,5500,udp"
+    write(view,
+        """
+<?xml version="1.0"?>
+<PropertyList><sim><current-view><view-number type="int">2</view-number><view-number-raw type="int">2</view-number-raw></current-view></sim></PropertyList>
+""")
+    options = [downloaded_data(); "--aircraft=c172p"; "--fdm=null";
+               "--native-fdm=socket,in,60,,5500,udp"
                "--lat=37.6189"; "--lon=-122.375"; "--start-date-lat=2026:06:21:10:00:00"
                "--disable-real-weather-fetch"; "--disable-ai-traffic"; "--disable-sound"
                download ? "--enable-terrasync" : "--disable-terrasync"
@@ -86,7 +91,8 @@ end
 function screen_area()
     Sys.iswindows() || return Rectangle(0, 0, 1920, 1040)
     area = Ref(Rectangle(0, 0, 0, 0))   # without the taskbar
-    ccall((:SystemParametersInfoW, "user32"), stdcall, Cint, (Cuint, Cuint, Ptr{Cvoid}, Cuint),
+    ccall((:SystemParametersInfoW, "user32"), stdcall,
+        Cint, (Cuint, Cuint, Ptr{Cvoid}, Cuint),
         0x30, 0, area, 0)
     return area[]
 end
@@ -95,7 +101,8 @@ const BORDER = 7                    # Windows counts an invisible border as a pa
 
 function find_window(title)
     Sys.iswindows() || return C_NULL
-    return ccall((:FindWindowW, "user32"), stdcall, Ptr{Cvoid}, (Ptr{Cvoid}, Cwstring), C_NULL, title)
+    return ccall((:FindWindowW, "user32"), stdcall, Ptr{Cvoid},
+        (Ptr{Cvoid}, Cwstring), C_NULL, title)
 end
 
 function find_editor()
@@ -128,15 +135,18 @@ function main(options)
         download = !("--no-download" in options))
     try
         # Opened after FlightGear, so that the editor is in front.
-        Sys.iswindows() && timedwait(() -> find_window("FlightGear") != C_NULL, 120; pollint = 0.5)
+        Sys.iswindows() &&
+            timedwait(() -> find_window("FlightGear") != C_NULL, 120; pollint = 0.5)
         editor = open_editor(path; wait = false)
         println("The editor is open. Practise once, then record. Close the editor's window to end.")
-        build && println("The FlightGear block is missing. Add it and connect it, or FlightGear will not move.")
+        build &&
+            println("The FlightGear block is missing. Add it and connect it, or FlightGear will not move.")
         placed = false
         while isopen(editor)
             if !placed && editor.live !== nothing
                 placed = true
-                place_window(find_window("FlightGear"), area.left + half, area.top, half, height) &
+                place_window(
+                    find_window("FlightGear"), area.left + half, area.top, half, height) &
                 place_window(find_editor(), area.left, area.top, half, height) ||
                     println("Put the two windows side by side yourself: the editor on the left.")
             end

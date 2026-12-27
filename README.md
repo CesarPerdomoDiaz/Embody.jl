@@ -40,7 +40,7 @@ open_editor()
 
 This opens the editor in its own window, using Edge or Chrome if installed and
 your default browser otherwise. Pick **Examples → motor speed** and press **Run**.
-Use `open_editor("motor.toml")` to work on a particular file, or `open_editor(m)` on a model
+Use `open_editor("motor.toml")` to work on a particular file, or `open_editor(model)` on a model
 made in code.
 The [user guide](docs/guide.md#your-first-model) builds a first model step by step.
 
@@ -70,14 +70,14 @@ A step that switches on at 1 second, fed into an integrator, gives a ramp:
 ```julia
 using SimulationLink
 
-m = Model("ramp")
-add!(m, "step", Step(time = 1))
-add!(m, "x", Integrator())
-add!(m, "scope", Scope())
-connect!(m, "step.out" => "x.in")
-connect!(m, "x.out" => "scope.in")
+model = Model("ramp")
+add!(model, "step", Step(time = 1))
+add!(model, "x", Integrator())
+add!(model, "scope", Scope())
+connect!(model, "step.out" => "x.in")
+connect!(model, "x.out" => "scope.in")
 
-result = simulate(m; stop = 5)
+result = simulate(model; stop = 5)
 result.time          # times in seconds
 result["scope.in"]   # the ramp, ending at 4.0
 ```
@@ -137,6 +137,10 @@ file and reload the window.
 
 After changing a block's settings, update the block reference with
 `julia --project=. docs/make_blocks.jl`. A test checks that it is current.
+
+Names in the code: variables are in camelCase, such as `stateCount`. Types are in CamelCase, such as `StateSpace`, and
+functions and their options in lower case with `_`, such as `save_csv` and `on_value`, as is usual in Julia. `x`, `z`, `u`, `y`
+and `t` always mean continuous states, sampled states, inputs, outputs and time.
 
 The code is formatted with JuliaFormatter, whose settings are in `.JuliaFormatter.toml`:
 `using JuliaFormatter; format(".")`. The documentation website is built by

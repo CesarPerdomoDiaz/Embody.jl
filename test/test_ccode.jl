@@ -5,7 +5,9 @@ using SimulationLink: c_code, c_length, inports, outports
 using Random: Xoshiro
 
 const T = 0.02
-connect_all!(m, connections...) = (foreach(c -> connect!(m, c), connections); m)
+function connect_all!(model, connections...)
+    (foreach(code -> connect!(model, code), connections); model)
+end
 
 # ---- Running the C ----
 
@@ -45,19 +47,19 @@ end
 
 # A C function that reads inputs and writes outputs, `steps` times.
 function driver(code, steps)
-    n = code.name
+    name = code.name
     reads = ["if (scanf(\"%lf\", &$(field("u.", v, k))) != 1) return 1;"
              for (_, v) in code.inputs for k in 0:(c_length(v) - 1)]
     writes = ["printf(\"%.17g\\n\", $(field("y.", v, k)));" for (_, v) in code.outputs
               for k in 0:(c_length(v) - 1)]
     return """
-    static int run_$n(void) {
-        $(n)_state s; $(n)_input u; $(n)_output y;
+    static int run_$name(void) {
+        $(name)_state s; $(name)_input u; $(name)_output y;
         memset(&s, 0x55, sizeof s); memset(&u, 0, sizeof u);
-        $(n)_init(&s);
+        $(name)_init(&s);
         for (int step = 0; step < $steps; step++) {
             $(join(reads, "\n            "))
-            $(n)_step(&s, &u, &y);
+            $(name)_step(&s, &u, &y);
             $(join(writes, "\n            "))
         }
         return 0;
@@ -71,24 +73,24 @@ read_number(text) = occursin("nan", lowercase(text)) ? NaN : parse(Float64, text
 # The outputs of the C for several models, each with a matrix of inputs with a row for each step.
 function run_c(compiler, codes, inputs)
     mktempdir() do folder
-        for c in codes
-            write(joinpath(folder, c.name * ".h"), c.header)
-            write(joinpath(folder, c.name * ".c"), c.source)
+        for code in codes
+            write(joinpath(folder, code.name * ".h"), code.header)
+            write(joinpath(folder, code.name * ".c"), code.source)
         end
         write(joinpath(folder, "main.c"), "#include <stdio.h>\n#include <string.h>\n",
-            ("#include \"$(c.name).h\"\n" for c in codes)...,
-            (driver(c, size(u, 1)) for (c, u) in zip(codes, inputs))..., "int main(void) { return ",
-            join(("run_$(c.name)()" for c in codes), " || "), "; }\n")
+            ("#include \"$(code.name).h\"\n" for code in codes)...,
+            (driver(code, size(u, 1)) for (code, u) in zip(codes, inputs))..., "int main(void) { return ",
+            join(("run_$(code.name)()" for code in codes), " || "), "; }\n")
         open(
             io -> foreach(u -> foreach(row -> println(io, join(row, " ")), eachrow(u)), inputs),
             joinpath(folder, "in.txt"),
             "w")
-        compiler.compile(folder, ["main.c"; [c.name * ".c" for c in codes]])
+        compiler.compile(folder, ["main.c"; [code.name * ".c" for code in codes]])
         compiler.execute(folder)
         numbers = read_number.(readlines(joinpath(folder, "out.txt")))
         at = 0
-        return map(codes, inputs) do c, u
-            columns = sum(c_length(v) for (_, v) in c.outputs)
+        return map(codes, inputs) do code, u
+            columns = sum(c_length(v) for (_, v) in code.outputs)
             part = numbers[at .+ (1:(columns * size(u, 1)))]
             at += length(part)
             permutedims(reshape(part, columns, :))
@@ -97,46 +99,51 @@ function run_c(compiler, codes, inputs)
 end
 
 # The same from the simulation, at the moments when the sampled blocks run.
-function run_julia(m, u, period = rationalize(T))
+function run_julia(model, u, period = rationalize(T))
     steps, h = size(u, 1), something(period, rationalize(T))
     time = [Float64((k - 1) * numerator(h)) / denominator(h) for k in 1:steps]
-    r = simulate(m; stop = time[end], step = T, inputs = [time u], interpolate = false)
-    rows = [findlast(==(t), r.time) for t in time]
-    names = [n for (n, b) in zip(m.names, m.blocks) if b isa Outport]
-    return reduce(hcat, [reshape(r["$n.in"], length(r.time), :)[rows, :] for n in names])
+    result = simulate(
+        model; stop = time[end], step = T, inputs = [time u], interpolate = false)
+    rows = [findlast(==(t), result.time) for t in time]
+    names = [name for (name, block) in zip(model.names, model.blocks) if block isa Outport]
+    return reduce(hcat, [reshape(result["$name.in"], length(result.time), :)[rows, :]
+                         for name in names])
 end
 
-function random_inputs(m, steps; scale = 2)
-    scale .* randn(Xoshiro(1), steps, sum(prod(b.size) for b in m.blocks if b isa Inport))
+function random_inputs(model, steps; scale = 2)
+    scale .* randn(Xoshiro(1), steps, sum(prod(block.size)
+    for block in model.blocks if block isa Inport))
 end
 
 # ---- Models ----
 
 # One model with an Outport for every output of the blocks given, and inputs shared by them.
 function collect_blocks(name, blocks)
-    m = Model(name)
+    model = Model(name)
     for n in ((), (3,), (2, 3))
         for k in 1:3
-            add!(m, "in$(k)_$(join(n, "x"))", Inport(size = n))
+            add!(model, "in$(k)_$(join(n, "x"))", Inport(size = n))
         end
     end
-    for (name, b) in blocks
-        add!(m, name, b)
-        for (k, p) in enumerate(inports(b))
-            if p.size in ((), (3,), (2, 3))
-                connect!(m, "in$(mod1(k, 3))_$(join(p.size, "x")).out" => "$name.$(p.name)")
+    for (name, block) in blocks
+        add!(model, name, block)
+        for (k, port) in enumerate(inports(block))
+            if port.size in ((), (3,), (2, 3))
+                connect!(model, "in$(mod1(k, 3))_$(join(port.size, "x")).out" => "$name.$(port.name)")
             else        # some other vector, made of scalars
-                add!(m, "$(name)_join$k", Mux(only(p.size)))
-                foreach(i -> connect!(m, "in$(mod1(i, 3))_.out" => "$(name)_join$k.in$i"), 1:only(p.size))
-                connect!(m, "$(name)_join$k.out" => "$name.$(p.name)")
+                add!(model, "$(name)_join$k", Mux(only(port.size)))
+                foreach(
+                    i -> connect!(model, "in$(mod1(i, 3))_.out" => "$(name)_join$k.in$i"),
+                    1:only(port.size))
+                connect!(model, "$(name)_join$k.out" => "$name.$(port.name)")
             end
         end
-        for p in outports(b)
-            add!(m, "$(name)_$(p.name)_y", Outport(size = p.size))
-            connect!(m, "$name.$(p.name)" => "$(name)_$(p.name)_y.in")
+        for port in outports(block)
+            add!(model, "$(name)_$(port.name)_y", Outport(size = port.size))
+            connect!(model, "$name.$(port.name)" => "$(name)_$(port.name)_y.in")
         end
     end
-    return m
+    return model
 end
 
 const V, M = (3,), (2, 3)
@@ -159,25 +166,26 @@ function static_blocks()
             Lookup1D([-1, 0, 1], [1, 0, 5]; outside = "extrapolate"),
         "table2" => Lookup2D([-1, 0, 2], [-1, 1], [1 2; 3 5; 8 -1]), "table2_on" =>
             Lookup2D([-1, 0], [-1, 0, 1], [1 2 3; 3 5 9]; outside = "extrapolate"),
-        ("compare$k" => Compare(o; size = V)
-        for (k, o) in enumerate(["==", "!=", "<", "<=", ">", ">="]))...,
-        ("logic_$o" => Logic(o; inputs = 3)
-        for o in ["and", "or", "not", "xor", "nand", "nor"])..., "logic1" =>
+        ("compare$k" => Compare(operator; size = V)
+        for (k, operator) in enumerate(["==", "!=", "<", "<=", ">", ">="]))...,
+        ("logic_$operator" => Logic(operator; inputs = 3)
+        for operator in ["and", "or", "not", "xor", "nand", "nor"])..., "logic1" =>
             Logic("and"; inputs = 1),
-        ("trig_$f" => Trigonometry(f) for f in keys(SimulationLink.TRIGONOMETRY))..., ("math_$f" =>
-                                                                                           MathFunction(
-                                                                                               f;
-                                                                                               size = V)
-        for f in keys(SimulationLink.MATH_FUNCTIONS))...]
+        ("trig_$action" => Trigonometry(action)
+        for action in keys(SimulationLink.TRIGONOMETRY))..., ("math_$action" =>
+                                                                  MathFunction(
+                                                                      action;
+                                                                      size = V)
+        for action in keys(SimulationLink.MATH_FUNCTIONS))...]
 end
 
 limits = (lower = -1.5, upper = 0.7)
 function sampled_blocks()
     ["hold" => ZeroOrderHold(T; size = M),
         "delay" => UnitDelay(T; x0 = [1, 2, 3]), "delay1" => UnitDelay(T; x0 = 4),
-        ("sum_$(method)_$reset$j" => DiscreteIntegrator(T; x0, method, reset, l...)
+        ("sum_$(method)_$reset$j" => DiscreteIntegrator(T; x0, method, reset, line...)
         for method in SimulationLink.METHODS for reset in SimulationLink.RESETS
-        for (j, (x0, l)) in enumerate(((0.5, ()), ([0.1, 0.2, 0.3], limits))))...,
+        for (j, (x0, line)) in enumerate(((0.5, ()), ([0.1, 0.2, 0.3], limits))))...,
         "tf" => DiscreteTransferFunction([0.1, 0.2, -0.3], [2, -1.2, 0.5], T), "tf_lag" =>
             DiscreteTransferFunction([1], [1, -0.9], T),
         "tf_gain" => DiscreteTransferFunction([3], [2], T),
@@ -188,10 +196,11 @@ function sampled_blocks()
         "low_pass" => LowPassFilter(5, T; size = V),
         "relay" => Relay(0.5, -0.4; on_value = 3, off_value = -1), "relays" =>
             Relay(1, -1; size = V),
-        ("pid_$j$k" => PID(gains...; period = T, filter, anti_windup, size, l...)
+        ("pid_$j$k" =>
+             PID(gains...; period = T, filter, anti_windup = antiWindup, size, line...)
         for (j, gains) in enumerate((
             (2, 3, 0.1), (2,), (0, 5), (0, 0, 0.2), (1, 0, -0.1), (-1, 4), (0,)))
-        for (k, (filter, anti_windup, size, l)) in enumerate((
+        for (k, (filter, antiWindup, size, line)) in enumerate((
             (100, "back-calculation", (), limits),
             (Inf, "clamping", V, limits), (20, "none", (), limits),
             (50, "back-calculation", V, (upper = 0.5,)), (100, "clamping", (), ()))))...]
@@ -211,23 +220,23 @@ function awkward()
     connect_all!(inner, "int.out" => "rate.in", "rate.out" => "wanted.in",
         "wanted.out" => "double.in", "α.out" => "unused_out.in",
         "rate.out" => "x.in", "x.out" => "watch.in")
-    m = Model("while")
-    add!(m, "switch", Inport())
-    add!(m, "ignored", Inport(size = V))
-    add!(m, "a_b", Gain(3))
-    add!(m, "a", inner)
-    add!(m, "send", Goto("tag"))
-    add!(m, "receive", From("tag"))
-    add!(m, "bus", BusCreator("p, q[2]"))
-    add!(m, "pick", BusSelector("p, q[2]", "q"))
-    add!(m, "join", Mux(2))
-    add!(m, "k", UnitDelay(T))
-    add!(m, "loop", Sum("+-"))
-    add!(m, "clamp", Outport())
-    add!(m, "return", Outport(size = (2,)))
-    add!(m, "s", Outport())
+    model = Model("while")
+    add!(model, "switch", Inport())
+    add!(model, "ignored", Inport(size = V))
+    add!(model, "a_b", Gain(3))
+    add!(model, "a", inner)
+    add!(model, "send", Goto("tag"))
+    add!(model, "receive", From("tag"))
+    add!(model, "bus", BusCreator("p, q[2]"))
+    add!(model, "pick", BusSelector("p, q[2]", "q"))
+    add!(model, "join", Mux(2))
+    add!(model, "k", UnitDelay(T))
+    add!(model, "loop", Sum("+-"))
+    add!(model, "clamp", Outport())
+    add!(model, "return", Outport(size = (2,)))
+    add!(model, "s", Outport())
     return connect_all!(
-        m, "switch.out" => "a_b.in", "a_b.out" => "send.in", "receive.out" => "loop.in1",
+        model, "switch.out" => "a_b.in", "a_b.out" => "send.in", "receive.out" => "loop.in1",
         "k.out" => "loop.in2", "loop.out" => "k.in", "loop.out" => "a.int",
         "a_b.out" => "a.α", "a.double" => "clamp.in", "a.double" => "join.in1",
         "k.out" => "join.in2", "join.out" => "bus.q", "switch.out" => "bus.p",
@@ -266,37 +275,37 @@ end
 
 # A subsystem with an input, a state that counts or adds up, and two outputs, one of them only a wire.
 function counting(period; inner = nothing, options...)
-    m = Model("counting")
-    add!(m, "u", Inport())
-    add!(m, "on", Inport())
-    add!(m, "z", UnitDelay(period; x0 = 0.5))
-    add!(m, "s", Sum("++"))
-    add!(m, "y", Outport())
-    add!(m, "w", Outport())
+    model = Model("counting")
+    add!(model, "u", Inport())
+    add!(model, "on", Inport())
+    add!(model, "z", UnitDelay(period; x0 = 0.5))
+    add!(model, "s", Sum("++"))
+    add!(model, "y", Outport())
+    add!(model, "w", Outport())
     connect_all!(
-        m, "u.out" => "s.in1", "z.out" => "s.in2", "s.out" => "z.in", "u.out" => "w.in")
-    inner === nothing && return connect!(m, "s.out" => "y.in")
-    add!(m, "part", inner; options...)
-    add!(m, "both", Sum("+-"))
+        model, "u.out" => "s.in1", "z.out" => "s.in2", "s.out" => "z.in", "u.out" => "w.in")
+    inner === nothing && return connect!(model, "s.out" => "y.in")
+    add!(model, "part", inner; options...)
+    add!(model, "both", Sum("+-"))
     port = get(options, :runs, "always")
     port == "always" ||
-        connect!(m, "on.out" => "part.$(port == "enabled" ? "enable" : "trigger")")
-    return connect_all!(m, "s.out" => "part.u", "on.out" => "part.on",
+        connect!(model, "on.out" => "part.$(port == "enabled" ? "enable" : "trigger")")
+    return connect_all!(model, "s.out" => "part.u", "on.out" => "part.on",
         "part.y" => "both.in1", "part.w" => "both.in2", "both.out" => "y.in")
 end
 
 function switched()
-    m = Model("switched")
-    foreach(n -> add!(m, n, Inport()), ("u", "a", "b"))
+    model = Model("switched")
+    foreach(n -> add!(model, n, Inport()), ("u", "a", "b"))
     function include!(name, part; options...)
-        add!(m, name, part; options...)
+        add!(model, name, part; options...)
         runs = get(options, :runs, "always")
         runs == "always" ||
-            connect!(m, "a.out" => "$name.$(runs == "enabled" ? "enable" : "trigger")")
-        connect_all!(m, "u.out" => "$name.u", "b.out" => "$name.on")
+            connect!(model, "a.out" => "$name.$(runs == "enabled" ? "enable" : "trigger")")
+        connect_all!(model, "u.out" => "$name.u", "b.out" => "$name.on")
         for y in ("y", "w")
-            add!(m, "$(name)_$y", Outport())
-            connect!(m, "$name.$y" => "$(name)_$y.in")
+            add!(model, "$(name)_$y", Outport())
+            connect!(model, "$name.$y" => "$(name)_$y.in")
         end
     end
     ways = [(; runs = "enabled", states, outputs) for states in ("held", "reset")
@@ -321,18 +330,18 @@ function switched()
     add!(sender, "send", Goto("total"; scope = "global"))
     connect!(sender, "s.out" => "send.in")
     include!("sender", sender; runs = "enabled", outputs = "reset")
-    add!(m, "receive", From("total"))
-    add!(m, "received", Outport())
-    return connect!(m, "receive.out" => "received.in")
+    add!(model, "receive", From("total"))
+    add!(model, "received", Outport())
+    return connect!(model, "receive.out" => "received.in")
 end
 
 # Blocks chosen and connected at random, with subsystems inside each other.
 function random_part(rng, depth; triggered = false)
-    m = Model("random")
-    add!(m, "u", Inport())
-    add!(m, "v", Inport())
+    model = Model("random")
+    add!(model, "u", Inport())
+    add!(model, "v", Inport())
     period() = triggered ? 0 : T * rand(rng, 1:3)
-    add!(m, "memory", UnitDelay(period(); x0 = 0.3))
+    add!(model, "memory", UnitDelay(period(); x0 = 0.3))
     ready = ["u.out", "v.out", "memory.out"]
     for k in 1:rand(rng, 3:7)
         name = "b$k"
@@ -342,10 +351,10 @@ function random_part(rng, depth; triggered = false)
                 "always", "enabled", "enabled", "rising", "falling", "either"])
             part = random_part(rng, depth - 1; triggered = triggered ||
                                                            !(runs in ("always", "enabled")))
-            add!(m, name, part; runs, states = rand(rng, ["held", "reset"]),
+            add!(model, name, part; runs, states = rand(rng, ["held", "reset"]),
                 outputs = rand(rng, ["held", "reset"]))
         else
-            add!(m,
+            add!(model,
                 name,
                 choice == 1 ? Gain(1.5) :
                 choice == 2 ? Sum("+-") :
@@ -359,14 +368,14 @@ function random_part(rng, depth; triggered = false)
                 choice == 9 ? PID(1, 2, 0.1; period = period(), lower = -1, upper = 1) :
                 ZeroOrderHold(period()))
         end
-        b = m.blocks[end]
-        foreach(p -> connect!(m, rand(rng, ready) => "$name.$(p.name)"), inports(b))
-        append!(ready, "$name.$(p.name)" for p in outports(b))
+        block = model.blocks[end]
+        foreach(port -> connect!(model, rand(rng, ready) => "$name.$(port.name)"), inports(block))
+        append!(ready, "$name.$(port.name)" for port in outports(block))
     end
-    add!(m, "limit", Saturation(-3, 3))
-    add!(m, "y", Outport())
-    add!(m, "w", Outport())
-    return connect_all!(m, ready[end] => "limit.in", "limit.out" => "memory.in",
+    add!(model, "limit", Saturation(-3, 3))
+    add!(model, "y", Outport())
+    add!(model, "w", Outport())
+    return connect_all!(model, ready[end] => "limit.in", "limit.out" => "memory.in",
         "limit.out" => "y.in", rand(rng, ready) => "w.in")
 end
 
@@ -383,7 +392,7 @@ end
               collect_blocks("formulas", formulas()); switched(); lucky]
     inputs = [random_inputs(models[1], 200), random_inputs(models[2], 400; scale = 1),
         random_inputs(models[3], 100), random_inputs(models[4], 300; scale = 40)]
-    append!(inputs, random_inputs(m, 300; scale = 1) for m in models[5:end])
+    append!(inputs, random_inputs(model, 300; scale = 1) for model in models[5:end])
     inputs[7][5, :] .= 0
     inputs[7][6, :] .= 1
     inputs[1][5, :] .= 0
@@ -391,15 +400,17 @@ end
     inputs[1][7, :] .= -1
     inputs[1][8, :] .= 2.5
     models[4] = load_model(joinpath(pkgdir(SimulationLink), "examples", "digital_motor_control.toml"); Ts = T).blocks[3].model
-    codes = [c_code(m; name)
-             for (m, name) in zip(models,
+    codes = [c_code(model; name)
+             for (model, name) in zip(models,
         ["static"; "sampled"; "while"; "motor"; "rates"; "no_common"; "formulas";
          "switched"; ["lucky$k" for k in eachindex(lucky)]])]
     @test codes[5].period == codes[6].period == rationalize(T)
-    @test Set(nameof(typeof(b)) for m in models[[1, 2, 7]] for b in m.blocks) ⊇ setdiff(
+    @test Set(nameof(typeof(block)) for model in models[[1, 2, 7]]
+    for block in model.blocks) ⊇ setdiff(
         Set(nameof(t.type)
         for t in SimulationLink.LIBRARY
-        if SimulationLink.c_obstacle(t.build((s.default for s in t.settings)...)) ===
+        if SimulationLink.c_obstacle(t.build((setting.default
+        for setting in t.settings)...)) ===
            nothing),
         [:BusSelector])
     compiler = find_compiler()
@@ -407,11 +418,12 @@ end
         @info "No C compiler was found, so the generated C is not compiled and compared"
         @test_skip false
     else
-        for (m, code, u, found) in zip(models, codes, inputs, run_c(compiler, codes, inputs))
-            expected = run_julia(m, u, code.period)
+        for (model, code, u, found) in zip(models, codes, inputs, run_c(compiler, codes, inputs))
+            expected = run_julia(model, u, code.period)
             @test size(found) == size(expected)
             columns = [name for (name, v) in code.outputs for _ in 1:c_length(v)]
-            same(a, b) = isequal(a, b) || isapprox(a, b; rtol = 1e-12, atol = 1e-13)
+            same(a, block) = isequal(a, block) ||
+                             isapprox(a, block; rtol = 1e-12, atol = 1e-13)
             wrong = [(columns[k[2]], k[1], found[k], expected[k])
                      for k in CartesianIndices(found) if !same(found[k], expected[k])]
             isempty(wrong) ||
@@ -440,21 +452,21 @@ end
         @test_throws "there is no folder" generate_c(motor(), "controller"; folder = joinpath(folder, "none"))
     end
     @test c_code(motor(), "controller"; name = "math").name != "math"
-    m = Model("evil */ \\\n int x;")
-    add!(m, "u", Inport())
-    add!(m, "y", Outport())
-    connect!(m, "u.out" => "y.in")
-    @test !any(l -> startswith(strip(l), "int x"), split(c_code(m; name = "e").source, "\n"))
-    @test occursin("any rate", c_code(m; name = "e").header)
+    model = Model("evil */ \\\n int x;")
+    add!(model, "u", Inport())
+    add!(model, "y", Outport())
+    connect!(model, "u.out" => "y.in")
+    @test !any(line -> startswith(strip(line), "int x"), split(c_code(model; name = "e").source, "\n"))
+    @test occursin("any rate", c_code(model; name = "e").header)
 end
 
 @testset "what cannot be converted" begin
-    message(f) =
+    message(action) =
         try
-            f()
+            action()
             ""
-        catch e
-            e isa ArgumentError ? e.msg : rethrow()
+        catch err
+            err isa ArgumentError ? err.msg : rethrow()
         end
     text = message(() -> c_code(motor()))
     @test occursin("no Outport", text)
@@ -464,16 +476,17 @@ end
         inner = Model("inner")
         add!(inner, "u", Inport())
         previous = "u.out"
-        for (k, b) in enumerate(blocks)
-            add!(inner, "b$k", b)
-            isempty(inports(b)) || connect!(inner, previous => "b$k.$(inports(b)[1].name)")
+        for (k, block) in enumerate(blocks)
+            add!(inner, "b$k", block)
+            isempty(inports(block)) ||
+                connect!(inner, previous => "b$k.$(inports(block)[1].name)")
             previous = "b$k.out"
         end
         add!(inner, "y", Outport())
         connect!(inner, previous => "y.in")
-        m = Model("m")
-        add!(m, "c", inner)
-        return message(() -> c_code(m, "c"))
+        model = Model("m")
+        add!(model, "c", inner)
+        return message(() -> c_code(model, "c"))
     end
     @test problem(Gain(1), UnitDelay(0.1)) == ""
     @test occursin("`c/b1`", problem(Keyboard()))

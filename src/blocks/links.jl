@@ -3,23 +3,23 @@
 # side effects, and a run can be stopped and continued. Design: docs/design/004-live.md.
 
 abstract type LinkBlock <: AbstractBlock end
-sample_time(b::LinkBlock) = b.rate
-feedthrough(b::LinkBlock) = map(_ -> false, inports(b))
+sample_time(block::LinkBlock) = block.rate
+feedthrough(block::LinkBlock) = map(_ -> false, inports(block))
 main_states(::LinkBlock) = 0
 
 # For trimming and linearising: the same ports, with the first outputs all the time.
 struct SilentLink{B <: LinkBlock} <: AbstractBlock
     link::B
 end
-linear_form(b::LinkBlock) = SilentLink(b)
-inports(b::SilentLink) = inports(b.link)
-outports(b::SilentLink) = outports(b.link)
-feedthrough(b::SilentLink) = feedthrough(b.link)
-function outputs!(y, b::SilentLink, x, z, u, t)
-    outputs!(y, b.link, x, initial_discrete(b.link), u, t)
+linear_form(block::LinkBlock) = SilentLink(block)
+inports(block::SilentLink) = inports(block.link)
+outports(block::SilentLink) = outports(block.link)
+feedthrough(block::SilentLink) = feedthrough(block.link)
+function outputs!(y, block::SilentLink, x, z, u, t)
+    outputs!(y, block.link, x, initial_discrete(block.link), u, t)
 end
 keep_state(::LinkBlock, x, z, y, u) = Float64[], Float64[]
-restore_state!(x, z, ::LinkBlock, saved_x, saved_z, t) = nothing
+restore_state!(x, z, ::LinkBlock, savedX, savedZ, t) = nothing
 
 # ---- A pilot ----
 
@@ -59,16 +59,16 @@ struct Keyboard <: LinkBlock
     end
 end
 outports(::Keyboard) = (Port(:out),)
-initial_discrete(b::Keyboard) = [b.x0]
+initial_discrete(block::Keyboard) = [block.x0]
 outputs!(y, ::Keyboard, x, z, u, t) = (y[1][] = z[1]; nothing)
 
 open_link(::Keyboard, live) = live
-function receive!(z, b::Keyboard, live, t)
+function receive!(z, block::Keyboard, live, t)
     held(key) = !isempty(key) && is_held(live, lowercase(key))
-    step = b.speed * Float64(b.rate.period)
-    direction = held(b.increase) - held(b.decrease)
-    z[1] = direction != 0 ? clamp(z[1] + direction * step, b.lower, b.upper) :
-           b.centre ? z[1] + clamp(b.x0 - z[1], -step, step) : z[1]
+    step = block.speed * Float64(block.rate.period)
+    direction = held(block.increase) - held(block.decrease)
+    z[1] = direction != 0 ? clamp(z[1] + direction * step, block.lower, block.upper) :
+           block.centre ? z[1] + clamp(block.x0 - z[1], -step, step) : z[1]
     return nothing
 end
 
@@ -102,26 +102,27 @@ struct Joystick <: LinkBlock
         return new(Periodic(period), axes, buttons, number, dead_zone)
     end
 end
-function outports(b::Joystick)
-    (Port(:axes; size = port_size(b.axes)), Port(:buttons; size = port_size(b.buttons)))
+function outports(block::Joystick)
+    (Port(:axes; size = port_size(block.axes)),
+        Port(:buttons; size = port_size(block.buttons)))
 end
-initial_discrete(b::Joystick) = zeros(b.axes + b.buttons)
-function outputs!(y, b::Joystick, x, z, u, t)
-    copyto!(y[1], 1, z, 1, b.axes)
-    copyto!(y[2], 1, z, b.axes + 1, b.buttons)
+initial_discrete(block::Joystick) = zeros(block.axes + block.buttons)
+function outputs!(y, block::Joystick, x, z, u, t)
+    copyto!(y[1], 1, z, 1, block.axes)
+    copyto!(y[2], 1, z, block.axes + 1, block.buttons)
     return nothing
 end
 
-open_link(b::Joystick, live) = GLFW.Joystick(b.number - 1)
-function receive!(z, b::Joystick, device, t)
+open_link(block::Joystick, live) = GLFW.Joystick(block.number - 1)
+function receive!(z, block::Joystick, device, t)
     axes, buttons = read_joystick(device)
-    for k in 1:b.axes
-        v = k <= length(axes) ? clamp(Float64(axes[k]), -1.0, 1.0) : 0.0
-        z[k] = abs(v) <= b.dead_zone ? 0.0 :
-               sign(v) * (abs(v) - b.dead_zone) / (1 - b.dead_zone)
+    for k in 1:block.axes
+        value = k <= length(axes) ? clamp(Float64(axes[k]), -1.0, 1.0) : 0.0
+        z[k] = abs(value) <= block.dead_zone ? 0.0 :
+               sign(value) * (abs(value) - block.dead_zone) / (1 - block.dead_zone)
     end
-    for k in 1:b.buttons
-        z[b.axes + k] = k <= length(buttons) && buttons[k] != 0
+    for k in 1:block.buttons
+        z[block.axes + k] = k <= length(buttons) && buttons[k] != 0
     end
     return nothing
 end
@@ -130,9 +131,9 @@ function read_joystick(device)
         GLFW.JoystickPresent(device) || return Float64[], Float64[]
         axes, buttons = GLFW.GetJoystickAxes(device), GLFW.GetJoystickButtons(device)
         return something(axes, Float64[]), something(buttons, Float64[])
-    catch e         # such as on a computer without a screen
-        e isa GLFW.GLFWError || rethrow()
-        @warn "The joystick cannot be read" exception=e maxlog=1
+    catch err         # such as on a computer without a screen
+        err isa GLFW.GLFWError || rethrow()
+        @warn "The joystick cannot be read" exception=err maxlog=1
         return Float64[], Float64[]
     end
 end
@@ -171,39 +172,41 @@ function listen_on(address, port)
             sender, packet = recvfrom(socket)
             lock(() -> (link.packet = packet; link.sender = sender; link.count += 1), link.lock)
             notify(link.news)
-        catch e
+        catch err
             isopen(socket) || break
             # Windows reports here that nobody listened to what we sent.
-            e isa Base.IOError || rethrow()
+            err isa Base.IOError || rethrow()
             sleep(0.01)
         end
     end)
     return link
 end
-latest(l::UDPLink) = (yield(); lock(() -> (l.packet, l.sender, l.count), l.lock))
-function close_udp(l::UDPLink)
-    l.timer === nothing || close(l.timer)
-    close(l.socket)
+function latest(link::UDPLink)
+    (yield(); lock(() -> (link.packet, link.sender, link.count), link.lock))
+end
+function close_udp(link::UDPLink)
+    link.timer === nothing || close(link.timer)
+    close(link.socket)
 end
 
 "Answers from the socket that listens, as the other program expects."
-function send_back(l::UDPLink, sender, packet)
-    lock(() -> send_packet(l.socket, sender.host, sender.port, packet), l.sending)
+function send_back(link::UDPLink, sender, packet)
+    lock(() -> send_packet(link.socket, sender.host, sender.port, packet), link.sending)
 end
 
 function find_address(address)
     try
         return getaddrinfo(address)
-    catch e
-        e isa InterruptException && rethrow()
+    catch err
+        err isa InterruptException && rethrow()
         throw(ArgumentError("cannot find a computer with the address `$address`"))
     end
 end
 function send_packet(socket, place, port, packet)
     try
         send(socket, place, port, packet)
-    catch e
-        e isa Base.IOError || rethrow()     # nobody listens yet, which is no reason to stop
+    catch err
+        err isa Base.IOError || rethrow()     # nobody listens yet, which is no reason to stop
     end
     return nothing
 end
@@ -218,14 +221,14 @@ function check_packet(format)
     format in PACKETS ? Symbol(format) :
     throw(ArgumentError("unknown format `$format`; use one of $(quoted_list(PACKETS))"))
 end
-function write_packet(format, big_endian, values)
+function write_packet(format, bigEndian, values)
     format === :text && return Vector{UInt8}(join(values, ",") * "\n")
     T = format === :float64 ? Float64 : Float32
     io = IOBuffer()
-    foreach(v -> write(io, big_endian ? hton(T(v)) : htol(T(v))), values)
+    foreach(value -> write(io, bigEndian ? hton(T(value)) : htol(T(value))), values)
     return take!(io)
 end
-function read_packet!(z, format, big_endian, packet)
+function read_packet!(z, format, bigEndian, packet)
     wrong(what) = throw(ArgumentError("received a UDP packet of $what, but the block expects $(length(z)) numbers as $format"))
     if format === :text
         numbers = map(part -> tryparse(Float64, strip(part)), split(strip(String(copy(packet))), r"[,\s]+"))
@@ -235,7 +238,7 @@ function read_packet!(z, format, big_endian, packet)
         T = format === :float64 ? Float64 : Float32
         length(packet) == length(z) * sizeof(T) || wrong("$(length(packet)) bytes")
         numbers = reinterpret(T, packet)
-        z .= big_endian ? ntoh.(numbers) : ltoh.(numbers)
+        z .= bigEndian ? ntoh.(numbers) : ltoh.(numbers)
     end
     return nothing
 end
@@ -265,11 +268,11 @@ struct UDPSend{N} <: LinkBlock
             check_packet(format), big_endian, size)
     end
 end
-inports(b::UDPSend) = (Port(:in; size = b.size),)
-open_link(b::UDPSend, live) = (UDPSocket(), find_address(b.address))
+inports(block::UDPSend) = (Port(:in; size = block.size),)
+open_link(block::UDPSend, live) = (UDPSocket(), find_address(block.address))
 close_link(::UDPSend, (socket, _)) = close(socket)
-function send!(b::UDPSend, (socket, place), u, t)
-    send_packet(socket, place, b.port, write_packet(b.format, b.big_endian, u[1]))
+function send!(block::UDPSend, (socket, place), u, t)
+    send_packet(socket, place, block.port, write_packet(block.format, block.big_endian, u[1]))
 end
 
 """
@@ -294,19 +297,19 @@ struct UDPReceive{V} <: LinkBlock
             port::Integer = 5001; period::Real = 0.02, format::AbstractString = "float64",
             big_endian::Bool = false, x0::Union{Real, AbstractArray{<:Real}} = 0.0,
             address::AbstractString = "127.0.0.1")
-        v = parameter(x0)
-        return new{typeof(v)}(check_port(port), Periodic(period),
-            check_packet(format), big_endian, v, address)
+        value = parameter(x0)
+        return new{typeof(value)}(check_port(port), Periodic(period),
+            check_packet(format), big_endian, value, address)
     end
 end
-outports(b::UDPReceive) = (Port(:out; size = size(b.x0)),)
-initial_discrete(b::UDPReceive) = [v for v in vec(collect(b.x0))]
+outports(block::UDPReceive) = (Port(:out; size = size(block.x0)),)
+initial_discrete(block::UDPReceive) = [value for value in vec(collect(block.x0))]
 outputs!(y, ::UDPReceive, x, z, u, t) = (copyto!(y[1], z); nothing)
-open_link(b::UDPReceive, live) = listen_on(b.address, b.port)
+open_link(block::UDPReceive, live) = listen_on(block.address, block.port)
 close_link(::UDPReceive, link) = close_udp(link)
-function receive!(z, b::UDPReceive, link, t)
+function receive!(z, block::UDPReceive, link, t)
     packet, _, count = latest(link)
-    count > 0 && read_packet!(z, b.format, b.big_endian, packet)
+    count > 0 && read_packet!(z, block.format, block.big_endian, packet)
     return nothing
 end
 
@@ -314,7 +317,6 @@ end
 
 const FLIGHTGEAR_FDM = 24           # versions of its packets, from net_fdm.hxx and net_ctrls.hxx
 const FLIGHTGEAR_CONTROLS = 27
-const FEET = 1 / 0.3048
 
 """
     FlightGear(latitude = 37.6189, longitude = -122.375; address = "127.0.0.1", port = 5500, period = 0.02)
@@ -349,17 +351,18 @@ function inports(::FlightGear)
     (Port(:north; unit = "m"), Port(:east; unit = "m"), Port(:altitude; unit = "m"),
         Port(:attitude; size = (3,), unit = "rad"))
 end
-open_link(b::FlightGear, live) = (UDPSocket(), find_address(b.address))
+open_link(block::FlightGear, live) = (UDPSocket(), find_address(block.address))
 close_link(::FlightGear, (socket, _)) = close(socket)
-function send!(b::FlightGear, (socket, place), u, t)
-    send_packet(socket, place, b.port, flightgear_packet(b, u[1][], u[2][], u[3][], u[4]))
+function send!(block::FlightGear, (socket, place), u, t)
+    send_packet(socket, place, block.port, flightgear_packet(
+        block, u[1][], u[2][], u[3][], u[4]))
 end
 
-function flightgear_packet(b::FlightGear, north, east, altitude, (bank, pitch, heading))
-    start = Geodesy.LLA(b.latitude, b.longitude, 0.0)
+function flightgear_packet(block::FlightGear, north, east, altitude, (bank, pitch, heading))
+    start = Geodesy.LLA(block.latitude, block.longitude, 0.0)
     here = Geodesy.LLA(Geodesy.ENU(east, north, 0.0), start, Geodesy.wgs84)
     io = IOBuffer()
-    put(values...) = foreach(v -> write(io, hton(v)), values)
+    put(values...) = foreach(value -> write(io, hton(value)), values)
     put(UInt32(FLIGHTGEAR_FDM), UInt32(0), deg2rad(here.lon),
         deg2rad(here.lat), Float64(altitude))
     put(Float32(altitude), Float32(bank), Float32(pitch), Float32(heading))
@@ -392,7 +395,7 @@ function outports(::FlightGearControls)
 end
 initial_discrete(::FlightGearControls) = zeros(5)
 outputs!(y, ::FlightGearControls, x, z, u, t) = (foreach(k -> y[k][] = z[k], 1:5); nothing)
-open_link(b::FlightGearControls, live) = listen_on("127.0.0.1", b.port)
+open_link(block::FlightGearControls, live) = listen_on("127.0.0.1", block.port)
 close_link(::FlightGearControls, link) = close_udp(link)
 function receive!(z, ::FlightGearControls, link, t)
     packet, _, count = latest(link)
@@ -460,9 +463,9 @@ function inports(::ArduPilot)
     map(name -> Port(name; size = (3,)), (
         :rates, :acceleration, :attitude, :velocity, :position))
 end
-outports(b::ArduPilot) = (Port(:servos; size = port_size(b.channels)),)
+outports(block::ArduPilot) = (Port(:servos; size = port_size(block.channels)),)
 # Before ArduPilot sends anything: the servos in the middle.
-initial_discrete(b::ArduPilot) = fill(b.scaled ? 0.0 : 1500.0, b.channels)
+initial_discrete(block::ArduPilot) = fill(block.scaled ? 0.0 : 1500.0, block.channels)
 outputs!(y, ::ArduPilot, x, z, u, t) = (copyto!(y[1], z); nothing)
 
 mutable struct ArduPilotLink
@@ -472,14 +475,14 @@ mutable struct ArduPilotLink
     frame::Int                      # the number that ArduPilot gave to the last one used
     reply::Vector{UInt8}
 end
-function open_link(b::ArduPilot, live)
-    udp = listen_on(b.address, b.port)
+function open_link(block::ArduPilot, live)
+    udp = listen_on(block.address, block.port)
     udp.timer = Timer(_ -> notify(udp.news), 0.1; interval = 0.1)
     return ArduPilotLink(udp, live, 0, -1, UInt8[])
 end
 close_link(::ArduPilot, link) = close_udp(link.udp)
 
-function receive!(z, b::ArduPilot, link, t)
+function receive!(z, block::ArduPilot, link, t)
     began = now_seconds()
     while !(@atomic link.live.stopping)
         packet, sender, count = latest(link.udp)
@@ -491,16 +494,16 @@ function receive!(z, b::ArduPilot, link, t)
                 send_back(link.udp, sender, link.reply)
             elseif servos !== nothing
                 link.frame, pulses = servos
-                for k in 1:min(b.channels, length(pulses))
-                    z[k] = b.scaled ? (pulses[k] - 1500) / 500 : pulses[k]
+                for k in 1:min(block.channels, length(pulses))
+                    z[k] = block.scaled ? (pulses[k] - 1500) / 500 : pulses[k]
                 end
                 return nothing
             end
         end
-        now_seconds() - began > b.wait && throw(ArgumentError(
+        now_seconds() - began > block.wait && throw(ArgumentError(
             link.frame < 0 ?
-            "ArduPilot has not connected to UDP port $(b.port) within $(neat(b.wait)) s" :
-            "nothing was heard from ArduPilot for $(neat(b.wait)) s"))
+            "ArduPilot has not connected to UDP port $(block.port) within $(neat(block.wait)) s" :
+            "nothing was heard from ArduPilot for $(neat(block.wait)) s"))
         wait(link.udp.news)
     end
     return nothing
@@ -514,10 +517,10 @@ function read_servos(packet)
     Int.(ltoh.(reinterpret(UInt16, packet[9:(8 + 2channels)])))
 end
 
-function send!(b::ArduPilot, link, u, t)
+function send!(block::ArduPilot, link, u, t)
     _, sender, _ = latest(link.udp)
     sender === nothing && return nothing
-    list(v) = collect(Float64, v)
+    list(value) = collect(Float64, value)
     text = JSON.json((;
         timestamp = t, imu = (; gyro = list(u[1]), accel_body = list(u[2])),
         position = list(u[5]), attitude = list(u[3]), velocity = list(u[4])))

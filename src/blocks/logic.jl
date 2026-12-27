@@ -18,18 +18,19 @@ struct Compare{F, N} <: AbstractBlock
     size::Dims{N}
 
     function Compare(operator::AbstractString = ">"; size::Dims{N} = ()) where {N}
-        f = find_function(COMPARISONS, operator)
-        return new{typeof(f), N}(f, operator, size)
+        func = find_function(COMPARISONS, operator)
+        return new{typeof(func), N}(func, operator, size)
     end
 end
 
-inports(b::Compare) = (Port(:in1; size = b.size), Port(:in2; size = b.size))
-outports(b::Compare) = (Port(:out; size = b.size),)
-outputs!(y, b::Compare, x, z, u, t) = (y[1] .= b.f.(u[1], u[2]); nothing)
+inports(block::Compare) = (Port(:in1; size = block.size), Port(:in2; size = block.size))
+outports(block::Compare) = (Port(:out; size = block.size),)
+outputs!(y, block::Compare, x, z, u, t) = (y[1] .= block.f.(u[1], u[2]); nothing)
 
-condition_count(b::Compare) = prod(b.size)
-function conditions!(on, b::Compare, x, z, u, t)
-    (foreach(((k, v),) -> on[k] = b.f(v...), enumerate(zip(u[1], u[2]))); nothing)
+condition_count(block::Compare) = prod(block.size)
+function conditions!(on, block::Compare, x, z, u, t)
+    (foreach(((k, value),) -> on[k] = block.f(value...), enumerate(zip(u[1], u[2])));
+        nothing)
 end
 
 """
@@ -56,18 +57,18 @@ const LOGIC = ["and", "or", "not", "xor", "nand", "nor"]
 inports(::Logic{M}) where {M} = numbered_ports(:in, ntuple(_ -> (), Val(M)))
 outports(::Logic) = (Port(:out),)
 
-function decide(b::Logic, u)
-    count = sum(v -> Int(!iszero(v[])), u)
-    b.operator === :and && return count == length(u)
-    b.operator === :nand && return count < length(u)
-    b.operator === :or && return count > 0
-    b.operator === :xor && return isodd(count)
+function decide(block::Logic, u)
+    count = sum(value -> Int(!iszero(value[])), u)
+    block.operator === :and && return count == length(u)
+    block.operator === :nand && return count < length(u)
+    block.operator === :or && return count > 0
+    block.operator === :xor && return isodd(count)
     return count == 0     # nor, and not
 end
 
-outputs!(y, b::Logic, x, z, u, t) = (y[1][] = decide(b, u); nothing)
+outputs!(y, block::Logic, x, z, u, t) = (y[1][] = decide(block, u); nothing)
 condition_count(::Logic) = 1
-conditions!(on, b::Logic, x, z, u, t) = (on[1] = decide(b, u); nothing)
+conditions!(on, block::Logic, x, z, u, t) = (on[1] = decide(block, u); nothing)
 
 """
     Switch(threshold = 0.5; size = ())
@@ -83,13 +84,15 @@ struct Switch{N} <: AbstractBlock
     Switch(threshold::Real = 0.5; size::Dims{N} = ()) where {N} = new{N}(threshold, size)
 end
 
-inports(b::Switch) = (Port(:in1; size = b.size), Port(:control), Port(:in2; size = b.size))
-outports(b::Switch) = (Port(:out; size = b.size),)
-function outputs!(y, b::Switch, x, z, u, t)
-    (copyto!(y[1], u[2][] >= b.threshold ? u[1] : u[3]); nothing)
+function inports(block::Switch)
+    (Port(:in1; size = block.size), Port(:control), Port(:in2; size = block.size))
+end
+outports(block::Switch) = (Port(:out; size = block.size),)
+function outputs!(y, block::Switch, x, z, u, t)
+    (copyto!(y[1], u[2][] >= block.threshold ? u[1] : u[3]); nothing)
 end
 condition_count(::Switch) = 1
-conditions!(on, b::Switch, x, z, u, t) = (on[1] = u[2][] >= b.threshold; nothing)
+conditions!(on, block::Switch, x, z, u, t) = (on[1] = u[2][] >= block.threshold; nothing)
 
 """
     DeadZone(lower, upper; size = ())
@@ -111,10 +114,10 @@ struct DeadZone{N} <: AbstractBlock
     end
 end
 
-inports(b::DeadZone) = (Port(:in; size = b.size),)
-outports(b::DeadZone) = (Port(:out; size = b.size),)
-function outputs!(y, b::DeadZone, x, z, u, t)
-    (y[1] .= u[1] .- clamp.(u[1], b.lower, b.upper); nothing)
+inports(block::DeadZone) = (Port(:in; size = block.size),)
+outports(block::DeadZone) = (Port(:out; size = block.size),)
+function outputs!(y, block::DeadZone, x, z, u, t)
+    (y[1] .= u[1] .- clamp.(u[1], block.lower, block.upper); nothing)
 end
-condition_count(b::DeadZone) = 2 * prod(b.size)
-conditions!(on, b::DeadZone, x, z, u, t) = outside!(on, u[1], b.lower, b.upper)
+condition_count(block::DeadZone) = 2 * prod(block.size)
+conditions!(on, block::DeadZone, x, z, u, t) = outside!(on, u[1], block.lower, block.upper)

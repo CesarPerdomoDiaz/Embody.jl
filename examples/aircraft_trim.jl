@@ -23,26 +23,27 @@ spec.inputs["throttle"].max = 1
 spec.inputs["elevator"].min = -0.4
 spec.inputs["elevator"].max = 0.4
 
-op = findop(harness, spec; parameters)
-display(op)
+trimPoint = findop(harness, spec; parameters)
+display(trimPoint)
 
 # ---- Linearise there, between the marked points ----
 
-sys = linearise(harness, op; parameters)
+system = linearise(harness, trimPoint; parameters)
 println()
-display(sys)
+display(system)
 
 # Or choose the points here:
-short_period = linearise(
+shortPeriod = linearise(
     harness, [linio("elevator", "input"), linio("aircraft/pitch_rate", "output")],
-    op; parameters)
+    trimPoint; parameters)
 
 # ---- Fly it: a pulse on the elevator, starting from trim ----
 
 t = 0:0.02:20
-elevator = [op["elevator"] + (1 <= x < 2 ? -0.01 : 0.0) for x in t]
-throttle = fill(op["throttle"], length(t))
-out = simulate(harness; inputs = [t elevator throttle], from = op, stop = 20, parameters)
+elevator = [trimPoint["elevator"] + (1 <= x < 2 ? -0.01 : 0.0) for x in t]
+throttle = fill(trimPoint["throttle"], length(t))
+out = simulate(
+    harness; inputs = [t elevator throttle], from = trimPoint, stop = 20, parameters)
 
 println("\nSpeed during the run:   ", round(minimum(out["speed"]); digits = 2),
     " to ", round(maximum(out["speed"]); digits = 2), " m/s")

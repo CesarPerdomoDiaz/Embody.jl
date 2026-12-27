@@ -26,30 +26,31 @@ end
 # allowed, so that a model file cannot call one of Julia's own, such as `exit` or `rm`.
 function workspace_function(workspace, name)
     name == "identity" && return identity       # the default, which is harmless
-    f = workspace === nothing || !Base.isidentifier(name) ? NotDefined() :
-        Base.invokelatest(global_value, workspace, Symbol(name))
-    f isa NotDefined &&
+    func = workspace === nothing || !Base.isidentifier(name) ? NotDefined() :
+           Base.invokelatest(global_value, workspace, Symbol(name))
+    func isa NotDefined &&
         throw(ArgumentError("there is no function `$name` in the Julia workspace; " *
                             "define it at the Julia prompt, or `include` the file that does"))
-    f isa Function ||
+    func isa Function ||
         throw(ArgumentError("`$name` in the Julia workspace is not a function"))
-    home = Base.moduleroot(parentmodule(f))
+    home = Base.moduleroot(parentmodule(func))
     folder = pkgdir(home)
     (home in (Base, Core) || folder !== nothing && startswith(folder, Sys.STDLIB)) &&
         throw(ArgumentError(
             "`$name` is one of Julia's own functions; define a function that calls it instead"))
-    return f
+    return func
 end
 
 # Copies arrays, so that later changes in the workspace cannot alter a model.
 # Returns `nothing` for anything that is not a number, vector or matrix.
-as_number(v::Bool) = nothing
-as_number(v::Union{Integer, AbstractFloat}) = v
-as_number(v::Real) = Float64(v)     # such as pi or 1//3
-function as_number(v::Union{AbstractVector, AbstractMatrix})
-    !isempty(v) && all(x -> x isa Real && !(x isa Bool), v) ? Array{Float64}(v) : nothing
+as_number(value::Bool) = nothing
+as_number(value::Union{Integer, AbstractFloat}) = value
+as_number(value::Real) = Float64(value)     # such as pi or 1//3
+function as_number(value::Union{AbstractVector, AbstractMatrix})
+    !isempty(value) && all(x -> x isa Real && !(x isa Bool), value) ?
+    Array{Float64}(value) : nothing
 end
-as_number(v) = nothing
+as_number(value) = nothing
 
 "Names and short descriptions of the workspace variables a block could use."
 workspace_variables(::Nothing) = NamedTuple[]
@@ -63,14 +64,14 @@ function list_variables(workspace)
         value === nothing ||
             push!(found, (; name = string(name), value = short_text(value)))
     end
-    return sort!(found; by = v -> v.name)
+    return sort!(found; by = shownValue -> shownValue.name)
 end
 
-short_text(v::Real) = toml_value(v)
-function short_text(v::AbstractVector)
-    length(v) <= 6 ? toml_value(v) : "$(length(v))-element vector"
+short_text(value::Real) = toml_value(value)
+function short_text(value::AbstractVector)
+    length(value) <= 6 ? toml_value(value) : "$(length(value))-element vector"
 end
-short_text(v::AbstractMatrix) = "$(size(v, 1))×$(size(v, 2)) matrix"
+short_text(value::AbstractMatrix) = "$(size(value, 1))×$(size(value, 2)) matrix"
 
 "Set a workspace variable. Returns whether it worked."
 set_variable(::Nothing, name, value) = true
@@ -78,8 +79,8 @@ function set_variable(workspace::Module, name, value)
     try
         Core.eval(workspace, Expr(:(=), Symbol(name), QuoteNode(value)))
         return true
-    catch e
-        e isa InterruptException && rethrow()
+    catch err
+        err isa InterruptException && rethrow()
         return false                # such as when the name is a constant or a function
     end
 end

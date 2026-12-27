@@ -22,7 +22,7 @@ using PrecompileTools: @compile_workload
     end
     # A small loop, trimmed and linearised.
     let entry(name, type; more...) = Dict{String, Any}(
-            "name" => name, "type" => type, (string(k) => v for (k, v) in more)...),
+            "name" => name, "type" => type, (string(k) => value for (k, value) in more)...),
         wire(from, to) = Dict{String, Any}("from" => from, "to" => to)
 
         doc = Dict{String, Any}("name" => "t",
@@ -46,7 +46,7 @@ using PrecompileTools: @compile_workload
             Any[Dict{String, Any}("name" => lowercase(t.name), "type" => t.name)
                 for t in LIBRARY if !(t.name in ("Subsystem", "ModelReference"))])
     for reset in ("none", "rising")
-        foreach(b -> endswith(b["type"], "Integrator") && (b["reset"] = reset), every["blocks"])
+        foreach(block -> endswith(block["type"], "Integrator") && (block["reset"] = reset), every["blocks"])
         JSON.json(check_document(every))
     end
 end

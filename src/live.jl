@@ -12,7 +12,7 @@ mutable struct LiveRun
     const lock::ReentrantLock       # held while anything below is read or changed from another task
     keys::Set{String}               # held down now, in lower case
     since::Float64                  # the real time, and the time of the model, that belong together
-    since_time::Float64
+    sinceTime::Float64
     behind::Float64                 # real seconds lost because the computer was too slow
     time::Vector{Float64}           # as recorded so far
     values::Vector{Float64}
@@ -28,48 +28,48 @@ function LiveRun(pace::Real = 0.0)
 end
 
 now_seconds() = time_ns() / 1e9
-is_held(l::LiveRun, key) = lock(() -> key in l.keys, l.lock)
-function set_keys!(l::LiveRun, keys)
-    lock(() -> (l.keys = Set{String}(lowercase.(keys)); nothing), l.lock)
+is_held(live::LiveRun, key) = lock(() -> key in live.keys, live.lock)
+function set_keys!(live::LiveRun, keys)
+    lock(() -> (live.keys = Set{String}(lowercase.(keys)); nothing), live.lock)
 end
 
 # Longer steps would make a live plot, and what a pilot sees, jerky.
-live_step(l::LiveRun) = l.pace > 0 ? 0.02 * l.pace : Inf
+live_step(live::LiveRun) = live.pace > 0 ? 0.02 * live.pace : Inf
 
 "Wait until it is time for `t`. Returns whether the run should go on."
-function keep_pace!(l::LiveRun, t)
+function keep_pace!(live::LiveRun, t)
     function restart_clock!()
-        l.since, l.since_time = now_seconds(), t
+        live.since, live.sinceTime = now_seconds(), t
     end
-    if @atomic l.paused
-        while (@atomic l.paused) && !(@atomic l.stopping)
+    if @atomic live.paused
+        while (@atomic live.paused) && !(@atomic live.stopping)
             sleep(0.02)
         end
         restart_clock!()
     end
-    (@atomic l.stopping) && return false
-    l.pace > 0 || return true
-    isnan(l.since) && restart_clock!()
-    while !(@atomic l.stopping)
-        ahead = l.since + (t - l.since_time) / l.pace - now_seconds()
+    (@atomic live.stopping) && return false
+    live.pace > 0 || return true
+    isnan(live.since) && restart_clock!()
+    while !(@atomic live.stopping)
+        ahead = live.since + (t - live.sinceTime) / live.pace - now_seconds()
         if ahead < -0.25        # too slow; do not rush to catch up afterwards
-            l.behind -= ahead
+            live.behind -= ahead
             restart_clock!()
         end
         ahead > 0.001 || break
         sleep(min(ahead, 0.05))
     end
     yield()                     # the tasks that receive data and keys
-    return !(@atomic l.stopping)
+    return !(@atomic live.stopping)
 end
 
 "The last `window` seconds of a run that is still going on, or `nothing` before it has begun."
-function recent_result(l::LiveRun, window)
-    lock(l.lock) do
-        (l.started && !isempty(l.time)) || return nothing
-        first_row = searchsortedfirst(l.time, last(l.time) - window)
-        width = length(l.values) ÷ length(l.time)
-        return SimulationResult(l.time[first_row:end],
-            reshape(l.values[((first_row - 1) * width + 1):end], width, :), l.slots, l.names)
+function recent_result(live::LiveRun, window)
+    lock(live.lock) do
+        (live.started && !isempty(live.time)) || return nothing
+        firstRow = searchsortedfirst(live.time, last(live.time) - window)
+        width = length(live.values) ÷ length(live.time)
+        return SimulationResult(live.time[firstRow:end],
+            reshape(live.values[((firstRow - 1) * width + 1):end], width, :), live.slots, live.names)
     end
 end

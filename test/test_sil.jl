@@ -5,13 +5,13 @@ using SimulationLink: CCode, c_code, find_c_compiler, read_coverage, reaches_out
                       replace_controller, test_code
 using Random: Xoshiro
 
-connect_all!(m, connections...) = (foreach(c -> connect!(m, c), connections); m)
-message(f) =
+connect_all!(model, connections...) = (foreach(c -> connect!(model, c), connections); model)
+message(action) =
     try
-        f()
+        action()
         ""
-    catch e
-        sprint(showerror, e)
+    catch err
+        sprint(showerror, err)
     end
 function motor()
     load_model(joinpath(pkgdir(SimulationLink), "examples", "digital_motor_control.toml"))
@@ -19,38 +19,39 @@ end
 
 # A controller with blocks between its input `e` and output `u`.
 function controller(blocks, connections...)
-    m = Model("controller")
-    add!(m, "e", Inport())
-    foreach(b -> add!(m, b...), blocks)
-    add!(m, "u", Outport())
-    return connect_all!(m, connections...)
+    model = Model("controller")
+    add!(model, "e", Inport())
+    foreach(block -> add!(model, block...), blocks)
+    add!(model, "u", Outport())
+    return connect_all!(model, connections...)
 end
 
 # It controls a lag, and must follow a sine.
 function loop(inner; plant = TransferFunction([2], [0.3, 1]), sub = "c")
-    m = Model("loop")
-    add!(m, "target", Sine(; frequency = 3))
-    add!(m, "error", Sum("+-"))
-    add!(m, sub, inner)
-    add!(m, "plant", plant)
-    return connect_all!(m, "target.out" => "error.in1", "plant.out" => "error.in2",
+    model = Model("loop")
+    add!(model, "target", Sine(; frequency = 3))
+    add!(model, "error", Sum("+-"))
+    add!(model, sub, inner)
+    add!(model, "plant", plant)
+    return connect_all!(model, "target.out" => "error.in1", "plant.out" => "error.in2",
         "error.out" => "$sub.e", "$sub.u" => "plant.in")
 end
 
 @testset "without a compiler" begin
-    m = loop(controller(["g" => Gain(2)], "e.out" => "g.in", "g.out" => "u.in"))
-    @test occursin("no sample time", message(() -> sil_test(m, "c"; stop = 1)))
-    @test occursin("give a `stop` time", message(() -> sil_test(m, "c")))
-    @test occursin("`save` cannot be used", message(() -> sil_test(m, "c"; stop = 1, save = ["plant.out"])))
-    @test occursin("`from` cannot be used", message(() -> sil_test(m, "c"; stop = 1, from = nothing)))
-    @test occursin("`tolerance` must be", message(() -> sil_test(m, "c"; stop = 1, tolerance = -1)))
+    model = loop(controller(["g" => Gain(2)], "e.out" => "g.in", "g.out" => "u.in"))
+    @test occursin("no sample time", message(() -> sil_test(model, "c"; stop = 1)))
+    @test occursin("give a `stop` time", message(() -> sil_test(model, "c")))
+    @test occursin("`save` cannot be used", message(() -> sil_test(model, "c"; stop = 1, save = ["plant.out"])))
+    @test occursin("`from` cannot be used", message(() -> sil_test(model, "c"; stop = 1, from = nothing)))
+    @test occursin("`tolerance` must be", message(() -> sil_test(model, "c"; stop = 1, tolerance = -1)))
     @test occursin("so `period` cannot be 0.02",
         message(() -> sil_test(motor(), "controller"; stop = 1, period = 0.02)))
-    @test occursin("is not a subsystem", message(() -> sil_test(m, "plant"; stop = 1)))
+    @test occursin("is not a subsystem", message(() -> sil_test(model, "plant"; stop = 1)))
 
     # Only paths without a delay count.
     delayed = controller(["z" => UnitDelay(0.1)], "e.out" => "z.in", "z.out" => "u.in")
-    @test reaches_output(delayed) == [false] && reaches_output(m.blocks[3].model) == [true]
+    @test reaches_output(delayed) == [false] &&
+          reaches_output(model.blocks[3].model) == [true]
 
     report = split("""
             -:    0:Source:a.c
@@ -72,8 +73,8 @@ end
 
 compiler = try
     find_c_compiler()
-catch e
-    e isa ArgumentError || rethrow()
+catch err
+    err isa ArgumentError || rethrow()
     nothing
 end
 if compiler === nothing
@@ -81,24 +82,25 @@ if compiler === nothing
 else
     @testset "motor speed control: $options" for options in ((;), (; method = "stiff"), (;
         step = 0.001))
-        r = sil_test(motor(), "controller"; stop = 1, options...)
-        @test r.passed && r.steps == 101 && r.period == 0.01
-        @test all(s -> s.largest < 1e-9, r.signals)
-        @test [s.name for s in r.signals] == ["controller.voltage", "controller.error"]
-        @test maximum(abs, r.code["controller.voltage"]) > 5            # it did control something
-        @test r.code["speed.in"][end, :] ≈ [100, 100] rtol = 0.1
-        text = sprint(show, "text/plain", r)
+        result = sil_test(motor(), "controller"; stop = 1, options...)
+        @test result.passed && result.steps == 101 && result.period == 0.01
+        @test all(signal -> signal.largest < 1e-9, result.signals)
+        @test [signal.name for signal in result.signals] ==
+              ["controller.voltage", "controller.error"]
+        @test maximum(abs, result.code["controller.voltage"]) > 5            # it did control something
+        @test result.code["speed.in"][end, :] ≈ [100, 100] rtol = 0.1
+        text = sprint(show, "text/plain", result)
         @test occursin("SIL test passed: the C code ran 101 steps of 0.01 s", text)
-        if r.coverage !== nothing
-            @test r.coverage.lines == r.coverage.lines_run > 10
-            @test occursin("lower", only(r.coverage.missed).text)       # that limit is never reached
+        if result.coverage !== nothing
+            @test result.coverage.lines == result.coverage.lines_run > 10
+            @test occursin("lower", only(result.coverage.missed).text)       # that limit is never reached
             @test occursin("lines, ", text)
         end
     end
 
     @testset "faults in the C code are found" begin
-        m = motor()
-        code = c_code(m, "controller")
+        model = motor()
+        code = c_code(model, "controller")
         function with(change)
             source = replace(code.source, change)
             @assert source != code.source
@@ -106,12 +108,13 @@ else
                 code.name, code.header, source, code.inputs, code.outputs, code.period)
         end
         check(change; options...) = test_code(
-            m, "controller", with(change); stop = 1, coverage = false, options...)
-        r = check(r"0\.3\b" => "0.3001")
-        @test !r.passed && any(s -> s.largest > s.allowed && s.at > 0, r.signals)
-        @test r.coverage === nothing
-        @test occursin("SIL test FAILED", sprint(show, "text/plain", r)) &&
-              occursin("DIFFERS", sprint(show, "text/plain", r))
+            model, "controller", with(change); stop = 1, coverage = false, options...)
+        result = check(r"0\.3\b" => "0.3001")
+        @test !result.passed &&
+              any(signal -> signal.largest > signal.allowed && signal.at > 0, result.signals)
+        @test result.coverage === nothing
+        @test occursin("SIL test FAILED", sprint(show, "text/plain", result)) &&
+              occursin("DIFFERS", sprint(show, "text/plain", result))
         @test check(r"0\.3\b" => "0.3001"; tolerance = 0.01).passed
         @test !check("_step(controller_state *s, const controller_input *u, controller_output *y)\n{" => "_step(controller_state *s, const controller_input *u, controller_output *y)\n{\n    static int n; if (++n == 50) s->integral += 0.5;").passed
         # Code that does not compile, or stops.
@@ -126,8 +129,8 @@ else
     @testset "a loop that only a delay in the controller breaks" begin
         delayed = controller(["z" => UnitDelay(0.05; x0 = 0.2), "g" => Gain(0.4)],
             "e.out" => "z.in", "z.out" => "g.in", "g.out" => "u.in")
-        r = sil_test(loop(delayed; plant = Gain(1.5)), "c"; stop = 2)
-        @test r.passed && r.steps == 41 && maximum(abs, r.code["c.u"]) > 0.1
+        result = sil_test(loop(delayed; plant = Gain(1.5)), "c"; stop = 2)
+        @test result.passed && result.steps == 41 && maximum(abs, result.code["c.u"]) > 0.1
     end
 
     @testset "where the controller is" begin
@@ -137,12 +140,12 @@ else
         # In a subsystem of a subsystem, beside another that has the same name.
         outer = controller(["c" => pid, "extra" => Gain(1)], "e.out" => "c.e",
             "c.u" => "extra.in", "extra.out" => "u.in")
-        m = loop(outer)
-        before = keys(simulate(m; stop = 0.1))
-        r = sil_test(m, "c/c"; stop = 2)
-        @test r.passed && r.signals[1].name == "c/c.u"
-        @test keys(simulate(m; stop = 0.1)) == before                   # the model is as it was
-        @test sil_test(m, "c"; stop = 2).passed
+        model = loop(outer)
+        before = keys(simulate(model; stop = 0.1))
+        result = sil_test(model, "c/c"; stop = 2)
+        @test result.passed && result.signals[1].name == "c/c.u"
+        @test keys(simulate(model; stop = 0.1)) == before                   # the model is as it was
+        @test sil_test(model, "c"; stop = 2).passed
         # In a file of its own.
         mktempdir() do folder
             save_model(joinpath(folder, "pid.toml"), pid)
@@ -155,16 +158,17 @@ else
         add!(whole, "z", UnitDelay(0.1; x0 = [0.0, 1.0]))
         add!(whole, "y", Outport(; size = (2,)))
         connect_all!(whole, "controller.out" => "g.in", "g.out" => "z.in", "z.out" => "y.in")
-        r = sil_test(whole; stop = 1, inputs = ["controller" => ([0, 1], [0 1; 2 3.0])])
-        @test r.passed && r.code["y"] == r.code["controller_.y"] &&
-              r.code["y"][end, :] ≈ [1.8 + 5.6, 5.4 + 11.2]
+        result = sil_test(whole; stop = 1, inputs = ["controller" =>
+            ([0, 1], [0 1; 2 3.0])])
+        @test result.passed && result.code["y"] == result.code["controller_.y"] &&
+              result.code["y"][end, :] ≈ [1.8 + 5.6, 5.4 + 11.2]
     end
 
     @testset "a controller without a sample time" begin
-        m = loop(controller(["g" => Gain(2), "s" => Saturation(-1, 1)],
+        model = loop(controller(["g" => Gain(2), "s" => Saturation(-1, 1)],
             "e.out" => "g.in", "g.out" => "s.in", "s.out" => "u.in"))
-        r = sil_test(m, "c"; stop = 2, period = 0.05)
-        @test r.passed && r.steps == 41
+        result = sil_test(model, "c"; stop = 2, period = 0.05)
+        @test result.passed && result.steps == 41
     end
 
     @testset "several rates and switched parts" begin
@@ -184,9 +188,10 @@ else
                 "e.out" => "p.enable", "e.out" => "n.trigger", "slow.out" => "n.e",
                 "p.u" => "sum.in1", "n.u" => "sum.in2", "e.out" => "sum.in3", "sum.out" => "u.in")
             for options in ((;), (; step = 0.002))
-                r = sil_test(loop(inner), "c"; stop = 6, options...)
-                @test r.passed && r.period == 0.01
-                r.coverage === nothing || @test r.coverage.lines_run == r.coverage.lines
+                result = sil_test(loop(inner), "c"; stop = 6, options...)
+                @test result.passed && result.period == 0.01
+                result.coverage === nothing ||
+                    @test result.coverage.lines_run == result.coverage.lines
             end
         end
     end

@@ -4,13 +4,13 @@
 
 using SimulationLink
 
-m = load_model(joinpath(@__DIR__, "..", "digital_motor_control.toml"))
-r = sil_test(m, "controller"; stop = 2)
-display(r)
-println("\nPassed: ", r.passed)
+model = load_model(joinpath(@__DIR__, "..", "digital_motor_control.toml"))
+result = sil_test(model, "controller"; stop = 2)
+display(result)
+println("\nPassed: ", result.passed)
 
 # Coverage lists code that this run did not test. Here the lower voltage limit is never reached.
 # A target that goes down again quickly would reach it.
 
 isinteractive() &&
-    plot_signals(["model" => r.model, "C code" => r.code], "controller.voltage")
+    plot_signals(["model" => result.model, "C code" => result.code], "controller.voltage")

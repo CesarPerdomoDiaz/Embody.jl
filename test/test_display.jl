@@ -35,16 +35,16 @@ end
           ["  A =   (columns 1 to 3)", "  A =   (columns 4 to 5)"]
 end
 
-m = Model("motor")
-add!(m, "u", Step(; time = 1))
-add!(m, "motor", TransferFunction([2], [1, 1, 4]))
-add!(m, "y", Outport())
-connect!(m, "u.out" => "motor.in")
-connect!(m, "motor.out" => "y.in")
+model = Model("motor")
+add!(model, "u", Step(; time = 1))
+add!(model, "motor", TransferFunction([2], [1, 1, 4]))
+add!(model, "y", Outport())
+connect!(model, "u.out" => "motor.in")
+connect!(model, "motor.out" => "y.in")
 
 @testset "models and blocks" begin
-    @test startswith(shown(m), "Model \"motor\": 3 blocks, 2 connections\n\n  Block ")
-    @test occursin(r"motor   TransferFunction   u.out\n", shown(m))
+    @test startswith(shown(model), "Model \"motor\": 3 blocks, 2 connections\n\n  Block ")
+    @test occursin(r"motor   TransferFunction   u.out\n", shown(model))
     loose = add!(Model("loose"), "g", Gain(2))
     @test occursin("1 block, 0 connections", shown(loose)) &&
           occursin("(not connected)", shown(loose))
@@ -54,21 +54,21 @@ connect!(m, "motor.out" => "y.in")
     @test occursin("running when: enabled", shown(SimulationLink.Subsystem(loose; runs = "enabled")))
     # Every block of the library.
     @test all(SimulationLink.LIBRARY) do type
-        !isempty(shown(type.build((s.default for s in type.settings)...)))
+        !isempty(shown(type.build((setting.default for setting in type.settings)...)))
     end
 end
 
 @testset "results" begin
-    out = simulate(name_signal!(copy(m), "motor.out", "speed"); stop = 5)
+    out = simulate(name_signal!(copy(model), "motor.out", "speed"); stop = 5)
     text = shown(out)
     @test startswith(text, "Simulation result: ") && occursin("from 0 to 5 s", text)
     @test occursin(r"motor.out   speed, y.in ", text) && count("\n", text) == 7
 
-    few = simulate(name_signal!(copy(m), "motor.out", "speed"); stop = 5, save = ["u.out"])
+    few = simulate(name_signal!(copy(model), "motor.out", "speed"); stop = 5, save = ["u.out"])
     @test occursin("u.out", shown(few)) && !occursin("speed", shown(few))
     @test occursin("speed",
         shown(simulate(
-            name_signal!(copy(m), "motor.out", "speed"); stop = 5, save = ["speed"])))
+            name_signal!(copy(model), "motor.out", "speed"); stop = 5, save = ["speed"])))
 
     big = Model("big")
     foreach(k -> add!(big, "c$k", Constant(k)), 1:50)
@@ -90,19 +90,19 @@ end
 end
 
 @testset "operating points and linear models" begin
-    @test occursin(r"State .*Required", shown(operspec(m))) &&
-          occursin("steady", shown(operspec(m)))
-    op = findop(m, operspec(m))
-    @test startswith(shown(op), "Operating point at 0 s\nEvery requirement is met.\n\n  State ")
-    l = linearise(m, [linio("u"), linio("motor", "output")])
-    text = shown(l)
+    @test occursin(r"State .*Required", shown(operspec(model))) &&
+          occursin("steady", shown(operspec(model)))
+    point = findop(model, operspec(model))
+    @test startswith(shown(point), "Operating point at 0 s\nEvery requirement is met.\n\n  State ")
+    system = linearise(model, [linio("u"), linio("motor", "output")])
+    text = shown(system)
     @test startswith(text, "Linear model, continuous: 2 states, 1 input, 1 output\n\n  A =\n")
     @test occursin(r"-0.5 ± 1.9365i +0.25 +2\n\n  Stable", text)
-    @test occursin("Frequency response\n\n  frequency:  ", shown(frequency_response(l)))
+    @test occursin("Frequency response\n\n  frequency:  ", shown(frequency_response(system)))
     @test occursin(r"u +input\n +motor +output", shown([
         linio("u"), linio("motor", "output")]))
     # Titles are bold where there is colour, and nothing else changes.
-    colour = shown(l; color = true)
+    colour = shown(system; color = true)
     @test occursin("\e[1m", colour) && replace(colour, r"\e\[[\d;]*m" => "") == text
 end
 

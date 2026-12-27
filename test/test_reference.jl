@@ -27,26 +27,27 @@ mktempdir() do folder
     main = file("main.toml", MAIN)
 
     @testset "use and follow a file" begin
-        r = simulate(load_model(main); stop = 1)
-        @test r["a.y"][end] == 2 && r["b.y"][end] == 7 && r["b/g.out"][end] == 7
+        result = simulate(load_model(main); stop = 1)
+        @test result["a.y"][end] == 2 && result["b.y"][end] == 7 &&
+              result["b/g.out"][end] == 7
         @test simulate(main; stop = 1, parameters = (K = 8,))["b.y"][end] == 8
         file("parts/engine.toml", replace(ENGINE, "gain = 2.0" => "gain = 3.0"))
-        r = simulate(main; stop = 1)
-        @test r["a.y"][end] == 3 && r["b.y"][end] == 7
+        result = simulate(main; stop = 1)
+        @test result["a.y"][end] == 3 && result["b.y"][end] == 7
     end
 
     @testset "in code, and saved" begin
-        m = Model("m")
-        add!(m, "c", Constant(1))
-        add!(m,
+        model = Model("m")
+        add!(model, "c", Constant(1))
+        add!(model,
             "e",
             ModelReference(joinpath(folder, "parts", "engine.toml");
                 variables = (gain = 5,), runs = "enabled", outputs = "reset"))
-        connect!(m, "c.out" => "e.u")
-        connect!(m, "c.out" => "e.enable")
+        connect!(model, "c.out" => "e.u")
+        connect!(model, "c.out" => "e.enable")
         path = joinpath(folder, "other", "saved.toml")
         mkpath(dirname(path))
-        save_model(path, m)
+        save_model(path, model)
         text = read(path, String)
         @test occursin("file = \"../parts/engine.toml\"", text) &&
               !occursin("Gain", text) && occursin("variables = { gain = 5 }", text)
@@ -90,26 +91,26 @@ mktempdir() do folder
     end
 
     @testset "in the editor" begin
-        s = start_editor(main)
+        session = start_editor(main)
         try
-            place = SimulationLink.get_place(s, Dict{String, Any}())
+            place = SimulationLink.get_place(session, Dict{String, Any}())
             doc = read_document(main)
             checked = check_document(doc, nothing, place)
             @test isempty(checked.problems) &&
-                  [p.name for p in checked.blocks["b"].inputs] == [:u] &&
+                  [port.name for port in checked.blocks["b"].inputs] == [:u] &&
                   !haskey(checked.blocks, "b/g")
-            r = run_document(s, doc, place)
-            @test [x.name for x in r.scopes] == ["o"]       # not those inside the other file
-            other = open_reference(s, "parts/engine.toml", place; window = false)
+            result = run_document(session, doc, place)
+            @test [x.name for x in result.scopes] == ["o"]       # not those inside the other file
+            other = open_reference(session, "parts/engine.toml", place; window = false)
             @test other.path == realpath(joinpath(folder, "parts", "engine.toml")) ||
                   samefile(other.path, joinpath(folder, "parts", "engine.toml"))
-            @test_throws "already open" open_reference(s, "parts/engine.toml", place; window = false)
+            @test_throws "already open" open_reference(session, "parts/engine.toml", place; window = false)
             close(other)
-            again = open_reference(s, "parts/engine.toml", place; window = false)
+            again = open_reference(session, "parts/engine.toml", place; window = false)
             close(again)
-            @test_throws "no file" open_reference(s, "x.toml", place; window = false)
+            @test_throws "no file" open_reference(session, "x.toml", place; window = false)
         finally
-            close(s)
+            close(session)
         end
     end
 end

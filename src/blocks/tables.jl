@@ -1,10 +1,10 @@
 const OUTSIDE = ["hold", "extrapolate"]
 
-function check_breakpoints(name, v)
-    length(v) >= 2 || throw(ArgumentError("$name needs at least 2 values"))
-    all(isfinite, v) && issorted(v; lt = <=) ||
+function check_breakpoints(name, value)
+    length(value) >= 2 || throw(ArgumentError("$name needs at least 2 values"))
+    all(isfinite, value) && issorted(value; lt = <=) ||
         throw(ArgumentError("$name must increase from each value to the next"))
-    return collect(Float64, vec(v))
+    return collect(Float64, vec(value))
 end
 
 function check_outside(outside)
@@ -13,9 +13,9 @@ function check_outside(outside)
 end
 
 # The interval of `points` to use for `v`, and how far along it `v` is, from 0 to 1.
-function locate(points, v, extrapolate)
-    k = clamp(searchsortedlast(points, v), 1, length(points) - 1)
-    fraction = (v - points[k]) / (points[k + 1] - points[k])
+function locate(points, value, extrapolate)
+    k = clamp(searchsortedlast(points, value), 1, length(points) - 1)
+    fraction = (value - points[k]) / (points[k + 1] - points[k])
     return k, extrapolate ? fraction : clamp(fraction, zero(fraction), one(fraction))
 end
 
@@ -45,15 +45,15 @@ struct Lookup1D{N} <: AbstractBlock
     end
 end
 
-inports(b::Lookup1D) = (Port(:in; size = b.size),)
-outports(b::Lookup1D) = (Port(:out; size = b.size),)
+inports(block::Lookup1D) = (Port(:in; size = block.size),)
+outports(block::Lookup1D) = (Port(:out; size = block.size),)
 
-function look_up(b::Lookup1D, v)
-    k, fraction = locate(b.x, v, b.extrapolate)
-    return blend(b.values[k], b.values[k + 1], fraction)
+function look_up(block::Lookup1D, value)
+    k, fraction = locate(block.x, value, block.extrapolate)
+    return blend(block.values[k], block.values[k + 1], fraction)
 end
 
-outputs!(y, b::Lookup1D, x, z, u, t) = (y[1] .= look_up.(Ref(b), u[1]); nothing)
+outputs!(y, block::Lookup1D, x, z, u, t) = (y[1] .= look_up.(Ref(block), u[1]); nothing)
 
 """
     Lookup2D(x, y, table; outside = "hold")
@@ -84,10 +84,10 @@ end
 inports(::Lookup2D) = (Port(:x), Port(:y))
 outports(::Lookup2D) = (Port(:out),)
 
-function outputs!(y, b::Lookup2D, x, z, u, t)
-    i, across = locate(b.x, u[1][], b.extrapolate)
-    j, along = locate(b.y, u[2][], b.extrapolate)
-    y[1][] = blend(blend(b.table[i, j], b.table[i + 1, j], across),
-        blend(b.table[i, j + 1], b.table[i + 1, j + 1], across), along)
+function outputs!(y, block::Lookup2D, x, z, u, t)
+    i, across = locate(block.x, u[1][], block.extrapolate)
+    j, along = locate(block.y, u[2][], block.extrapolate)
+    y[1][] = blend(blend(block.table[i, j], block.table[i + 1, j], across),
+        blend(block.table[i, j + 1], block.table[i + 1, j + 1], across), along)
     return nothing
 end

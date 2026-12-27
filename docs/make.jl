@@ -32,11 +32,11 @@ end
 # From GitHub's name of each heading to the one on the website.
 function heading_names(file)
     found = Dict{String, String}()
-    in_code = false
+    inCode = false
     for line in lines_of(file)
-        startswith(strip(line), "```") && (in_code = !in_code)
+        startswith(strip(line), "```") && (inCode = !inCode)
         heading = match(r"^#+ (.*)$", line)
-        (in_code || heading === nothing) && continue
+        (inCode || heading === nothing) && continue
         found[github_name(heading[1])] = Documenter.slugify(heading[1])
     end
     return found
@@ -49,11 +49,11 @@ function website_link(target, file)
     full = isempty(path) ? file :
            replace(normpath(joinpath(dirname(file), path)), '\\' => '/')
     ispath(joinpath(ROOT, full)) || error("$file links to $target, which does not exist")
-    page = findfirst(p -> p.first == full, PAGES)
+    page = findfirst(entry -> entry.first == full, PAGES)
     # Pictures are copied to the website.
     startswith(full, "docs/images/") && return replace(full, "docs/" => "")
     page === nothing && return "https://$REPOSITORY/blob/main/$full"
-    here = PAGES[findfirst(p -> p.first == file, PAGES)].second
+    here = PAGES[findfirst(entry -> entry.first == file, PAGES)].second
     there = PAGES[page].second
     link = here == there ? "" :
            replace(relpath(there, isempty(dirname(here)) ? "." : dirname(here)), '\\' =>
@@ -65,10 +65,10 @@ function website_link(target, file)
 end
 
 function copy_page(file, page)
-    in_code = false
+    inCode = false
     lines = map(lines_of(file)) do line
-        startswith(strip(line), "```") && (in_code = !in_code)
-        in_code && return line
+        startswith(strip(line), "```") && (inCode = !inCode)
+        inCode && return line
         return replace(line, r"\]\(([^)\s]+)\)" =>
             found -> "](" * website_link(found[3:(end - 1)], file) * ")")
     end
@@ -78,7 +78,7 @@ function copy_page(file, page)
 end
 
 cp(joinpath(@__DIR__, "images"), joinpath(mkpath(SOURCE), "images"); force = true)
-foreach(p -> copy_page(p...), PAGES)
+foreach(entry -> copy_page(entry...), PAGES)
 write(
     joinpath(SOURCE, "reference.md"), """
   # Functions and types

@@ -36,7 +36,7 @@ function levelAt(path) {
   for (const name of path) level = level.blocks.find(b => b.name === name);
   return level;
 }
-export const prefixOf = path => path.map(name => name + "/").join("");
+const prefixOf = path => path.map(name => name + "/").join("");
 export const fullName = name => prefixOf(app.path) + name;
 export const isSubsystem = block => block.type === "Subsystem";
 export const isReference = block => block.type === "ModelReference";      // a model in another file
@@ -243,7 +243,7 @@ export const usesOfVariables = block => Object.entries(block)
   .flatMap(([key, value]) => key === "variables" && isReference(block) ? Object.values(value ?? {}) : [value])
   .filter(value => typeof value?.param === "string" || typeof value?.expr === "string");
 // The names in one of these. In an expression, a name before a bracket is a function.
-export const namesIn = value => value.param !== undefined ? [value.param] : value.expr.match(/(?<![\p{L}\p{N}_.])[\p{L}_][\p{L}\p{N}_]*(?!\s*\(|[\p{L}\p{N}_])/gu) ?? [];
+const namesIn = value => value.param !== undefined ? [value.param] : value.expr.match(/(?<![\p{L}\p{N}_.])[\p{L}_][\p{L}\p{N}_]*(?!\s*\(|[\p{L}\p{N}_])/gu) ?? [];
 
 // The workspace variables this model uses. Its own variables come first.
 export function usedFromWorkspace() {
@@ -253,7 +253,7 @@ export function usedFromWorkspace() {
 
 // ---- Changes to the model ----
 
-export function freeName(wanted, taken = new Set(app.doc.blocks.map(b => b.name))) {
+function freeName(wanted, taken = new Set(app.doc.blocks.map(b => b.name))) {
   if (!taken.has(wanted)) return wanted;
   const stem = wanted.replace(/\d+$/, "") || "block";
   let k = 2;

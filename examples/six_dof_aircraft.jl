@@ -56,29 +56,30 @@ println("\nIn the turn, the heading changes by ", round(rad2deg(turning); digits
 
 # ---- Linearise, and look at the stability ----
 
-function modes(sys)
+function modes(system)
     println("Pole                  Time constant (s)   Period (s)   Damping")
     println("───────────────────   ─────────────────   ──────────   ───────")
-    for p in sort(sys.poles; by = abs)
-        imag(p) < 0 && continue                             # one of each pair
+    for eigenvalue in sort(system.poles; by = abs)
+        imag(eigenvalue) < 0 && continue                             # one of each pair
         short(v) = string(round(v; sigdigits = 3))
-        single = imag(p) == 0
-        pole = single ? short(real(p)) : "$(short(real(p))) ± $(short(imag(p)))i"
-        println(rpad(pole, 19), lpad(single ? short(-1 / real(p)) : "", 20),
-            lpad(single ? "" : short(2pi / imag(p)), 13),
-            lpad(single ? "" : short(-real(p) / abs(p)), 10))
+        single = imag(eigenvalue) == 0
+        pole = single ? short(real(eigenvalue)) :
+               "$(short(real(eigenvalue))) ± $(short(imag(eigenvalue)))i"
+        println(rpad(pole, 19), lpad(single ? short(-1 / real(eigenvalue)) : "", 20),
+            lpad(single ? "" : short(2pi / imag(eigenvalue)), 13),
+            lpad(single ? "" : short(-real(eigenvalue) / abs(eigenvalue)), 10))
     end
 end
 
-sys = linearise(file, level)                                # between the points marked in the model
+system = linearise(file, level)                                # between the points marked in the model
 println("\nStraight and level: spiral, phugoid, Dutch roll, short period and roll\n")
-modes(sys)
+modes(system)
 println("\nIn the turn\n")
 modes(linearise(file, turn))
 
-bode = frequency_response(sys)
-elevator, pitch = findfirst(==("elevator.out"), sys.inputs),
-findfirst(==("aircraft.pitch"), sys.outputs)
+bode = frequency_response(system)
+elevator, pitch = findfirst(==("elevator.out"), system.inputs),
+findfirst(==("aircraft.pitch"), system.outputs)
 peak = argmax(bode.magnitude[:, pitch, elevator])
 println("\nThe pitch angle reacts most to the elevator at ",
     round(bode.frequency[peak]; digits = 3), " rad/s, the phugoid")

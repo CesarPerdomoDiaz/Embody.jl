@@ -5,39 +5,39 @@ using SimulationLink: inports, LIBRARY, parse_document, format_document, build_m
                       document
 
 function pid_like()
-    m = Model("everything \"quoted\"")
-    add!(m, "ref", Step(time = 0.5, after = 2))
-    add!(m, "wave", Sine(amplitude = 0.1, frequency = 7))
-    add!(m, "err", Sum("+-+"))
-    add!(m, "k", Gain(5))
-    add!(m, "sat", Saturation(-Inf, 4))
-    add!(m, "tf", TransferFunction([1], [0.5, 1]))
-    add!(m, "ss", StateSpace([0 1; -4 -1], [0, 1], [1 0]; x0 = [1, 2]))
-    add!(m, "ss_wide", StateSpace([0 0; 0 0], [1 0 0; 0 0 1], [0 0], [1 2 3]))
-    add!(m, "ss_default", StateSpace(-1, 1, 1))
-    add!(m, "hold", ZeroOrderHold(0.01))
-    add!(m, "delay", UnitDelay(1 // 3; x0 = [1, 2, 3]))
-    add!(m, "mux", Mux(2))
-    add!(m, "mat", Gain([1 2; 3 4; 5 6]))
-    add!(m, "x", Integrator([1, 2, 3]))
-    add!(m, "split", Demux((2,), ()))
-    add!(m, "bias", Constant(3))
-    add!(m, "ratio", Product("*/"))
-    add!(m, "scope", Scope(size = (3,)))
-    for c in ("ref.out" => "err.in1", "tf.out" => "err.in2", "wave.out" => "err.in3",
+    model = Model("everything \"quoted\"")
+    add!(model, "ref", Step(time = 0.5, after = 2))
+    add!(model, "wave", Sine(amplitude = 0.1, frequency = 7))
+    add!(model, "err", Sum("+-+"))
+    add!(model, "k", Gain(5))
+    add!(model, "sat", Saturation(-Inf, 4))
+    add!(model, "tf", TransferFunction([1], [0.5, 1]))
+    add!(model, "ss", StateSpace([0 1; -4 -1], [0, 1], [1 0]; x0 = [1, 2]))
+    add!(model, "ss_wide", StateSpace([0 0; 0 0], [1 0 0; 0 0 1], [0 0], [1 2 3]))
+    add!(model, "ss_default", StateSpace(-1, 1, 1))
+    add!(model, "hold", ZeroOrderHold(0.01))
+    add!(model, "delay", UnitDelay(1 // 3; x0 = [1, 2, 3]))
+    add!(model, "mux", Mux(2))
+    add!(model, "mat", Gain([1 2; 3 4; 5 6]))
+    add!(model, "x", Integrator([1, 2, 3]))
+    add!(model, "split", Demux((2,), ()))
+    add!(model, "bias", Constant(3))
+    add!(model, "ratio", Product("*/"))
+    add!(model, "scope", Scope(size = (3,)))
+    for connection in ("ref.out" => "err.in1", "tf.out" => "err.in2", "wave.out" => "err.in3",
         "err.out" => "k.in", "k.out" => "sat.in", "sat.out" => "tf.in",
         "tf.out" => "mux.in1", "ref.out" => "mux.in2", "mux.out" => "mat.in",
         "mat.out" => "x.in", "x.out" => "split.in", "x.out" => "scope.in",
         "ref.out" => "ss.in", "x.out" => "ss_wide.in", "ref.out" => "ss_default.in",
         "wave.out" => "hold.in", "x.out" => "delay.in",
         "split.out2" => "ratio.in1", "bias.out" => "ratio.in2")
-        connect!(m, c)
+        connect!(model, connection)
     end
-    return m
+    return model
 end
 
 # Every other type of block, with settings that are not the defaults.
-function many_blocks!(m)
+function many_blocks!(model)
     inner = Model("inner")
     add!(inner, "u", Inport(size = (3,)))
     add!(inner, "g", Gain(2; size = (3,)))
@@ -89,28 +89,30 @@ function many_blocks!(m)
         "udp_in" => UDPReceive(5872; format = "float32", x0 = [1, 2, 3], period = 0.05),
         "fg" => FlightGear(47, 8; port = 5873), "fg_in" => FlightGearControls(5874)]
     scalar, vector = "clock.out", "x.out"
-    foreach(b -> add!(m, b...), blocks)
-    connect!(m, "make.bus" => "take.bus")
-    connect!(m, "make.bus" => "take2.bus")
-    for (name, _) in blocks, p in inports(m.blocks[m.numbers[name]])
+    foreach(b -> add!(model, b...), blocks)
+    connect!(model, "make.bus" => "take.bus")
+    connect!(model, "make.bus" => "take2.bus")
+    for (name, _) in blocks, problem in inports(model.blocks[model.numbers[name]])
 
-        p.name == :bus || connect!(m, (p.size == () ? scalar : vector) => "$name.$(p.name)")
+        problem.name == :bus || connect!(model, (problem.size == () ? scalar :
+                         vector) => "$name.$(problem.name)")
     end
-    return m
+    return model
 end
 
 @testset "a saved model gives identical results" begin
-    m = many_blocks!(pid_like())
+    model = many_blocks!(pid_like())
     # An ArduPilot block waits for ArduPilot.
-    @test Set(typeof(b).name.wrapper for (level, _) in SimulationLink.all_levels(m)
+    @test Set(typeof(b).name.wrapper for (level, _) in SimulationLink.all_levels(model)
     for b in level.blocks) == setdiff(Set(t.type for t in LIBRARY), [ArduPilot])
     path = joinpath(mktempdir(), "model.toml")
-    save_model(path, m)
+    save_model(path, model)
     copy = load_model(path)
-    @test (copy.name, copy.names, copy.sources) == (m.name, m.names, m.sources)
-    inner(m) = m.blocks[m.numbers["inside"]].model
-    @test (inner(copy).names, inner(copy).sources) == (inner(m).names, inner(m).sources)
-    a, b = simulate(m; stop = 2), simulate(copy; stop = 2)
+    @test (copy.name, copy.names, copy.sources) == (model.name, model.names, model.sources)
+    inner(model) = model.blocks[model.numbers["inside"]].model
+    @test (inner(copy).names, inner(copy).sources) ==
+          (inner(model).names, inner(model).sources)
+    a, b = simulate(model; stop = 2), simulate(copy; stop = 2)
     @test a.time == b.time && isequal(a.values, b.values) && keys(a) == keys(b)
 
     # Saving again changes nothing, so files stay stable in Git.
@@ -165,8 +167,8 @@ end
     workspace = Module(:Workspace)
     set(code) = Core.eval(workspace, Meta.parse(code))
     path = joinpath(mktempdir(), "m.toml")
-    gain_of(setting; kw...) = (
-        write(path, gain(setting)); load_model(path, workspace; kw...).blocks[1].k)
+    gain_of(setting; options...) = (
+        write(path, gain(setting)); load_model(path, workspace; options...).blocks[1].k)
 
     set("K = 5")
     set("A = [1 2; 3 4]")
@@ -191,9 +193,9 @@ end
         (write(path, gain("k = { param = \"K\" }\n")); path), nothing)
 
     # A model keeps its values when the workspace array changes.
-    m = (write(path, gain("k = { param = \"A\" }\n")); load_model(path, workspace))
+    model = (write(path, gain("k = { param = \"A\" }\n")); load_model(path, workspace))
     set("A[1, 1] = 100")
-    @test m.blocks[1].k[1, 1] == 1
+    @test model.blocks[1].k[1, 1] == 1
 end
 
 @testset "Julia functions" begin
@@ -205,9 +207,9 @@ end
     @test_throws "no function `mine`" get("mine")
     Core.eval(workspace, :(mine(u) = 3u))
     Core.eval(workspace, :(number = 3))
-    m = Base.invokelatest(get, "mine")
-    @test Base.invokelatest(m.blocks[1].f, 2) == 6
-    save_model(path, m)
+    model = Base.invokelatest(get, "mine")
+    @test Base.invokelatest(model.blocks[1].f, 2) == 6
+    save_model(path, model)
     @test occursin("function = \"mine\"", read(path, String))
     @test_throws "is not a function" get("number")
     # A file cannot reach functions nobody wrote for a model.
@@ -249,7 +251,8 @@ end
           merge(parse_document(text), Dict("name" => "untitled"))
     _, problems = build_model(parse_document(replace(
         text, "type = \"Gain\"" => "type = \"Gian\"", "u.out" => "v.out")))
-    @test [(p.block, p.connection, p.level) for p in problems] == [("s/g", nothing, "s/")]
+    @test [(problem.block, problem.connection, problem.level) for problem in problems] ==
+          [("s/g", nothing, "s/")]
 end
 
 @testset "mistakes are explained" begin
@@ -269,13 +272,13 @@ end
                                      "[[blocks]]\nname=\"m\"\ntype=\"Mux\"\ninputs=1000000000\n")
 
     # Everything wrong is listed at once.
-    e = try
+    err = try
         load(gain("k = true\n") * "[[blocks]]\nname=\"g\"\ntype=\"Scope\"\n" *
              "[[connections]]\nfrom=\"a.out\"\nto=\"b.in\"\n")
-    catch e
-        e
+    catch err
+        err
     end
-    @test occursin("got true", e.msg) && occursin("no block named `a`", e.msg)
+    @test occursin("got true", err.msg) && occursin("no block named `a`", err.msg)
 end
 
 @testset "a connection to a broken block is not a second mistake" begin
@@ -288,9 +291,9 @@ end
 struct Unregistered <: AbstractBlock end
 
 @testset "registering blocks" begin
-    m = Model("m")
-    add!(m, "u", Unregistered())
-    @test_throws "see `register_block!`" document(m)
+    model = Model("m")
+    add!(model, "u", Unregistered())
+    @test_throws "see `register_block!`" document(model)
     @test_throws "already registered" register_block!(
         Gain; category = "", summary = "", build = Gain, values = b -> ())
     @test_throws "cannot be called `type`" Setting("type", :number, 1, "")

@@ -33,30 +33,30 @@ end
 outports(::SignalGenerator) = (Port(:out),)
 
 # How far into a cycle it is, from 0 to 1. Each wave has its corners at 0 and `high_part`.
-function cycle_part(b::SignalGenerator, t)
-    early = b.wave === :triangle ? 0.25 : b.wave === :sawtooth ? 0.5 : 0.0
-    return mod(b.frequency * t + early, 1.0)
+function cycle_part(block::SignalGenerator, t)
+    early = block.wave === :triangle ? 0.25 : block.wave === :sawtooth ? 0.5 : 0.0
+    return mod(block.frequency * t + early, 1.0)
 end
-high_part(b::SignalGenerator) = b.wave === :square ? b.width : 0.5
+high_part(block::SignalGenerator) = block.wave === :square ? block.width : 0.5
 
-function outputs!(y, b::SignalGenerator, x, z, u, t)
-    p = cycle_part(b, t)
-    shape = b.wave === :sine ? sinpi(2p) :
-            b.wave === :square ? (p < b.width ? 1.0 : -1.0) :
-            b.wave === :triangle ? 1 - 4 * abs(p - 0.5) : 2p - 1
-    y[1][] = b.bias + b.amplitude * shape
+function outputs!(y, block::SignalGenerator, x, z, u, t)
+    part = cycle_part(block, t)
+    shape = block.wave === :sine ? sinpi(2part) :
+            block.wave === :square ? (part < block.width ? 1.0 : -1.0) :
+            block.wave === :triangle ? 1 - 4 * abs(part - 0.5) : 2part - 1
+    y[1][] = block.bias + block.amplitude * shape
     return nothing
 end
 
-condition_count(b::SignalGenerator) = b.wave === :sine ? 0 : 1
-function conditions!(on, b::SignalGenerator, x, z, u, t)
-    b.wave === :sine || (on[1] = cycle_part(b, t) < high_part(b))
+condition_count(block::SignalGenerator) = block.wave === :sine ? 0 : 1
+function conditions!(on, block::SignalGenerator, x, z, u, t)
+    block.wave === :sine || (on[1] = cycle_part(block, t) < high_part(block))
     return nothing
 end
 # Short enough to meet every corner.
-function largest_step(b::SignalGenerator)
-    share = b.wave === :sine ? 0.1 : min(high_part(b), 1 - high_part(b)) / 2
-    return share / b.frequency
+function largest_step(block::SignalGenerator)
+    share = block.wave === :sine ? 0.1 : min(high_part(block), 1 - high_part(block)) / 2
+    return share / block.frequency
 end
 
 """
@@ -90,32 +90,32 @@ struct Noise{N} <: AbstractBlock
 end
 const NOISES = ["normal", "uniform"]
 
-outports(b::Noise) = (Port(:out; size = b.size),)
-sample_time(b::Noise) = b.rate
+outports(block::Noise) = (Port(:out; size = block.size),)
+sample_time(block::Noise) = block.rate
 
 # The state is that of the random numbers, in pieces that fit a Float64 exactly, and then the output.
 const NOISE_PARTS = 4
-function draw!(z, b::Noise, generator)
-    for k in 1:prod(b.size)
-        shape = b.uniform ? sqrt(12) * (rand(generator) - 0.5) : randn(generator)
-        z[NOISE_PARTS + k] = b.mean + b.deviation * shape
+function draw!(z, block::Noise, generator)
+    for k in 1:prod(block.size)
+        shape = block.uniform ? sqrt(12) * (rand(generator) - 0.5) : randn(generator)
+        z[NOISE_PARTS + k] = block.mean + block.deviation * shape
     end
     for k in 1:NOISE_PARTS
         z[k] = (generator.state >> (32 * (k - 1))) % UInt32
     end
     return z
 end
-function initial_discrete(b::Noise)
-    draw!(zeros(NOISE_PARTS + prod(b.size)), b, StableRNG(b.seed))
+function initial_discrete(block::Noise)
+    draw!(zeros(NOISE_PARTS + prod(block.size)), block, StableRNG(block.seed))
 end
 main_states(::Noise) = 0
-function outputs!(y, b::Noise, x, z, u, t)
-    (copyto!(y[1], 1, z, NOISE_PARTS + 1, prod(b.size)); nothing)
+function outputs!(y, block::Noise, x, z, u, t)
+    (copyto!(y[1], 1, z, NOISE_PARTS + 1, prod(block.size)); nothing)
 end
-function update!(znext, b::Noise, x, z, u, t)
+function update!(znext, block::Noise, x, z, u, t)
     generator = StableRNG(0)
     generator.state = sum(k -> UInt128(z[k]) << (32 * (k - 1)), 1:NOISE_PARTS)
-    draw!(znext, b, generator)
+    draw!(znext, block, generator)
     return nothing
 end
 
@@ -137,16 +137,16 @@ struct Quantiser{N} <: AbstractBlock
         return new{N}(interval, size)
     end
 end
-inports(b::Quantiser) = (Port(:in; size = b.size),)
-outports(b::Quantiser) = (Port(:out; size = b.size),)
-function outputs!(y, b::Quantiser, x, z, u, t)
-    (y[1] .= b.interval .* round.(u[1] ./ b.interval); nothing)
+inports(block::Quantiser) = (Port(:in; size = block.size),)
+outports(block::Quantiser) = (Port(:out; size = block.size),)
+function outputs!(y, block::Quantiser, x, z, u, t)
+    (y[1] .= block.interval .* round.(u[1] ./ block.interval); nothing)
 end
-condition_count(b::Quantiser) = prod(b.size)
-function conditions!(on, b::Quantiser, x, z, u, t)
-    foreach(k -> on[k] = isodd(finite_or_zero(round(u[1][k] / b.interval))), eachindex(on))
+condition_count(block::Quantiser) = prod(block.size)
+function conditions!(on, block::Quantiser, x, z, u, t)
+    foreach(k -> on[k] = isodd(finite_or_zero(round(u[1][k] / block.interval))), eachindex(on))
 end
-finite_or_zero(v) = isfinite(v) ? v : zero(v)
+finite_or_zero(value) = isfinite(value) ? value : zero(value)
 
 """
     Relay(on_point = 1.0, off_point = 0.0; on_value = 1.0, off_value = 0.0, size = ())
@@ -163,29 +163,29 @@ struct Relay{N} <: AbstractBlock
     off_value::Float64
     size::Dims{N}
 
-    function Relay(on_point::Real = 1.0, off_point::Real = 0.0; on_value::Real = 1.0,
+    function Relay(onPoint::Real = 1.0, offPoint::Real = 0.0; on_value::Real = 1.0,
             off_value::Real = 0.0, size::Dims{N} = ()) where {N}
-        off_point < on_point || throw(ArgumentError(
-            "the switch-off point must be below the switch-on point; got $off_point and $on_point"))
-        return new{N}(on_point, off_point, on_value, off_value, size)
+        offPoint < onPoint || throw(ArgumentError(
+            "the switch-off point must be below the switch-on point; got $offPoint and $onPoint"))
+        return new{N}(onPoint, offPoint, on_value, off_value, size)
     end
 end
-inports(b::Relay) = (Port(:in; size = b.size),)
-outports(b::Relay) = (Port(:out; size = b.size),)
-relay_value(b, on) = on ? b.on_value : b.off_value
+inports(block::Relay) = (Port(:in; size = block.size),)
+outports(block::Relay) = (Port(:out; size = block.size),)
+relay_value(block, on) = on ? block.on_value : block.off_value
 
 # Whether each element is on is a continuous state that only events change.
-initial_continuous(b::Relay) = zeros(prod(b.size))
-function start!(x, z, b::Relay, u, t)
-    (foreach(k -> x[k] = u[1][k] >= b.on_point, eachindex(x)); nothing)
+initial_continuous(block::Relay) = zeros(prod(block.size))
+function start!(x, z, block::Relay, u, t)
+    (foreach(k -> x[k] = u[1][k] >= block.on_point, eachindex(x)); nothing)
 end
-function outputs!(y, b::Relay, x, z, u, t)
-    (foreach(k -> y[1][k] = relay_value(b, x[k] > 0.5), eachindex(x)); nothing)
+function outputs!(y, block::Relay, x, z, u, t)
+    (foreach(k -> y[1][k] = relay_value(block, x[k] > 0.5), eachindex(x)); nothing)
 end
-condition_count(b::Relay) = 2 * prod(b.size)
-function conditions!(on, b::Relay, x, z, u, t)
+condition_count(block::Relay) = 2 * prod(block.size)
+function conditions!(on, block::Relay, x, z, u, t)
     for k in eachindex(x)
-        on[2k - 1], on[2k] = u[1][k] >= b.on_point, u[1][k] <= b.off_point
+        on[2k - 1], on[2k] = u[1][k] >= block.on_point, u[1][k] <= block.off_point
     end
 end
 event!(x, ::Relay, k, on, z, u, t) = (on && (x[(k + 1) ÷ 2] = isodd(k)); nothing)
@@ -209,49 +209,49 @@ struct Backlash{N} <: AbstractBlock
         return new{N}(width, size)
     end
 end
-inports(b::Backlash) = (Port(:in; size = b.size),)
-outports(b::Backlash) = (Port(:out; size = b.size),)
+inports(block::Backlash) = (Port(:in; size = block.size),)
+outports(block::Backlash) = (Port(:out; size = block.size),)
 
 # Memory, for each element: its output, and whether it was being pushed.
-initial_discrete(b::Backlash) = zeros(2 * prod(b.size))
-function start!(x, z, b::Backlash, u, t)
-    foreach(k -> (z[2k - 1], z[2k]) = (u[1][k], 0), 1:prod(b.size))
+initial_discrete(block::Backlash) = zeros(2 * prod(block.size))
+function start!(x, z, block::Backlash, u, t)
+    foreach(k -> (z[2k - 1], z[2k]) = (u[1][k], 0), 1:prod(block.size))
 end
-function pushed_to(b::Backlash, z, k, u)
-    clamp(z[2k - 1], u[1][k] - b.width / 2, u[1][k] + b.width / 2)
+function pushed_to(block::Backlash, z, k, u)
+    clamp(z[2k - 1], u[1][k] - block.width / 2, u[1][k] + block.width / 2)
 end
-function outputs!(y, b::Backlash, x, z, u, t)
-    (foreach(k -> y[1][k] = pushed_to(b, z, k, u), 1:prod(b.size)); nothing)
+function outputs!(y, block::Backlash, x, z, u, t)
+    (foreach(k -> y[1][k] = pushed_to(block, z, k, u), 1:prod(block.size)); nothing)
 end
-condition_count(b::Backlash) = prod(b.size)
-function is_pushed(b::Backlash, z, k, u)
-    y, low, high = z[2k - 1], u[1][k] - b.width / 2, u[1][k] + b.width / 2
+condition_count(block::Backlash) = prod(block.size)
+function is_pushed(block::Backlash, z, k, u)
+    y, low, high = z[2k - 1], u[1][k] - block.width / 2, u[1][k] + block.width / 2
     return low <= y <= high ? z[2k] > 0 && (y == low || y == high) : true
 end
-function conditions!(on, b::Backlash, x, z, u, t)
-    (foreach(k -> on[k] = is_pushed(b, z, k, u), eachindex(on)); nothing)
+function conditions!(on, block::Backlash, x, z, u, t)
+    (foreach(k -> on[k] = is_pushed(block, z, k, u), eachindex(on)); nothing)
 end
-function accept!(z, b::Backlash, x, u, t)
-    for k in 1:prod(b.size)
-        pushed = is_pushed(b, z, k, u)
-        z[2k - 1], z[2k] = pushed_to(b, z, k, u), pushed
+function accept!(z, block::Backlash, x, u, t)
+    for k in 1:prod(block.size)
+        pushed = is_pushed(block, z, k, u)
+        z[2k - 1], z[2k] = pushed_to(block, z, k, u), pushed
     end
 end
 
 # ---- Forms without memory, for trimming and linearising ----
 
-linear_form(b::Union{Quantiser, Backlash}) = Gain(1; b.size)
+linear_form(block::Union{Quantiser, Backlash}) = Gain(1; block.size)
 
 # A relay as it would start.
 struct RelayStart{N} <: AbstractBlock
     relay::Relay{N}
 end
-linear_form(b::Relay) = RelayStart(b)
-inports(b::RelayStart) = inports(b.relay)
-outports(b::RelayStart) = outports(b.relay)
-function outputs!(y, b::RelayStart, x, z, u, t)
-    (y[1] .= relay_value.(Ref(b.relay), u[1] .>= b.relay.on_point); nothing)
+linear_form(block::Relay) = RelayStart(block)
+inports(block::RelayStart) = inports(block.relay)
+outports(block::RelayStart) = outports(block.relay)
+function outputs!(y, block::RelayStart, x, z, u, t)
+    (y[1] .= relay_value.(Ref(block.relay), u[1] .>= block.relay.on_point); nothing)
 end
 
 keep_state(::Union{Quantiser, Backlash, Relay}, x, z, y, u) = Float64[], Float64[]
-restore_state!(x, z, ::Union{Quantiser, Backlash, Relay}, saved_x, saved_z, t) = nothing     # `start!` does this
+restore_state!(x, z, ::Union{Quantiser, Backlash, Relay}, savedX, savedZ, t) = nothing     # `start!` does this

@@ -4,40 +4,43 @@ struct UnreadableInput{N} <: AbstractArray{Float64, N}
     block::String
 end
 
-Base.size(a::UnreadableInput) = a.port.size
-function Base.getindex(a::UnreadableInput, ::Int...)
+Base.size(input::UnreadableInput) = input.port.size
+function Base.getindex(input::UnreadableInput, ::Int...)
     throw(ArgumentError(
-        "$(a.block): `outputs!` reads input `$(a.port.name)`, but `feedthrough` says it does not"))
+        "$(input.block): `outputs!` reads input `$(input.port.name)`, but `feedthrough` says it does not"))
 end
 
-block_problem(b::AbstractBlock, msg) = throw(ArgumentError("$(nameof(typeof(b))): $msg"))
+function block_problem(block::AbstractBlock, msg)
+    throw(ArgumentError("$(nameof(typeof(block))): $msg"))
+end
 
 # Checks what a block declares, without running its behaviour.
-function check_structure(b::AbstractBlock)
-    ins, outs = inports(b), outports(b)
+function check_structure(block::AbstractBlock)
+    ins, outs = inports(block), outports(block)
     for (kind, ports) in (("input", ins), ("output", outs))
         ports isa Tuple{Vararg{Port}} ||
-            block_problem(b, "$kind ports must be a tuple of `Port`")
-        allunique(map(p -> p.name, ports)) ||
-            block_problem(b, "$kind port names must be unique")
+            block_problem(block, "$kind ports must be a tuple of `Port`")
+        allunique(map(port -> port.name, ports)) ||
+            block_problem(block, "$kind port names must be unique")
     end
 
-    ft = feedthrough(b)
-    ft isa Tuple{Vararg{Bool}} && length(ft) == length(ins) ||
-        block_problem(b, "`feedthrough` must be a tuple with one Bool per input")
+    direct = feedthrough(block)
+    direct isa Tuple{Vararg{Bool}} && length(direct) == length(ins) ||
+        block_problem(block, "`feedthrough` must be a tuple with one Bool per input")
 
-    x, z = initial_continuous(b), initial_discrete(b)
-    x isa AbstractVector || block_problem(b, "`initial_continuous` must return a vector")
-    z isa AbstractVector || block_problem(b, "`initial_discrete` must return a vector")
+    x, z = initial_continuous(block), initial_discrete(block)
+    x isa AbstractVector ||
+        block_problem(block, "`initial_continuous` must return a vector")
+    z isa AbstractVector || block_problem(block, "`initial_discrete` must return a vector")
 
-    all(t -> t isa Real && isfinite(t), switch_times(b)) ||
-        block_problem(b, "`switch_times` must be finite numbers")
+    all(t -> t isa Real && isfinite(t), switch_times(block)) ||
+        block_problem(block, "`switch_times` must be finite numbers")
 
-    st = sample_time(b)
-    st isa SampleTime ||
-        block_problem(b, "`sample_time` must be `Continuous()`, `Periodic(period)` or `Triggered()`")
-    st isa Continuous || isempty(x) ||
-        block_problem(b, "a sampled block cannot have continuous states")
+    rate = sample_time(block)
+    rate isa SampleTime ||
+        block_problem(block, "`sample_time` must be `Continuous()`, `Periodic(period)` or `Triggered()`")
+    rate isa Continuous || isempty(x) ||
+        block_problem(block, "a sampled block cannot have continuous states")
     return nothing
 end
 
@@ -50,20 +53,20 @@ Check that `block` follows the block interface, and return `true`. Throws an
 The functions are called once, at the initial state with all inputs zero, so
 problems that appear only under other conditions are not detected.
 """
-function check_block(b::AbstractBlock)
-    check_structure(b)
-    ins, x, z = inports(b), initial_continuous(b), initial_discrete(b)
-    u = map(p -> zeros(p.size), ins)
-    guarded = map(ins, u, feedthrough(b)) do p, a, reads
-        reads ? a : UnreadableInput(p, string(nameof(typeof(b))))
+function check_block(block::AbstractBlock)
+    check_structure(block)
+    ins, x, z = inports(block), initial_continuous(block), initial_discrete(block)
+    u = map(port -> zeros(port.size), ins)
+    guarded = map(ins, u, feedthrough(block)) do port, input, reads
+        reads ? input : UnreadableInput(port, string(nameof(typeof(block))))
     end
-    start!(x, z, b, guarded, 0.0)
-    outputs!(map(p -> zeros(p.size), outports(b)), b, x, z, guarded, 0.0)
-    on = fill(false, condition_count(b))
-    conditions!(on, b, x, z, u, 0.0)
-    foreach(k -> event!(copy(x), b, k, on[k], z, u, 0.0), eachindex(on))
-    derivatives!(zero(x), b, x, z, u, 0.0)
-    update!(zero(z), b, x, z, u, 0.0)
-    sample_time(b) isa Continuous && accept!(z, b, x, u, 0.0)
+    start!(x, z, block, guarded, 0.0)
+    outputs!(map(port -> zeros(port.size), outports(block)), block, x, z, guarded, 0.0)
+    on = fill(false, condition_count(block))
+    conditions!(on, block, x, z, u, 0.0)
+    foreach(k -> event!(copy(x), block, k, on[k], z, u, 0.0), eachindex(on))
+    derivatives!(zero(x), block, x, z, u, 0.0)
+    update!(zero(z), block, x, z, u, 0.0)
+    sample_time(block) isa Continuous && accept!(z, block, x, u, 0.0)
     return true
 end

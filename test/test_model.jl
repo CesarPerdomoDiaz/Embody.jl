@@ -7,88 +7,89 @@ struct Ports <: AbstractBlock
     ins::Tuple
     outs::Tuple
 end
-SimulationLink.inports(b::Ports) = b.ins
-SimulationLink.outports(b::Ports) = b.outs
+SimulationLink.inports(block::Ports) = block.ins
+SimulationLink.outports(block::Ports) = block.outs
 
-source(; kw...) = Ports((), (Port(:out; kw...),))
-sink(; kw...) = Ports((Port(:in; kw...),), ())
+source(; options...) = Ports((), (Port(:out; options...),))
+sink(; options...) = Ports((Port(:in; options...),), ())
 
 function example()
-    m = Model("example")
-    add!(m, "source", Constant(3))
-    add!(m, "gain", Gain(2))
-    add!(m, "speed", Integrator())
-    return m
+    model = Model("example")
+    add!(model, "source", Constant(3))
+    add!(model, "gain", Gain(2))
+    add!(model, "speed", Integrator())
+    return model
 end
 
 function pair(from, to)
-    m = Model("pair")
-    add!(m, "a", from)
-    add!(m, "b", to)
-    return m
+    model = Model("pair")
+    add!(model, "a", from)
+    add!(model, "b", to)
+    return model
 end
 
 @testset "a complete model" begin
-    m = example()
-    @test connect!(m, "source.out" => "gain.in") === m
-    connect!(m, "gain.out" => "speed.in")
-    @test check_model(m)
-    @test m.names == ["source", "gain", "speed"]
-    @test m.sources == Dict((2, 1) => (1, 1), (3, 1) => (2, 1))
-    @test sprint(show, m) == "Model(\"example\") with 3 block(s) and 2 connection(s)"
+    model = example()
+    @test connect!(model, "source.out" => "gain.in") === model
+    connect!(model, "gain.out" => "speed.in")
+    @test check_model(model)
+    @test model.names == ["source", "gain", "speed"]
+    @test model.sources == Dict((2, 1) => (1, 1), (3, 1) => (2, 1))
+    @test sprint(show, model) == "Model(\"example\") with 3 block(s) and 2 connection(s)"
     @test check_model(Model("empty"))
 end
 
 @testset "fan-out and feedback" begin
-    m = example()
-    connect!(m, "source.out" => "gain.in")
-    connect!(m, "source.out" => "speed.in")
-    @test check_model(m)
+    model = example()
+    connect!(model, "source.out" => "gain.in")
+    connect!(model, "source.out" => "speed.in")
+    @test check_model(model)
 
-    m = Model("feedback")
-    add!(m, "x", Integrator(1))
-    connect!(m, "x.out" => "x.in")
-    @test check_model(m)
+    model = Model("feedback")
+    add!(model, "x", Integrator(1))
+    connect!(model, "x.out" => "x.in")
+    @test check_model(model)
 end
 
 @testset "ports are told apart" begin
-    m = pair(Ports((), (Port(:p), Port(:q))), Ports((Port(:r), Port(:s)), ()))
-    connect!(m, "a.q" => "b.r")
-    connect!(m, "a.p" => "b.s")
-    @test m.sources == Dict((2, 1) => (1, 2), (2, 2) => (1, 1))
+    model = pair(Ports((), (Port(:p), Port(:q))), Ports((Port(:r), Port(:s)), ()))
+    connect!(model, "a.q" => "b.r")
+    connect!(model, "a.p" => "b.s")
+    @test model.sources == Dict((2, 1) => (1, 2), (2, 2) => (1, 1))
 end
 
 @testset "block names" begin
-    m = example()
-    add!(m, "θ_dot", Gain(1))
-    @test_throws "already has a block named `gain`" add!(m, "gain", Gain(1))
+    model = example()
+    add!(model, "θ_dot", Gain(1))
+    @test_throws "already has a block named `gain`" add!(model, "gain", Gain(1))
     for bad in ("", "a.b", "a/b", "a b", "1a")
-        @test_throws "invalid block name" add!(m, bad, Gain(1))
+        @test_throws "invalid block name" add!(model, bad, Gain(1))
     end
-    @test length(m.blocks) == 4
+    @test length(model.blocks) == 4
 end
 
 @testset "malformed blocks are rejected" begin
-    m = Model("bad")
-    @test_throws "unique" add!(m, "b", Ports((Port(:in), Port(:in)), ()))
-    @test isempty(m.blocks) && isempty(m.names) && isempty(m.numbers)
+    model = Model("bad")
+    @test_throws "unique" add!(model, "b", Ports((Port(:in), Port(:in)), ()))
+    @test isempty(model.blocks) && isempty(model.names) && isempty(model.numbers)
 end
 
 @testset "bad connections" begin
-    m = example()
-    connect!(m, "source.out" => "gain.in")
-    before = copy(m.sources)
-    @test_throws "no block named `gian`; it has `source`, `gain`, `speed`" connect!(m, "gian.out" => "speed.in")
-    @test_throws "no input named `input`; it has `in`" connect!(m, "gain.out" => "speed.input")
-    @test_throws "no output named `x`; it has `out`" connect!(m, "gain.x" => "speed.in")
-    @test_throws "it has no inputs" connect!(m, "gain.out" => "source.in")
-    @test_throws "`speed.in` is an input, but an output is needed" connect!(m, "speed.in" => "gain.out")
-    @test_throws "`speed.out` is an output, but an input is needed" connect!(m, "gain.out" => "speed.out")
-    @test_throws "already driven by `source.out`" connect!(m, "speed.out" => "gain.in")
+    model = example()
+    connect!(model, "source.out" => "gain.in")
+    before = copy(model.sources)
+    @test_throws "no block named `gian`; it has `source`, `gain`, `speed`" connect!(
+        model, "gian.out" => "speed.in")
+    @test_throws "no input named `input`; it has `in`" connect!(model, "gain.out" => "speed.input")
+    @test_throws "no output named `x`; it has `out`" connect!(model, "gain.x" => "speed.in")
+    @test_throws "it has no inputs" connect!(model, "gain.out" => "source.in")
+    @test_throws "`speed.in` is an input, but an output is needed" connect!(model, "speed.in" => "gain.out")
+    @test_throws "`speed.out` is an output, but an input is needed" connect!(model, "gain.out" => "speed.out")
+    @test_throws "already driven by `source.out`" connect!(model, "speed.out" => "gain.in")
     for bad in ("gain", "gain.", ".out", "a.b.c", "")
-        @test_throws "write it as \"block.port\"" connect!(m, bad => "speed.in")
+        @test_throws "write it as \"block.port\"" connect!(model, bad => "speed.in")
     end
-    @test m.sources == before
+    @test model.sources == before
 end
 
 @testset "sizes, units and frames" begin
@@ -110,10 +111,10 @@ end
 end
 
 @testset "unconnected inputs are all reported" begin
-    m = example()
-    @test_throws "unconnected inputs: `gain.in`, `speed.in`" check_model(m)
-    connect!(m, "source.out" => "gain.in")
-    @test_throws "unconnected inputs: `speed.in`" check_model(m)
+    model = example()
+    @test_throws "unconnected inputs: `gain.in`, `speed.in`" check_model(model)
+    connect!(model, "source.out" => "gain.in")
+    @test_throws "unconnected inputs: `speed.in`" check_model(model)
 end
 
 end

@@ -2,9 +2,9 @@
 
 using SimulationLink
 
-m = load_model(joinpath(@__DIR__, "..", "digital_motor_control.toml"))
+model = load_model(joinpath(@__DIR__, "..", "digital_motor_control.toml"))
 folder = mktempdir()                                    # use a folder of your own project here
-files = generate_c(m, "controller"; folder)
+files = generate_c(model, "controller"; folder)
 println("Files:    ", join(basename.(files), ", "))
 println("Folder:   ", folder)
 
@@ -21,8 +21,8 @@ connect!(continuous, "u.out" => "x.in");
 connect!(continuous, "x.out" => "y.in")
 reason = try
     generate_c(continuous; folder)
-catch e
-    e.msg
+catch err
+    err.msg
 end
 println("On purpose: what you see for a model that cannot be written as C\n")
 println(reason)

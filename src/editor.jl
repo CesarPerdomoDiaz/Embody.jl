@@ -21,48 +21,50 @@ mutable struct EditorSession
     model::Union{Nothing, Model}       # the one in the workspace that the page shows, if any
     lock::ReentrantLock                # held while that model is read or changed
     path::Union{Nothing, String}       # the only file the editor may write
-    saved_text::Union{Nothing, String} # what we last read from or wrote to `path`
+    savedText::Union{Nothing, String} # what we last read from or wrote to `path`
     workspace::Union{Nothing, Module}  # where variables are read and `out` is set
     server::Any
-    @atomic stop_run::Bool
+    @atomic stopRun::Bool
     @atomic requests::Int              # how many have arrived
     closed::Base.Event
     opened::Vector{EditorSession}      # on models that this one uses
     runs::Vector{Run}                  # the latest ones, oldest first
     plots::Any                         # what to show instead of a model, for `plot_signals`
     live::Union{Nothing, LiveRun}      # the run that is going on
-    live_model::Any                    # its scopes and the keys it listens to
+    liveModel::Any                    # its scopes and the keys it listens to
     finished::Union{Nothing, SimulationResult}    # the last run of the model, to go on from
 end
 function EditorSession(
-        token, path = nothing, saved_text = nothing, workspace = nothing, model = nothing)
+        token, path = nothing, savedText = nothing, workspace = nothing, model = nothing)
     EditorSession(
-        token, model, ReentrantLock(), path, saved_text, workspace, nothing, false,
+        token, model, ReentrantLock(), path, savedText, workspace, nothing, false,
         0, Base.Event(), EditorSession[], Run[], nothing, nothing, nothing, nothing)
 end
 
-editor_url(s::EditorSession) = "http://127.0.0.1:$(HTTP.port(s.server))/#$(s.token)"
-Base.isopen(s::EditorSession) = !s.closed.set
-Base.wait(s::EditorSession) = (wait(s.closed); foreach(wait, s.opened))
-function Base.show(io::IO, s::EditorSession)
-    print(io, "EditorSession(", isopen(s) ? "open" : "closed", ")")
+function editor_url(session::EditorSession)
+    "http://127.0.0.1:$(HTTP.port(session.server))/#$(session.token)"
 end
-function Base.show(io::IO, ::MIME"text/plain", s::EditorSession)
-    print(io, s.plots === nothing ? "Editor" : "Plot window", ": ",
-        isopen(s) ? "open" : "closed")
+Base.isopen(session::EditorSession) = !session.closed.set
+Base.wait(session::EditorSession) = (wait(session.closed); foreach(wait, session.opened))
+function Base.show(io::IO, session::EditorSession)
+    print(io, "EditorSession(", isopen(session) ? "open" : "closed", ")")
+end
+function Base.show(io::IO, ::MIME"text/plain", session::EditorSession)
+    print(io, session.plots === nothing ? "Editor" : "Plot window", ": ",
+        isopen(session) ? "open" : "closed")
 end
 
-function Base.close(s::EditorSession)
-    isopen(s) || return nothing
-    stop_run!(s)
-    notify(s.closed)
-    HTTP.forceclose(s.server)
+function Base.close(session::EditorSession)
+    isopen(session) || return nothing
+    stop_run!(session)
+    notify(session.closed)
+    HTTP.forceclose(session.server)
     return nothing
 end
 
-function stop_run!(s::EditorSession)
-    @atomic s.stop_run = true
-    live = s.live
+function stop_run!(session::EditorSession)
+    @atomic session.stopRun = true
+    live = session.live
     live === nothing || (@atomic live.stopping = true)
 end
 
@@ -74,8 +76,8 @@ Open the graphical editor, on the model file at `path` if given. A file that doe
 not exist yet is created when you save.
 
 With a [`Model`](@ref), the window shows that model itself, like `open_system` in MATLAB. A change in the
-window changes the model, so `simulate(m; stop = 5)` uses it straight away. A change made in Julia, such as
-`add!(m, ...)`, appears in the window within about a second. While something in the window is wrong, the model
+window changes the model, so `simulate(model; stop = 5)` uses it straight away. A change made in Julia, such as
+`add!(model, ...)`, appears in the window within about a second. While something in the window is wrong, the model
 stays as it was before the mistake. Closing the window keeps the model. If the model was loaded from a file
 or saved to one, Save writes to that file.
 
@@ -108,9 +110,10 @@ function open_editor(path::Union{Nothing, AbstractString, Model} = nothing;
 end
 
 start_editor(; options...) = start_editor(nothing; options...)
-function start_editor(m::Model; workspace = nothing)
-    d = current_drawing!(m)             # fails now if it has a block that the editor cannot show
-    return start_server(EditorSession(new_token(), d.path, d.text, workspace, m))
+function start_editor(model::Model; workspace = nothing)
+    drawing = current_drawing!(model)             # fails now if it has a block that the editor cannot show
+    return start_server(EditorSession(
+        new_token(), drawing.path, drawing.text, workspace, model))
 end
 function start_editor(path; workspace = nothing)
     text = nothing
@@ -159,15 +162,15 @@ function app_browsers()
                  for k in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
         programs = [joinpath("Microsoft", "Edge", "Application", "msedge.exe"),
             joinpath("Google", "Chrome", "Application", "chrome.exe")]
-        return [f for p in programs
-                for f in joinpath.(filter(!isempty, roots), p) if isfile(f)]
+        return [file for program in programs
+                for file in joinpath.(filter(!isempty, roots), program) if isfile(file)]
     elseif Sys.isapple()
         return filter(isfile,
             ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
                 "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"])
     end
     names = ("google-chrome", "chromium", "chromium-browser", "microsoft-edge")
-    return [Sys.which(n) for n in names if Sys.which(n) !== nothing]
+    return [Sys.which(name) for name in names if Sys.which(name) !== nothing]
 end
 
 # ---- Requests ----
@@ -185,22 +188,22 @@ end
 
 reply_json(value; status = 200) = reply(status, "application/json", JSON.json(value))
 
-function respond(s::EditorSession, request)
-    @atomic s.requests += 1
+function respond(session::EditorSession, request)
+    @atomic session.requests += 1
     path = first(split(request.target, '?'))
     startswith(path, "/api/") || return respond_file(request, path)
     request.method == "POST" || return reply_json((; error = "use POST"); status = 405)
     try
         body = JSON.parse(String(request.body); dicttype = Dict{String, Any})
         # Other web pages can reach this address, but cannot know the token.
-        body isa Table && get(body, "token", "") == s.token ||
+        body isa Table && get(body, "token", "") == session.token ||
             return reply_json((; error = "wrong or missing token"); status = 403)
-        return respond_api(s, chopprefix(path, "/api/"), body)
-    catch e
-        e isa ArgumentError && return reply_json((; error = e.msg); status = 400)
+        return respond_api(session, chopprefix(path, "/api/"), body)
+    catch err
+        err isa ArgumentError && return reply_json((; error = err.msg); status = 400)
         @error "The editor could not handle a request" path exception = (
-            e, catch_backtrace())
-        return reply_json((; error = "internal error: $(sprint(showerror, e))"); status = 500)
+            err, catch_backtrace())
+        return reply_json((; error = "internal error: $(sprint(showerror, err))"); status = 500)
     end
 end
 
@@ -212,45 +215,46 @@ function respond_file(request, path)
     return reply(200, type, read(joinpath(EDITOR_FILES, name)))
 end
 
-function respond_api(s::EditorSession, action, body)
+function respond_api(session::EditorSession, action, body)
     if action == "start"
-        saved = s.saved_text === nothing ? nothing : parse_document(s.saved_text)
-        drawing = s.model === nothing ? nothing : current_drawing(s)
+        saved = session.savedText === nothing ? nothing : parse_document(session.savedText)
+        drawing = session.model === nothing ? nothing : current_drawing(session)
         doc = drawing === nothing ? saved : drawing.document
         return reply_json((;
-            library = library_description(), document = to_json(doc), path = s.path,
+            library = library_description(), document = to_json(doc), path = session.path,
             in_workspace = drawing !== nothing,
             drawing = drawing === nothing ? 0 : drawing.number,
             unsaved = saved !== nothing && format_document(saved) != format_document(doc),
-            examples = example_names(), s.plots, runs = describe_runs(s)))
+            examples = example_names(), session.plots, runs = describe_runs(session)))
     elseif action == "changes"
-        return reply_json(changes_in_julia(s, get(body, "drawing", 0)))
+        return reply_json(changes_in_julia(session, get(body, "drawing", 0)))
     elseif action == "check"
         doc = get_document(body)
         linked = haskey(body, "drawing") ?
                  Base.invokelatest(
-            update_model!, s, doc, body["drawing"], get_place(s, body)) : (;)
+            update_model!, session, doc, body["drawing"], get_place(session, body)) : (;)
         haskey(linked, :document) && return reply_json(linked)
         return reply_json((; linked...,
-            check_document(doc, s.workspace, get_place(s, body))...,
-            workspace = workspace_variables(s.workspace), shares_workspace = s.workspace !==
-                                                                             nothing))
+            check_document(doc, session.workspace, get_place(session, body))...,
+            workspace = workspace_variables(session.workspace), shares_workspace = session.workspace !==
+                                                                                   nothing))
     elseif action == "simulate"
-        return reply_json(run_document(s, get_document(body), get_place(s, body);
+        return reply_json(run_document(
+            session, get_document(body), get_place(session, body);
             go_on = get(body, "go_on", false) === true))
     elseif action == "live"
-        return reply_json(watch_run(s, body))
+        return reply_json(watch_run(session, body))
     elseif action in ("trim", "linearise")
-        return reply_json(analyse_document(s, get_document(body), action, get_place(s, body)))
+        return reply_json(analyse_document(session, get_document(body), action, get_place(session, body)))
     elseif action == "c_code"
         return reply_json(code_document(
-            s, get_document(body), get(body, "subsystem", nothing), get_place(s, body)))
+            session, get_document(body), get(body, "subsystem", nothing), get_place(session, body)))
     elseif action == "sil"
         return reply_json(sil_document(
-            s, get_document(body), get(body, "subsystem", nothing),
-            get(body, "period", nothing), get_place(s, body)))
+            session, get_document(body), get(body, "subsystem", nothing),
+            get(body, "period", nothing), get_place(session, body)))
     elseif action == "stop"
-        stop_run!(s)
+        stop_run!(session)
         return reply_json((; ok = true))
     elseif action == "parse"
         return reply_json((;
@@ -258,20 +262,21 @@ function respond_api(s::EditorSession, action, body)
     elseif action == "format"
         return reply_json((; text = format_document(get_document(body))))
     elseif action == "save"
-        return save_document(s, format_document(get_document(body)), get(body, "overwrite", false) ===
-                                                                     true)
+        return save_document(session, format_document(get_document(body)),
+            get(body, "overwrite", false) ===
+            true)
     elseif action == "example"
         name = get_text(body, "name", "")
         name in example_names() || throw(ArgumentError("there is no example named `$name`"))
         return reply_json((;
             document = to_json(read_document(joinpath(EXAMPLE_FILES, "$name.toml")))))
     elseif action == "open_file"
-        open_reference(s, get_text(body, "file", ""), get_place(s, body))
+        open_reference(session, get_text(body, "file", ""), get_place(session, body))
         return reply_json((; ok = true))
     elseif action in ("signals", "measure", "spectrum", "csv")
-        return reply_json(read_signals(s, action, body))
+        return reply_json(read_signals(session, action, body))
     elseif action == "bye"
-        close_unless_reopened(s)
+        close_unless_reopened(session)
         return reply_json((; ok = true))
     end
     return reply_json((; error = "unknown action"); status = 404)
@@ -279,106 +284,113 @@ end
 
 # ---- A model of the workspace in the window ----
 
-current_drawing(s) = lock(() -> Base.invokelatest(current_drawing!, s.model), s.lock)
+function current_drawing(session)
+    lock(() -> Base.invokelatest(current_drawing!, session.model), session.lock)
+end
 
 # The model as a new document for the page, if it is no longer the drawing that the page has.
-function changes_in_julia(s::EditorSession, number)
-    s.model === nothing && return (;)
-    d = try
-        current_drawing(s)
-    catch e
-        e isa ArgumentError || rethrow()
-        return (; trouble = "the model in the workspace cannot be shown: $(e.msg)")
+function changes_in_julia(session::EditorSession, number)
+    session.model === nothing && return (;)
+    drawing = try
+        current_drawing(session)
+    catch err
+        err isa ArgumentError || rethrow()
+        return (; trouble = "the model in the workspace cannot be shown: $(err.msg)")
     end
-    return d.number == number ? (;) : (; document = to_json(d.document), drawing = d.number)
+    return drawing.number == number ? (;) :
+           (; document = to_json(drawing.document), drawing = drawing.number)
 end
 
 # Take the page's document into the model. If the model was changed in Julia in the meantime, that
 # change comes first. `behind` says that the model could not follow, because something is wrong.
-function update_model!(s::EditorSession, doc, number, place)
-    s.model === nothing && return (;)
-    return lock(s.lock) do
-        answer = changes_in_julia(s, number)
+function update_model!(session::EditorSession, doc, number, place)
+    session.model === nothing && return (;)
+    return lock(session.lock) do
+        answer = changes_in_julia(session, number)
         isempty(answer) || return answer
-        d = s.model.drawing
-        new, problems = build_model(doc; s.workspace, place)
-        isempty(problems) || return (; drawing = d.number, behind = true)
+        drawing = session.model.drawing
+        new, problems = build_model(doc; session.workspace, place)
+        isempty(problems) || return (; drawing = drawing.number, behind = true)
         known = try
             document(new)
-        catch e
-            e isa ArgumentError || rethrow()
-            return (; drawing = d.number, behind = true)
+        catch err
+            err isa ArgumentError || rethrow()
+            return (; drawing = drawing.number, behind = true)
         end
-        isequal(doc, d.document) && isequal(known, d.known) ||
-            (d = replace_model!(s.model, new, doc))
-        return (; drawing = d.number, behind = false)
+        isequal(doc, drawing.document) && isequal(known, drawing.known) ||
+            (drawing = replace_model!(session.model, new, doc))
+        return (; drawing = drawing.number, behind = false)
     end
 end
 
-function save_document(s::EditorSession, text, overwrite)
-    s.path === nothing && throw(ArgumentError("this model has no file yet"))
-    current = isfile(s.path) ? read(s.path, String) : nothing
-    if !overwrite && current != s.saved_text
+function save_document(session::EditorSession, text, overwrite)
+    session.path === nothing && throw(ArgumentError("this model has no file yet"))
+    current = isfile(session.path) ? read(session.path, String) : nothing
+    if !overwrite && current != session.savedText
         return reply_json((; error = "the file was changed by another program"); status = 409)
     end
     # Write next to the file, then swap, so a failure cannot leave half a model.
-    temporary = tempname(dirname(s.path))
+    temporary = tempname(dirname(session.path))
     write(temporary, text)
-    mv(temporary, s.path; force = true)
-    s.saved_text = text
-    s.model === nothing || lock(() -> remember_file!(s.model, s.path, text), s.lock)
-    return reply_json((; path = s.path))
+    mv(temporary, session.path; force = true)
+    session.savedText = text
+    session.model === nothing ||
+        lock(() -> remember_file!(session.model, session.path, text), session.lock)
+    return reply_json((; path = session.path))
 end
 
 # Where the model on the page finds the files it uses. An example has its own.
-function get_place(s::EditorSession, body)
+function get_place(session::EditorSession, body)
     get(body, "is_example", false) === true && return Place(EXAMPLE_FILES)
-    return s.path === nothing ? Place() : place_of_file(s.path)
+    return session.path === nothing ? Place() : place_of_file(session.path)
 end
 
 # Open a model that this one uses in an editor of its own. Changes count once saved.
-function open_reference(s::EditorSession, file, place; window = true)
+function open_reference(session::EditorSession, file, place; window = true)
     path = reference_path(file, place.folder)
-    filter!(isopen, s.opened)
-    any(other -> other.path == path, s.opened) &&
+    filter!(isopen, session.opened)
+    any(other -> other.path == path, session.opened) &&
         throw(ArgumentError("`$file` is already open in another window"))
-    other = start_editor(path; s.workspace)
+    other = start_editor(path; session.workspace)
     if window && !open_window(editor_url(other))
         close(other)
         throw(ArgumentError("no window could be opened; use `open_editor` on the file at the Julia prompt"))
     end
-    push!(s.opened, other)
+    push!(session.opened, other)
     return other
 end
 
 # A page says goodbye both when it is closed and when it is reloaded. Only a
 # reloaded page sends another request.
-function close_unless_reopened(s::EditorSession; seconds = 4)
-    goodbye = @atomic s.requests
+function close_unless_reopened(session::EditorSession; seconds = 4)
+    goodbye = @atomic session.requests
     errormonitor(@async begin
         sleep(seconds)
-        (@atomic s.requests) == goodbye && close(s)
+        (@atomic session.requests) == goodbye && close(session)
     end)
 end
 
 function example_names()
     isdir(EXAMPLE_FILES) ?
-    [first(splitext(f)) for f in readdir(EXAMPLE_FILES) if endswith(f, ".toml")] : String[]
+    [first(splitext(file)) for file in readdir(EXAMPLE_FILES) if endswith(file, ".toml")] :
+    String[]
 end
 
 # ---- Documents to and from the page ----
 
 # JSON has no infinity, so it travels as text.
-to_json(v::AbstractFloat) = isfinite(v) ? v : toml_value(v)
-to_json(v::Table) = Dict{String, Any}(k => to_json(x) for (k, x) in v)
-to_json(v::Union{Tuple, AbstractVector}) = Any[to_json(x) for x in v]
-to_json(f::Function) = string(nameof(f))
-to_json(v) = v
+to_json(value::AbstractFloat) = isfinite(value) ? value : toml_value(value)
+to_json(value::Table) = Dict{String, Any}(k => to_json(x) for (k, x) in value)
+to_json(value::Union{Tuple, AbstractVector}) = Any[to_json(x) for x in value]
+to_json(func::Function) = string(nameof(func))
+to_json(value) = value
 
-from_json(v::AbstractString) = v == "inf" ? Inf : v == "-inf" ? -Inf : v == "nan" ? NaN : v
-from_json(v::AbstractVector) = Any[from_json(x) for x in v]
-from_json(v::Table) = Dict{String, Any}(k => from_json(x) for (k, x) in v)
-from_json(v) = v
+function from_json(value::AbstractString)
+    value == "inf" ? Inf : value == "-inf" ? -Inf : value == "nan" ? NaN : value
+end
+from_json(value::AbstractVector) = Any[from_json(x) for x in value]
+from_json(value::Table) = Dict{String, Any}(k => from_json(x) for (k, x) in value)
+from_json(value) = value
 
 function get_document(body)
     doc = get(body, "document", nothing)
@@ -402,50 +414,52 @@ function read_blocks!(level)
     end
 end
 
-describe_ports(ports) = [(; name = p.name, size = p.size) for p in ports]
-function describe_block(b)
-    (; inputs = describe_ports(inports(b)), outputs = describe_ports(outports(b)))
+describe_ports(ports) = [(; name = port.name, size = port.size) for port in ports]
+function describe_block(block)
+    (; inputs = describe_ports(inports(block)), outputs = describe_ports(outports(block)))
 end
 
 function library_description()
-    map(LIBRARY) do t
-        settings = [(; s.name, s.kind, default = to_json(s.default),
-                        s.help, s.label, s.options) for s in t.settings]
-        ports = describe_block(t.build((s.default for s in t.settings)...))
-        (; t.name, t.category, t.summary, settings, ports)
+    map(LIBRARY) do type
+        settings = [(; setting.name, setting.kind, default = to_json(setting.default),
+                        setting.help, setting.label, setting.options)
+                    for setting in type.settings]
+        ports = describe_block(type.build((setting.default
+        for setting in type.settings)...))
+        (; type.name, type.category, type.summary, settings, ports)
     end
 end
 
 # ---- Checking and running ----
 
 # `level` is "error" for a mistake, or "incomplete" for something not done yet.
-function page_problem(p::Problem)
-    (; level = "error", p.message, p.connection, at = p.level,
-        blocks = p.block === nothing ? String[] : [p.block])
+function page_problem(port::Problem)
+    (; level = "error", port.message, port.connection, at = port.level,
+        blocks = port.block === nothing ? String[] : [port.block])
 end
 
 # The block that shows a name: for a block in another file, the one that uses that file.
-function shown_name(m, name)
+function shown_name(model, name)
     prefix = ""
     for part in split(name, '/')
-        haskey(m.numbers, part) || break
-        b = m.blocks[m.numbers[part]]
-        b isa Subsystem || break
-        isempty(b.file) || return prefix * part
-        m, prefix = b.model, "$prefix$part/"
+        haskey(model.numbers, part) || break
+        block = model.blocks[model.numbers[part]]
+        block isa Subsystem || break
+        isempty(block.file) || return prefix * part
+        model, prefix = block.model, "$prefix$part/"
     end
     return String(name)
 end
 
 function check_document(doc, workspace = nothing, place = Place())
-    m, problems = build_model(doc; workspace, place)
-    found = Any[page_problem(p) for p in problems]
+    model, problems = build_model(doc; workspace, place)
+    found = Any[page_problem(problem) for problem in problems]
 
     # Inputs whose connection was rejected above are not reported a second time.
     tried = wired_inputs(doc)
     blocks = Dict{String, Any}()
-    for (level, prefix) in all_levels(m)
-        elsewhere = !isempty(prefix) && shown_name(m, prefix * "x") != prefix * "x"      # in another file
+    for (level, prefix) in all_levels(model)
+        elsewhere = !isempty(prefix) && shown_name(model, prefix * "x") != prefix * "x"      # in another file
         for (i, j) in unconnected_inputs(level)
             name, port = prefix * level.names[i], inports(level.blocks[i])[j].name
             "$name.$port" in tried && continue
@@ -453,18 +467,18 @@ function check_document(doc, workspace = nothing, place = Place())
                 (; level = "incomplete",
                     message = "input `$port` is not connected" *
                               (elsewhere ? " to `$name`" : ""),
-                    connection = nothing, at = elsewhere ? "" : prefix, blocks = [shown_name(m, name)]))
+                    connection = nothing, at = elsewhere ? "" : prefix, blocks = [shown_name(model, name)]))
         end
         elsewhere && continue
-        for (name, b) in zip(level.names, level.blocks)
-            blocks[prefix * name] = describe_block(b)
+        for (name, block) in zip(level.names, level.blocks)
+            blocks[prefix * name] = describe_block(block)
         end
     end
     try
-        tags = tag_problems(m)
-        flat, _ = flatten(m)
+        tags = tag_problems(model)
+        flat, _ = flatten(model)
         for (name, reason) in [tags; misplaced_blocks(flat)]
-            shown = shown_name(m, name)
+            shown = shown_name(model, name)
             push!(found,
                 (; level = "error", message = shown == name ? reason : "`$name`: $reason",
                     connection = nothing, at = "", blocks = [shown]))
@@ -473,52 +487,54 @@ function check_document(doc, workspace = nothing, place = Place())
         isempty(loop) || push!(found,
             (; level = "error", message = describe_loop(flat, loop),
                 connection = nothing, at = "",
-                blocks = unique(shown_name(m, name) for name in flat.names[loop])))
-    catch e         # a loop with no block in it
-        e isa ArgumentError || rethrow()
-        push!(found, (; level = "error", message = e.msg,
+                blocks = unique(shown_name(model, name) for name in flat.names[loop])))
+    catch err         # a loop with no block in it
+        err isa ArgumentError || rethrow()
+        push!(found, (; level = "error", message = err.msg,
             connection = nothing, at = "", blocks = String[]))
     end
     return (; blocks, problems = found)
 end
 
 function wired_inputs(doc, prefix = "", found = Set{String}())
-    for c in get_list(doc, "connections", Problem[])
-        c isa Table && push!(found, prefix * get_text(c, "to", ""))
+    for connection in get_list(doc, "connections", Problem[])
+        connection isa Table && push!(found, prefix * get_text(connection, "to", ""))
     end
-    for b in get_list(doc, "blocks", Problem[])
-        b isa Table && haskey(b, "blocks") &&
-            wired_inputs(b, prefix * get_text(b, "name", "") * "/", found)
+    for block in get_list(doc, "blocks", Problem[])
+        block isa Table && haskey(block, "blocks") &&
+            wired_inputs(block, prefix * get_text(block, "name", "") * "/", found)
     end
     return found
 end
 
 # C code for a subsystem, or for the whole model for `nothing`. Only that part has to be complete.
-function code_document(s::EditorSession, doc, subsystem, place = Place())
+function code_document(session::EditorSession, doc, subsystem, place = Place())
     subsystem isa Union{Nothing, AbstractString} ||
         throw(ArgumentError("`subsystem` must be text"))
     start = subsystem === nothing ? "" : "$subsystem/"
-    problems = filter(p -> p.level == "error" || any(startswith(start), p.blocks),
-        check_document(doc, s.workspace, place).problems)
+    problems = filter(
+        problem -> problem.level == "error" || any(startswith(start), problem.blocks),
+        check_document(doc, session.workspace, place).problems)
     isempty(problems) || return (; problems)
-    m, _ = build_model(doc; s.workspace, place)
-    isempty(m.blocks) && throw(ArgumentError("the model is empty"))
-    inner, prefix = c_scope(m, subsystem)
+    model, _ = build_model(doc; session.workspace, place)
+    isempty(model.blocks) && throw(ArgumentError("the model is empty"))
+    inner, prefix = c_scope(model, subsystem)
     try
         check_model(inner)          # a tag may come from outside
-    catch e
-        e isa ArgumentError || rethrow()
+    catch err
+        err isa ArgumentError || rethrow()
         return (;
-            problems = [(; level = "error", message = "cannot write C code: $(e.msg)",
+            problems = [(; level = "error", message = "cannot write C code: $(err.msg)",
             connection = nothing, at = "", blocks = String[])])
     end
     found = c_problems(first(flatten(inner)))
     isempty(found) || return (;
         problems = [(; level = "error", message = "no C code: $reason",
                         connection = nothing, at = "",
-                        blocks = isempty(name) ? String[] : [shown_name(m, prefix * name)])
+                        blocks = isempty(name) ? String[] :
+                                 [shown_name(model, prefix * name)])
                     for (name, reason) in found])
-    code = c_code(m, subsystem)
+    code = c_code(model, subsystem)
     return (;
         files = [(; name = code.name * ".h", text = code.header),
             (; name = code.name * ".c", text = code.source)],
@@ -526,41 +542,41 @@ function code_document(s::EditorSession, doc, subsystem, place = Place())
 end
 
 # A software-in-the-loop test of a subsystem, with the settings of a normal run. Both runs are kept for the plots.
-function sil_document(s::EditorSession, doc, subsystem, period, place = Place())
+function sil_document(session::EditorSession, doc, subsystem, period, place = Place())
     subsystem isa AbstractString ||
         throw(ArgumentError("`subsystem` must be the name of the controller"))
     period isa Union{Nothing, Real} || throw(ArgumentError("`period` must be a number"))
-    prepared = prepare_run(s, doc, place)
+    prepared = prepare_run(session, doc, place)
     haskey(prepared, :problems) && return prepared
-    (; m, settings, stop, options, after_step, failure) = prepared
+    (; model, settings, stop, options, after_step, failure) = prepared
     get(settings, "from", nothing) == "trim" &&
         return failure("a SIL test cannot begin at the trim point, because the C code always starts from its first values; set the run to start from the blocks' own values")
-    r = try
-        Base.invokelatest(sil_test, m, subsystem; period, stop, after_step, options...)
-    catch e
-        e isa RunStopped && return (; stopped = true)
-        e isa InterruptException && rethrow()
-        return failure(message_of(e))
+    result = try
+        Base.invokelatest(sil_test, model, subsystem; period, stop, after_step, options...)
+    catch err
+        err isa RunStopped && return (; stopped = true)
+        err isa InterruptException && rethrow()
+        return failure(message_of(err))
     end
-    keep_run!(s, r.model, "model")
-    keep_run!(s, r.code, "C code")
-    return (; r.passed, r.signals, r.steps, r.period, r.coverage,
-        scopes = describe_scopes(m), runs = describe_runs(s))
+    keep_run!(session, result.model, "model")
+    keep_run!(session, result.code, "C code")
+    return (; result.passed, result.signals, result.steps, result.period, result.coverage,
+        scopes = describe_scopes(model), runs = describe_runs(session))
 end
 
 struct RunStopped <: Exception end
 
 # What a run needs, or the problems that stop it.
-function prepare_run(s::EditorSession, doc, place)
-    @atomic s.stop_run = false          # first, because a request to stop may come at any time from now
-    checked = check_document(doc, s.workspace, place)
+function prepare_run(session::EditorSession, doc, place)
+    @atomic session.stopRun = false          # first, because a request to stop may come at any time from now
+    checked = check_document(doc, session.workspace, place)
     isempty(checked.problems) || return (; checked.problems)
     failure(message) = (;
         problems = [(;
         level = "error", message, connection = nothing, at = "", blocks = String[])])
 
-    m, _ = build_model(doc; s.workspace, place)
-    isempty(m.blocks) &&
+    model, _ = build_model(doc; session.workspace, place)
+    isempty(model.blocks) &&
         return failure("the model is empty; drag some blocks onto the canvas first")
     settings = get(doc, "simulation", Dict{String, Any}())
     stop = settings isa Table ? get(settings, "stop", 10.0) : nothing
@@ -569,23 +585,23 @@ function prepare_run(s::EditorSession, doc, place)
 
     options = try
         solver_options(settings, stop)
-    catch e
-        e isa ArgumentError || rethrow()
-        return failure(e.msg)
+    catch err
+        err isa ArgumentError || rethrow()
+        return failure(err.msg)
     end
 
     # Yielding lets the server hear a request to stop while the run continues.
-    after_step() = (yield(); (@atomic s.stop_run) && throw(RunStopped()); nothing)
-    return (; m, settings, stop, options, after_step, failure)
+    after_step() = (yield(); (@atomic session.stopRun) && throw(RunStopped()); nothing)
+    return (; model, settings, stop, options, after_step, failure)
 end
 
 # With `go_on`, the run goes on where the last one ended: to the stop time, or if that was reached, as long again.
-function run_document(s::EditorSession, doc, place = Place(); go_on = false)
-    s.live === nothing || throw(ArgumentError("the model is already running"))
-    prepared = prepare_run(s, doc, place)
+function run_document(session::EditorSession, doc, place = Place(); go_on = false)
+    session.live === nothing || throw(ArgumentError("the model is already running"))
+    prepared = prepare_run(session, doc, place)
     haskey(prepared, :problems) && return prepared
-    (; m, settings, stop, options, failure) = prepared
-    earlier = go_on ? s.finished : nothing
+    (; model, settings, stop, options, failure) = prepared
+    earlier = go_on ? session.finished : nothing
     go_on && earlier === nothing &&
         return failure("there is no run to continue; press Run first")
     pace = get(settings, "pace", 0)
@@ -595,43 +611,45 @@ function run_document(s::EditorSession, doc, place = Place(); go_on = false)
         reached = final_state(earlier).time
         stop > reached || (stop += reached)
     end
-    flat, _ = flatten(m)
-    scopes = describe_scopes(m)
-    s.live_model = (; scopes,
+    flat, _ = flatten(model)
+    scopes = describe_scopes(model)
+    session.liveModel = (; scopes,
         run = Ref(0),
         keys = unique(lowercase(key)
-        for b in flat.blocks if b isa Keyboard
-        for key in (b.increase, b.decrease) if !isempty(key)))
-    s.live = live = LiveRun(pace)
-    runs = length(s.runs) == 0 ? 0 : last(s.runs).number
+        for block in flat.blocks if block isa Keyboard
+        for key in (block.increase, block.decrease) if !isempty(key)))
+    session.live = live = LiveRun(pace)
+    runs = length(session.runs) == 0 ? 0 : last(session.runs).number
     result = try
         from = earlier !== nothing ? earlier :
                get(settings, "from", nothing) == "trim" ?
-               trim_document(m, doc, s.workspace) : nothing
+               trim_document(model, doc, session.workspace) : nothing
         # The model may call functions defined after the editor started. Yielding lets the server hear
         # a request to stop while the run continues.
         new = Base.invokelatest(
-            simulate, m; stop, from, live, after_step = yield, options...)
+            simulate, model; stop, from, live, after_step = yield, options...)
         earlier === nothing ? new : vcat(earlier, new)
-    catch e
+    catch err
         # What was shown while it ran is not a result.
-        !isempty(s.runs) && last(s.runs).number > runs && pop!(s.runs)
-        e isa InterruptException && rethrow()
-        return failure(message_of(e))
+        !isempty(session.runs) && last(session.runs).number > runs && pop!(session.runs)
+        err isa InterruptException && rethrow()
+        return failure(message_of(err))
     finally
-        s.live = nothing
+        session.live = nothing
     end
-    s.finished = result
-    !isempty(s.runs) && last(s.runs).number > runs && pop!(s.runs)
-    keep_run!(s, result)
+    session.finished = result
+    !isempty(session.runs) && last(session.runs).number > runs && pop!(session.runs)
+    keep_run!(session, result)
     variables = Dict{String, Any}("out" => result)
-    for (name, b) in zip(flat.names, flat.blocks)
-        b isa ToWorkspace &&
-            (variables[b.variable] = (; result.time, values = result["$name.in"]))
+    for (name, block) in zip(flat.names, flat.blocks)
+        block isa ToWorkspace &&
+            (variables[block.variable] = (; result.time, values = result["$name.in"]))
     end
-    not_set = [name
-               for (name, value) in variables if !set_variable(s.workspace, name, value)]
-    return (; scopes, not_set, runs = describe_runs(s), stopped = (@atomic live.stopping),
+    notSet = [name
+              for (name, value) in variables
+              if !set_variable(session.workspace, name, value)]
+    return (; scopes, not_set = notSet, runs = describe_runs(session),
+        stopped = (@atomic live.stopping),
         time = last(result.time), behind = live.behind)
 end
 
@@ -639,29 +657,29 @@ const LIVE_WINDOW = 30      # seconds of the model shown while it runs
 
 # What the page sends and asks for while a run goes on: the keys held down, whether to pause, and,
 # with `plots`, the latest signals, which it then reads like those of any other run.
-function watch_run(s::EditorSession, body)
-    live = s.live
+function watch_run(session::EditorSession, body)
+    live = session.live
     live === nothing && return (; running = false)
     keys = get(body, "keys", nothing)
     keys isa AbstractVector && all(k -> k isa AbstractString, keys) && set_keys!(live, keys)
     paused = get(body, "paused", nothing)
     paused isa Bool && (@atomic live.paused = paused)
     answer = (;
-        running = true, paused = (@atomic live.paused), live.behind, s.live_model.keys)
+        running = true, paused = (@atomic live.paused), live.behind, session.liveModel.keys)
     get(body, "plots", false) === true || return answer
     result = recent_result(live, LIVE_WINDOW)
     result === nothing && return answer
-    number = s.live_model.run
-    if !isempty(s.runs) && last(s.runs).number == number[]
-        s.runs[end] = Run(number[], last(s.runs).name, result)
+    number = session.liveModel.run
+    if !isempty(session.runs) && last(session.runs).number == number[]
+        session.runs[end] = Run(number[], last(session.runs).name, result)
         get(body, "run", nothing) == number[] &&
             return (; answer..., from = first(result.time), to = last(result.time))
     else
-        keep_run!(s, result)
-        number[] = last(s.runs).number
+        keep_run!(session, result)
+        number[] = last(session.runs).number
     end
     return (; answer..., from = first(result.time), to = last(result.time),
-        s.live_model.scopes, runs = describe_runs(s))
+        session.liveModel.scopes, runs = describe_runs(session))
 end
 
 # The solver chosen in the model file, as options for `simulate`.
@@ -678,10 +696,11 @@ end
 # Rows to send for a plot. A long one is thinned by keeping the lowest and highest
 # point of every stretch, so that no peak is lost.
 function points_to_plot(values; stretches = 1000)
-    n = Base.size(values, 1)
-    n <= 4 * stretches && return collect(1:n)
-    keep = Set([1, n])
-    for part in Iterators.partition(1:n, cld(n, stretches)), column in eachcol(values)
+    count = Base.size(values, 1)
+    count <= 4 * stretches && return collect(1:count)
+    keep = Set([1, count])
+    for part in Iterators.partition(1:count, cld(count, stretches)),
+        column in eachcol(values)
 
         push!(keep, part[argmin(view(column, part))], part[argmax(view(column, part))])
     end

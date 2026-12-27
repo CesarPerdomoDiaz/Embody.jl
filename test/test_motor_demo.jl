@@ -29,26 +29,26 @@ end
 
 @testset "agrees with an independent calculation" begin
     for (Kp, Ki, T) in ((0.3, 3.0, 0.01), (0.1, 6.0, 0.02))      # the second overshoots
-        r = simulate(load_model(FILE; Kp, Ki, Ts = T); stop = 2, reltol = 1e-9, abstol = 1e-10)
+        result = simulate(load_model(FILE; Kp, Ki, Ts = T); stop = 2, reltol = 1e-9, abstol = 1e-10)
         samples = round(Int, 2 / T)
-        at = [findlast(t -> abs(t - k * T) < 1e-9, r.time) for k in 0:samples]
+        at = [findlast(t -> abs(t - k * T) < 1e-9, result.time) for k in 0:samples]
         exact = reference(; Kp, Ki, T, samples)
-        @test r["motor.speed"][at] ≈ exact.speed atol = 1e-5
-        @test r["motor.current"][at] ≈ exact.current atol = 1e-5
-        @test r["controller.voltage"][at] ≈ exact.voltage atol = 1e-5
+        @test result["motor.speed"][at] ≈ exact.speed atol = 1e-5
+        @test result["motor.current"][at] ≈ exact.current atol = 1e-5
+        @test result["controller.voltage"][at] ≈ exact.voltage atol = 1e-5
     end
 end
 
 @testset "the demo shows what it should" begin
-    r = simulate(load_model(FILE); stop = 2)
-    speed, voltage = r["motor.speed"], r["controller.voltage"]
-    during(a, b) = a .<= r.time .<= b
+    result = simulate(load_model(FILE); stop = 2)
+    speed, voltage = result["motor.speed"], result["controller.voltage"]
+    during(a, b) = a .<= result.time .<= b
     @test maximum(voltage) == 24                                    # reaches its limit
     @test maximum(speed) < 110                                      # without much overshoot
     @test all(≈(100; rtol = 0.01), speed[during(0.8, 0.99)])
     @test 80 < minimum(speed[during(1, 2)]) < 97                    # the load slows it
     @test speed[end] ≈ 100 rtol = 0.01                              # and it recovers
-    @test r["motor.current"][end] ≈ (0.2 + 0.0001 * 100) / 0.1 rtol = 0.02
+    @test result["motor.current"][end] ≈ (0.2 + 0.0001 * 100) / 0.1 rtol = 0.02
 end
 
 @testset "the file is as the editor would save it" begin

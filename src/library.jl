@@ -75,35 +75,37 @@ function find_block_type(name)
     return LIBRARY[k]
 end
 
-function find_block_type(b::Subsystem)
-    find_block_type(isempty(b.file) ? "Subsystem" : "ModelReference")
+function find_block_type(block::Subsystem)
+    find_block_type(isempty(block.file) ? "Subsystem" : "ModelReference")
 end
-function find_block_type(b::AbstractBlock)
-    k = findfirst(t -> b isa t.type, LIBRARY)
+function find_block_type(block::AbstractBlock)
+    k = findfirst(t -> block isa t.type, LIBRARY)
     k === nothing &&
-        throw(ArgumentError("blocks of type `$(nameof(typeof(b)))` cannot be " *
+        throw(ArgumentError("blocks of type `$(nameof(typeof(block)))` cannot be " *
                             "saved, because the type is not registered; see `register_block!`"))
     return LIBRARY[k]
 end
 
 # At the prompt, a block shows its settings under the names used in the editor and in files.
-function Base.show(io::IO, ::MIME"text/plain", b::AbstractBlock)
-    k = b isa Subsystem ? nothing : findfirst(t -> b isa t.type, LIBRARY)
-    k === nothing && return show(io, b)
+function Base.show(io::IO, ::MIME"text/plain", block::AbstractBlock)
+    k = block isa Subsystem ? nothing : findfirst(t -> block isa t.type, LIBRARY)
+    k === nothing && return show(io, block)
     type = LIBRARY[k]
-    text(v) = v isa Union{Real, AbstractArray{<:Real}} && !(v isa Bool) ? neat(v) :
-              v == "" ? "(none)" : v == () ? "scalar" : string(v)
-    rows = [[s.name, text(v)] for (s, v) in zip(type.settings, type.values(b))]
+    text(value) = value isa Union{Real, AbstractArray{<:Real}} && !(value isa Bool) ?
+                  neat(value) :
+                  value == "" ? "(none)" : value == () ? "scalar" : string(value)
+    rows = [[setting.name, text(value)]
+            for (setting, value) in zip(type.settings, type.values(block))]
     lines = ["$(type.name): $(lowercasefirst(type.summary))"]
     isempty(rows) || append!(lines, ["", table_lines(["Setting", "Value"], rows)...])
     print_lines(io, lines)
 end
-function Base.show(io::IO, ::MIME"text/plain", b::Subsystem)
+function Base.show(io::IO, ::MIME"text/plain", block::Subsystem)
     print(
-        io, "Subsystem, ", b.runs == "always" ? "always running" :
-                           "running when: $(b.runs)",
+        io, "Subsystem, ", block.runs == "always" ? "always running" :
+                           "running when: $(block.runs)",
         ", of ")
-    show(io, MIME("text/plain"), b.model)
+    show(io, MIME("text/plain"), block.model)
 end
 
 function size_setting(default = ())
@@ -126,12 +128,12 @@ function reset_setting()
         "Adds an input that restarts from the initial condition", "Reset when input is")
 end
 count_setting(name, label) = Setting(name, :parts, 2, "How many"; label)
-whole(v) = v isa Integer ? v : throw(ArgumentError("expected a whole number"))
+whole(value) = value isa Integer ? value : throw(ArgumentError("expected a whole number"))
 
 register_block!(Constant; category = "Sources", summary = "Outputs a fixed value",
     settings = [Setting(
         "value", :number, 1.0, "Number, vector or matrix"; label = "Constant value")],
-    build = Constant, values = b -> (b.value,))
+    build = Constant, values = block -> (block.value,))
 
 register_block!(Step; category = "Sources",
     summary = "Switches from one value to another at a set time",
@@ -140,7 +142,7 @@ register_block!(Step; category = "Sources",
         Setting("before", :number, 0.0, "Value before the switch"; label = "Initial value"),
         Setting("after", :number, 1.0, "Value after the switch"; label = "Final value")],
     build = (time, before, after) -> Step(; time, before, after),
-    values = b -> (b.time, b.before, b.after))
+    values = block -> (block.time, block.before, block.after))
 
 register_block!(Sine; category = "Sources", summary = "Outputs a sine wave",
     settings = [
@@ -150,7 +152,7 @@ register_block!(Sine; category = "Sources", summary = "Outputs a sine wave",
         Setting("phase", :number, 0.0, "In radians"; label = "Phase (rad)"),
         Setting("bias", :number, 0.0, "Added to the wave"; label = "Bias")],
     build = (amplitude, frequency, phase, bias) -> Sine(; amplitude, frequency, phase, bias),
-    values = b -> (b.amplitude, b.frequency, b.phase, b.bias))
+    values = block -> (block.amplitude, block.frequency, block.phase, block.bias))
 
 register_block!(
     Gain; category = "Maths", summary = "Multiplies by a constant number or matrix",
@@ -161,14 +163,15 @@ register_block!(
             "Blank for automatic, 3 for a 3-vector, [3, 3] for a matrix";
             label = "Input size")],
     build = (k, size) -> size === nothing ? Gain(k) : Gain(k; size),
-    values = b -> (b.k, b.k isa Real && b.insize == () ? nothing : b.insize))
+    values = block -> (
+        block.k, block.k isa Real && block.insize == () ? nothing : block.insize))
 
 register_block!(Sum; category = "Maths", summary = "Adds or subtracts its inputs",
     settings = [
         Setting("signs", :text, "++", "One + or - for each input"; label = "List of signs"),
         size_setting()],
     build = (signs, size) -> Sum(signs; size),
-    values = b -> (join(p ? '+' : '-' for p in b.plus), b.size))
+    values = block -> (join(positive ? '+' : '-' for positive in block.plus), block.size))
 
 register_block!(Product; category = "Maths",
     summary = "Multiplies or divides its inputs, element by element",
@@ -177,7 +180,8 @@ register_block!(Product; category = "Maths",
             label = "List of operations"),
         size_setting()],
     build = (operations, size) -> Product(operations; size),
-    values = b -> (join(p ? '*' : '/' for p in b.multiply), b.size))
+    values = block -> (
+        join(positive ? '*' : '/' for positive in block.multiply), block.size))
 
 register_block!(
     Saturation; category = "Limits and logic", summary = "Limits a signal to a range",
@@ -185,7 +189,7 @@ register_block!(
         Setting("lower", :number, -1.0, "Lowest output, or -inf"; label = "Lower limit"),
         Setting("upper", :number, 1.0, "Highest output, or inf"; label = "Upper limit"), size_setting()],
     build = (lower, upper, size) -> Saturation(lower, upper; size),
-    values = b -> (b.lower, b.upper, b.size))
+    values = block -> (block.lower, block.upper, block.size))
 
 register_block!(Integrator; category = "Dynamics", summary = "Adds up its input over time",
     settings = [
@@ -193,7 +197,7 @@ register_block!(Integrator; category = "Dynamics", summary = "Adds up its input 
             label = "Initial condition"),
         limit_settings()..., reset_setting()],
     build = (x0, lower, upper, reset) -> Integrator(x0; lower, upper, reset),
-    values = b -> (b.x0, b.lower, b.upper, string(b.reset)))
+    values = block -> (block.x0, block.lower, block.upper, string(block.reset)))
 
 register_block!(
     TransferFunction; category = "Dynamics", summary = "A linear system in powers of s",
@@ -202,7 +206,7 @@ register_block!(
             label = "Numerator coefficients"),
         Setting("den", :number, [1.0, 1.0], "Highest power of s first";
             label = "Denominator coefficients")],
-    build = TransferFunction, values = b -> (b.num, b.den))
+    build = TransferFunction, values = block -> (block.num, block.den))
 
 function period_setting()
     Setting("period", :number, 0.1, "Seconds between samples"; label = "Sample time (s)")
@@ -212,7 +216,7 @@ register_block!(ZeroOrderHold; category = "Sampled",
     summary = "Samples its input and holds the value until the next sample",
     settings = [period_setting(), size_setting()],
     build = (period, size) -> ZeroOrderHold(period; size),
-    values = b -> (Float64(b.rate.period), b.size))
+    values = block -> (Float64(block.rate.period), block.size))
 
 function trigger_period_setting()
     Setting("period",
@@ -227,11 +231,11 @@ register_block!(
         Setting("x0", :number, 0.0, "First output, which also sets the signal size";
             label = "Initial condition")],
     build = (period, x0) -> UnitDelay(period; x0),
-    values = b -> (period_of(b.rate), b.x0))
+    values = block -> (period_of(block.rate), block.x0))
 
 # Short forms that `StateSpace` reads back as the same matrix.
-one_number(v) = length(v) == 1 ? only(v) : v
-zero_or_all(v) = all(iszero, v) ? 0.0 : one_number(v)
+one_number(value) = length(value) == 1 ? only(value) : value
+zero_or_all(value) = all(iszero, value) ? 0.0 : one_number(value)
 
 register_block!(StateSpace; category = "Dynamics",
     summary = "A linear system given by the matrices A, B, C and D",
@@ -248,8 +252,8 @@ register_block!(StateSpace; category = "Dynamics",
         Setting("x0", :number, 0.0, "One value for each state, or one for all";
             label = "Initial conditions")],
     build = (A, B, C, D, x0) -> StateSpace(A, B, C, D; x0),
-    values = b -> (one_number(b.A), one_number(b.B), one_number(b.C),
-        zero_or_all(b.D), zero_or_all(b.x0)))
+    values = block -> (one_number(block.A), one_number(block.B), one_number(block.C),
+        zero_or_all(block.D), zero_or_all(block.x0)))
 
 parts_block(B, parts) = parts isa Integer ? B(parts) : B(parts...)
 parts_value(sizes) = all(isempty, sizes) ? length(sizes) : sizes
@@ -258,20 +262,22 @@ register_block!(Mux; category = "Routing", summary = "Joins signals into one vec
     settings = [Setting(
         "inputs", :parts, 2, "Number of scalars, or a list of sizes such as [[3], []]";
         label = "Number of inputs")],
-    build = parts -> parts_block(Mux, parts), values = b -> (parts_value(b.sizes),))
+    build = parts -> parts_block(Mux, parts), values = block -> (parts_value(block.sizes),))
 
 register_block!(Demux; category = "Routing", summary = "Splits a vector into parts",
     settings = [Setting(
         "outputs", :parts, 2, "Number of scalars, or a list of sizes such as [[3], []]";
         label = "Number of outputs")],
-    build = parts -> parts_block(Demux, parts), values = b -> (parts_value(b.sizes),))
+    build = parts -> parts_block(Demux, parts), values = block -> (parts_value(block.sizes),))
 
 function scope_block(parts, size, layout, labels)
     parts isa Integer ? Scope(parts; size, layout, labels) :
     size == () ? Scope(parts...; layout, labels) :
     throw(ArgumentError("give the sizes in only one of the two settings"))
 end
-scope_parts(b) = allequal(b.sizes) ? (length(b.sizes), first(b.sizes)) : (b.sizes, ())
+function scope_parts(block)
+    allequal(block.sizes) ? (length(block.sizes), first(block.sizes)) : (block.sizes, ())
+end
 register_block!(Scope; category = "Viewing", summary = "Plots one or more signals",
     settings = [
         Setting(
@@ -285,7 +291,8 @@ register_block!(Scope; category = "Viewing", summary = "Plots one or more signal
         Setting("labels", :text, "",
             "Such as target, speed. Blank for the names of the signals connected";
             label = "Labels")],
-    build = scope_block, values = b -> (scope_parts(b)..., b.layout, join(b.labels, ", ")))
+    build = scope_block, values = block -> (
+        scope_parts(block)..., block.layout, join(block.labels, ", ")))
 
 # ---- More sources and maths ----
 
@@ -301,7 +308,8 @@ register_block!(
         Setting("bias", :number, 0.0, "Added to the wave"; label = "Bias")],
     build = (wave, amplitude, frequency, width, bias) -> SignalGenerator(
         wave; amplitude, frequency, width, bias),
-    values = b -> (string(b.wave), b.amplitude, b.frequency, b.width, b.bias))
+    values = block -> (
+        string(block.wave), block.amplitude, block.frequency, block.width, block.bias))
 
 register_block!(
     Noise; category = "Sources", summary = "Outputs random numbers, the same in every run",
@@ -317,27 +325,27 @@ register_block!(
         size_setting()],
     build = (deviation, period, mean, kind, seed, size) -> Noise(
         deviation, period; mean, kind, seed = whole(seed), size),
-    values = b -> (b.deviation, Float64(b.rate.period), b.mean,
-        b.uniform ? "uniform" : "normal", b.seed, b.size))
+    values = block -> (block.deviation, Float64(block.rate.period), block.mean,
+        block.uniform ? "uniform" : "normal", block.seed, block.size))
 
 register_block!(
     Gravity; category = "Flight", summary = "The acceleration of gravity at an altitude",
     settings = [choice("model", "wgs84", GRAVITIES,
         "wgs84 also needs the latitude in radians; inverse_square is for a round Earth", "Model")],
-    build = Gravity, values = b -> (string(b.model),))
+    build = Gravity, values = block -> (string(block.model),))
 
 register_block!(Atmosphere; category = "Flight",
     summary = "Density, pressure, temperature and speed of sound of the standard atmosphere, up to 20 km",
     settings = [Setting("temperature_offset", :number, 0.0,
         "Added to the standard temperature, such as 15 for a hot day"; label = "Temperature offset (K)")],
-    build = offset -> Atmosphere(; temperature_offset = offset), values = b -> (b.temperature_offset,))
+    build = offset -> Atmosphere(; temperature_offset = offset), values = block -> (block.temperature_offset,))
 
 register_block!(Clock; category = "Sources", summary = "Outputs the time in seconds",
-    build = Clock, values = b -> ())
+    build = Clock, values = block -> ())
 
 function sized_block(B; category, summary)
     register_block!(B; category, summary, settings = [size_setting()],
-        build = size -> B(; size), values = b -> (b.size,))
+        build = size -> B(; size), values = block -> (block.size,))
 end
 sized_block(Abs; category = "Maths", summary = "The absolute value")
 sized_block(Sqrt; category = "Maths", summary = "The square root")
@@ -347,7 +355,7 @@ function function_block(B, default, options, summary)
         settings = [
             choice("function", default, options, "Applied to every element", "Function"),
             size_setting()],
-        build = (name, size) -> B(name; size), values = b -> (b.name, b.size))
+        build = (name, size) -> B(name; size), values = block -> (block.name, block.size))
 end
 function_block(Trigonometry, "sin",
     ["sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh"],
@@ -360,16 +368,16 @@ register_block!(MinMax; category = "Maths", summary = "The smallest or largest i
     settings = [choice("which", "min", ["min", "max"], "Smallest or largest", "Function"),
         count_setting("inputs", "Number of inputs"), size_setting()],
     build = (which, inputs, size) -> MinMax(which; inputs = whole(inputs), size),
-    values = b -> (b.largest ? "max" : "min", length(inports(b)), b.size))
+    values = block -> (block.largest ? "max" : "min", length(inports(block)), block.size))
 
 register_block!(DotProduct; category = "Maths", summary = "The dot product of two vectors",
     settings = [Setting(
         "n", :parts, 3, "Elements in each vector"; label = "Vector length")],
-    build = n -> DotProduct(whole(n)), values = b -> (b.n,))
+    build = count -> DotProduct(whole(count)), values = block -> (block.n,))
 
 register_block!(
     CrossProduct; category = "Maths", summary = "The cross product of two 3-vectors",
-    build = CrossProduct, values = b -> ())
+    build = CrossProduct, values = block -> ())
 
 function names_setting(name, default, label)
     Setting(name, :text, default,
@@ -383,7 +391,7 @@ register_block!(Formula; category = "Your own", summary = "Computes a formula yo
             label = "Formula"),
         names_setting("inputs", "u", "Inputs")],
     build = (expression, inputs) -> Formula(expression; inputs),
-    values = b -> (b.expression, write_signals(b.signals)))
+    values = block -> (block.expression, write_signals(block.signals)))
 
 register_block!(JuliaFunction; category = "Your own",
     summary = "Calls a Julia function you have written",
@@ -391,8 +399,8 @@ register_block!(JuliaFunction; category = "Your own",
         Setting("function", :function, identity,
             "Name of a function defined at the Julia prompt"; label = "Function name"),
         names_setting("inputs", "u", "Inputs"), names_setting("outputs", "y", "Outputs")],
-    build = (f, inputs, outputs) -> JuliaFunction(f; inputs, outputs),
-    values = b -> (b.f, write_signals(b.inputs), write_signals(b.outputs)))
+    build = (func, inputs, outputs) -> JuliaFunction(func; inputs, outputs),
+    values = block -> (block.f, write_signals(block.inputs), write_signals(block.outputs)))
 
 # ---- More dynamics and sampled blocks ----
 
@@ -403,7 +411,8 @@ register_block!(
             "Seconds of smoothing. Smaller is more exact but slower";
             label = "Filter time (s)"),
         size_setting()],
-    build = (filter, size) -> Derivative(filter; size), values = b -> (b.filter, b.size))
+    build = (filter, size) -> Derivative(filter; size), values = block -> (
+        block.filter, block.size))
 
 function cutoff_setting()
     Setting("cutoff", :number, 10.0, "Faster changes are removed"; label = "Cutoff (rad/s)")
@@ -416,7 +425,8 @@ register_block!(LowPassFilter; category = "Dynamics",
             label = "Sample time (s)"),
         size_setting()],
     build = (cutoff, period, size) -> LowPassFilter(cutoff, period; size),
-    values = b -> (b.cutoff, b.rate isa Periodic ? Float64(b.rate.period) : 0.0, b.size))
+    values = block -> (block.cutoff,
+        block.rate isa Periodic ? Float64(block.rate.period) : 0.0, block.size))
 
 register_block!(PID; category = "Control",
     summary = "A PID controller, continuous or sampled, with limits",
@@ -437,11 +447,11 @@ register_block!(PID; category = "Control",
             "How to stop the integral growing at a limit", "Anti-windup"),
         Setting("tracking", :number, 0.0, "For back-calculation, or 0 to choose it";
             label = "Tracking gain (1/s)"), size_setting()],
-    build = (Kp, Ki, Kd, filter, period, lower, upper, anti_windup, tracking, size) -> PID(
-        Kp, Ki, Kd; filter, period, lower, upper, anti_windup, tracking, size),
-    values = b -> (b.kp, b.ki, b.kd, b.filter,
-        b.rate isa Periodic ? Float64(b.rate.period) : 0.0, b.lower, b.upper,
-        b.anti_windup, b.tracking, b.size))
+    build = (Kp, Ki, Kd, filter, period, lower, upper, antiWindup, tracking, size) -> PID(
+        Kp, Ki, Kd; filter, period, lower, upper, anti_windup = antiWindup, tracking, size),
+    values = block -> (block.kp, block.ki, block.kd, block.filter,
+        block.rate isa Periodic ? Float64(block.rate.period) : 0.0, block.lower, block.upper,
+        block.anti_windup, block.tracking, block.size))
 
 register_block!(
     TimeDelay; category = "Dynamics", summary = "Outputs its input from some time earlier",
@@ -449,7 +459,7 @@ register_block!(
         Setting("x0", :number, 0.0,
             "Output until the delay has passed, which also sets the signal size";
             label = "Initial output")],
-    build = (delay, x0) -> TimeDelay(delay; x0), values = b -> (b.delay, b.x0))
+    build = (delay, x0) -> TimeDelay(delay; x0), values = block -> (block.delay, block.x0))
 
 register_block!(
     DiscreteIntegrator; category = "Sampled", summary = "Adds up its input at each sample",
@@ -461,8 +471,8 @@ register_block!(
         limit_settings()..., reset_setting()],
     build = (period, x0, method, lower, upper, reset) -> DiscreteIntegrator(
         period; x0, method, lower, upper, reset),
-    values = b -> (
-        Float64(b.rate.period), b.x0, b.method, b.lower, b.upper, string(b.reset)))
+    values = block -> (
+        Float64(block.rate.period), block.x0, block.method, block.lower, block.upper, string(block.reset)))
 
 register_block!(DiscreteTransferFunction; category = "Sampled",
     summary = "A sampled linear system in powers of z",
@@ -471,16 +481,16 @@ register_block!(DiscreteTransferFunction; category = "Sampled",
             label = "Numerator coefficients"),
         Setting("den", :number, [1.0, -0.5], "Highest power of z first";
             label = "Denominator coefficients"), trigger_period_setting()],
-    build = DiscreteTransferFunction, values = b -> (
-        b.system.num, b.system.den, period_of(b.rate)))
+    build = DiscreteTransferFunction, values = block -> (
+        block.system.num, block.system.den, period_of(block.rate)))
 
-state_space = find_block_type("StateSpace")
+stateSpace = find_block_type("StateSpace")
 register_block!(DiscreteStateSpace; category = "Sampled",
     summary = "A sampled linear system given by A, B, C and D",
-    settings = [Setting("A", :number, 0.5, state_space.settings[1].help);
-                state_space.settings[2:end]; trigger_period_setting()],
+    settings = [Setting("A", :number, 0.5, stateSpace.settings[1].help);
+                stateSpace.settings[2:end]; trigger_period_setting()],
     build = (A, B, C, D, x0, period) -> DiscreteStateSpace(A, B, C, D, period; x0),
-    values = b -> (state_space.values(b.system)..., period_of(b.rate)))
+    values = block -> (stateSpace.values(block.system)..., period_of(block.rate)))
 
 # ---- Limits, logic and tables ----
 
@@ -491,23 +501,23 @@ register_block!(RateLimiter; category = "Limits and logic",
             "Fastest fall per second, 0 or less"; label = "Falling rate"),
         Setting("rising", :number, 1.0, "Fastest rise per second, 0 or more";
             label = "Rising rate"), size_setting()],
-    build = (falling, rising, size) -> RateLimiter(falling, rising; size), values = b -> (
-        b.falling, b.rising, b.size))
+    build = (falling, rising, size) -> RateLimiter(falling, rising; size), values = block -> (
+        block.falling, block.rising, block.size))
 
 register_block!(
     DeadZone; category = "Limits and logic", summary = "Outputs zero for small inputs",
     settings = [Setting("lower", :number, -0.5, "Where the zone starts"; label = "Start"),
         Setting("upper", :number, 0.5, "Where the zone ends"; label = "End"), size_setting()],
-    build = (lower, upper, size) -> DeadZone(lower, upper; size), values = b -> (
-        b.lower, b.upper, b.size))
+    build = (lower, upper, size) -> DeadZone(lower, upper; size), values = block -> (
+        block.lower, block.upper, block.size))
 
 register_block!(Quantiser; category = "Limits and logic",
     summary = "Rounds to steps, like a sensor with a limited resolution",
     settings = [
         Setting("interval", :number, 0.1, "The size of a step"; label = "Interval"),
         size_setting()],
-    build = (interval, size) -> Quantiser(interval; size), values = b -> (
-        b.interval, b.size))
+    build = (interval, size) -> Quantiser(interval; size), values = block -> (
+        block.interval, block.size))
 
 register_block!(Relay; category = "Limits and logic",
     summary = "Switches on at one value and off at a lower one",
@@ -518,15 +528,17 @@ register_block!(Relay; category = "Limits and logic",
             "Turns off when the input falls to this"; label = "Switch off at"),
         Setting("on_value", :number, 1.0, "Output while on"; label = "Output when on"),
         Setting("off_value", :number, 0.0, "Output while off"; label = "Output when off"), size_setting()],
-    build = (on_point, off_point, on_value, off_value, size) -> Relay(
-        on_point, off_point; on_value, off_value, size),
-    values = b -> (b.on_point, b.off_point, b.on_value, b.off_value, b.size))
+    build = (onPoint, offPoint, onValue, offValue, size) -> Relay(
+        onPoint, offPoint; on_value = onValue, off_value = offValue, size),
+    values = block -> (
+        block.on_point, block.off_point, block.on_value, block.off_value, block.size))
 
 register_block!(
     Backlash; category = "Limits and logic", summary = "The play in gears or a linkage",
     settings = [
         Setting("width", :number, 1.0, "The whole gap"; label = "Width"), size_setting()],
-    build = (width, size) -> Backlash(width; size), values = b -> (b.width, b.size))
+    build = (width, size) -> Backlash(width; size), values = block -> (
+        block.width, block.size))
 
 register_block!(Switch; category = "Limits and logic",
     summary = "Passes on one of two inputs, chosen by a third",
@@ -534,8 +546,8 @@ register_block!(Switch; category = "Limits and logic",
         Setting("threshold", :number, 0.5,
             "The first input is used while control is at least this"; label = "Threshold"),
         size_setting()],
-    build = (threshold, size) -> Switch(threshold; size), values = b -> (
-        b.threshold, b.size))
+    build = (threshold, size) -> Switch(threshold; size), values = block -> (
+        block.threshold, block.size))
 
 register_block!(
     Compare; category = "Limits and logic", summary = "Compares two inputs, giving 1 or 0",
@@ -543,7 +555,8 @@ register_block!(
         choice("operator", ">", ["==", "!=", "<", "<=", ">", ">="],
             "First input compared with the second", "Operator"),
         size_setting()],
-    build = (operator, size) -> Compare(operator; size), values = b -> (b.operator, b.size))
+    build = (operator, size) -> Compare(operator; size), values = block -> (
+        block.operator, block.size))
 
 register_block!(Logic; category = "Limits and logic",
     summary = "Combines true (1) and false (0) signals",
@@ -551,13 +564,14 @@ register_block!(Logic; category = "Limits and logic",
         choice("operator", "and", LOGIC, "How the inputs are combined", "Operator"),
         count_setting("inputs", "Number of inputs")],
     build = (operator, inputs) -> Logic(operator; inputs = whole(inputs)),
-    values = b -> (string(b.operator), b.operator === :not ? 2 : length(inports(b))))
+    values = block -> (
+        string(block.operator), block.operator === :not ? 2 : length(inports(block))))
 
 function outside_setting()
     choice("outside", "hold", OUTSIDE,
         "Hold the end value, or continue the line", "Beyond the table")
 end
-outside_value(b) = b.extrapolate ? "extrapolate" : "hold"
+outside_value(block) = block.extrapolate ? "extrapolate" : "hold"
 
 register_block!(Lookup1D; category = "Tables", summary = "Reads a value from a table",
     settings = [
@@ -565,7 +579,7 @@ register_block!(Lookup1D; category = "Tables", summary = "Reads a value from a t
         Setting("values", :number, [0.0, 1.0, 4.0],
             "One output for each input"; label = "Outputs"), outside_setting(), size_setting()],
     build = (x, values, outside, size) -> Lookup1D(x, values; outside, size),
-    values = b -> (b.x, b.values, outside_value(b), b.size))
+    values = block -> (block.x, block.values, outside_value(block), block.size))
 
 register_block!(
     Lookup2D; category = "Tables", summary = "Reads a value from a table with two inputs",
@@ -577,7 +591,7 @@ register_block!(
         Setting("table", :number, [0.0 0.0; 0.0 1.0],
             "A matrix, such as [0, 1; 2, 3]"; label = "Outputs"), outside_setting()],
     build = (x, y, table, outside) -> Lookup2D(x, y, table; outside),
-    values = b -> (b.x, b.y, b.table, outside_value(b)))
+    values = block -> (block.x, block.y, block.table, outside_value(block)))
 
 # ---- Routing, subsystems and viewing ----
 
@@ -586,13 +600,13 @@ register_block!(Selector; category = "Routing", summary = "Picks elements out of
         Setting(
             "indices", :number, 1, "Element numbers, such as [3, 1]"; label = "Elements"),
         Setting("n", :parts, 3, "Elements in the input"; label = "Input length")],
-    build = (indices, n) -> Selector(indices, whole(n)), values = b -> (
-        one_number(b.indices), b.n))
+    build = (indices, count) -> Selector(indices, whole(count)), values = block -> (
+        one_number(block.indices), block.n))
 
 register_block!(
     BusCreator; category = "Routing", summary = "Joins named signals into a bus",
     settings = [names_setting("signals", "a, b", "Signals")],
-    build = BusCreator, values = b -> (write_signals(b.signals),))
+    build = BusCreator, values = block -> (write_signals(block.signals),))
 
 register_block!(
     BusSelector; category = "Routing", summary = "Takes signals out of a bus by name",
@@ -600,8 +614,8 @@ register_block!(
         Setting("select", :text, "", "Names to output, or blank for all";
             label = "Selected signals")],
     build = BusSelector,
-    values = b -> (write_signals(b.signals),
-        b.selected == b.signals ? "" : join(first.(b.selected), ", ")))
+    values = block -> (write_signals(block.signals),
+        block.selected == block.signals ? "" : join(first.(block.selected), ", ")))
 
 register_block!(Goto; category = "Routing",
     summary = "Sends a signal to From blocks with the same tag, without a wire",
@@ -609,13 +623,13 @@ register_block!(Goto; category = "Routing",
         choice("scope", "local", SCOPES,
             "local: From blocks in the same diagram. global: anywhere in the model",
             "Where the tag can be used"), size_setting()],
-    build = (tag, scope, size) -> Goto(tag; scope, size), values = b -> (
-        b.tag, b.scope, b.size))
+    build = (tag, scope, size) -> Goto(tag; scope, size), values = block -> (
+        block.tag, block.scope, block.size))
 register_block!(From; category = "Routing",
     summary = "Receives the signal of the Goto block with the same tag",
     settings = [
         Setting("tag", :text, "A", "The tag of a Goto block"; label = "Tag"), size_setting()],
-    build = (tag, size) -> From(tag; size), values = b -> (b.tag, b.size))
+    build = (tag, size) -> From(tag; size), values = block -> (block.tag, block.size))
 
 sized_block(Inport; category = "Subsystems", summary = "An input of a subsystem, or of the whole model")
 sized_block(Outport; category = "Subsystems", summary = "An output of a subsystem, or of the whole model")
@@ -636,14 +650,14 @@ function running_settings()
             "Outputs while off"))
 end
 function example_subsystem(runs, states, outputs)
-    m = Model("subsystem")
-    add!(m, "in1", Inport())
-    add!(m, "out1", Outport())
-    return Subsystem(connect!(m, "in1.out" => "out1.in"); runs, states, outputs)
+    model = Model("subsystem")
+    add!(model, "in1", Inport())
+    add!(model, "out1", Outport())
+    return Subsystem(connect!(model, "in1.out" => "out1.in"); runs, states, outputs)
 end
 register_block!(Subsystem; category = "Subsystems", summary = "A diagram inside a block",
-    settings = [running_settings()...], build = example_subsystem, values = b -> (
-        b.runs, b.states, b.outputs))
+    settings = [running_settings()...], build = example_subsystem, values = block -> (
+        block.runs, block.states, block.outputs))
 # Building it needs to know where the file is, so model files treat that separately too.
 register_block!(Subsystem; name = "ModelReference", category = "Subsystems",
     summary = "A model from a file of its own, which many models can use",
@@ -656,7 +670,8 @@ register_block!(Subsystem; name = "ModelReference", category = "Subsystems",
         running_settings()...],
     build = (file, variables, runs, states, outputs) -> Subsystem(
         Model("model"); runs, states, outputs, file, variables),
-    values = b -> (b.file, b.variables, b.runs, b.states, b.outputs))
+    values = block -> (
+        block.file, block.variables, block.runs, block.states, block.outputs))
 
 register_block!(ToWorkspace; category = "Viewing",
     summary = "Stores a signal in a Julia variable after a run",
@@ -664,8 +679,8 @@ register_block!(ToWorkspace; category = "Viewing",
         Setting(
             "variable", :text, "signal", "Holds time and values"; label = "Variable name"),
         size_setting()],
-    build = (variable, size) -> ToWorkspace(variable; size), values = b -> (
-        b.variable, b.size))
+    build = (variable, size) -> ToWorkspace(variable; size), values = block -> (
+        block.variable, block.size))
 
 # ---- The world outside the model ----
 
@@ -684,7 +699,7 @@ function packet_settings()
         choice("byte_order", "little", ["little", "big"],
             "Which byte of a number comes first", "Byte order"))
 end
-byte_order(b) = b.big_endian ? "big" : "little"
+byte_order(block) = block.big_endian ? "big" : "little"
 
 register_block!(Keyboard; category = "Live",
     summary = "A control moved with two keys while the model runs",
@@ -702,9 +717,10 @@ register_block!(Keyboard; category = "Live",
         Setting("upper", :number, 1.0, "Highest output"; label = "Upper limit"), rate_setting()],
     build = (increase, decrease, rate, released, x0, lower, upper, period) -> Keyboard(
         increase, decrease; rate, centre = released == "return", x0, lower, upper, period),
-    values = b -> (
-        b.increase, b.decrease, b.speed, b.centre ? "return" : "stay", b.x0, b.lower,
-        b.upper, Float64(b.rate.period)))
+    values = block -> (
+        block.increase, block.decrease, block.speed,
+        block.centre ? "return" : "stay", block.x0, block.lower,
+        block.upper, Float64(block.rate.period)))
 
 register_block!(
     Joystick; category = "Live", summary = "Reads a joystick, gamepad or USB transmitter",
@@ -717,9 +733,11 @@ register_block!(
         Setting("dead_zone", :number, 0.05,
             "This close to the centre counts as 0"; label = "Dead zone"),
         rate_setting()],
-    build = (axes, buttons, number, dead_zone, period) -> Joystick(
-        period; axes = whole(axes), buttons = whole(buttons), number = whole(number), dead_zone),
-    values = b -> (b.axes, b.buttons, b.number, b.dead_zone, Float64(b.rate.period)))
+    build = (axes, buttons, number, deadZone, period) -> Joystick(
+        period; axes = whole(axes), buttons = whole(buttons),
+        number = whole(number), dead_zone = deadZone),
+    values = block -> (block.axes, block.buttons, block.number,
+        block.dead_zone, Float64(block.rate.period)))
 
 register_block!(
     UDPSend; category = "Live", summary = "Sends a signal to another program or computer",
@@ -727,8 +745,9 @@ register_block!(
         packet_settings()..., rate_setting(), size_setting()],
     build = (address, port, format, order, period, size) -> UDPSend(
         address, whole(port); format, big_endian = order == "big", period, size),
-    values = b -> (
-        b.address, b.port, string(b.format), byte_order(b), Float64(b.rate.period), b.size))
+    values = block -> (
+        block.address, block.port, string(block.format), byte_order(block),
+        Float64(block.rate.period), block.size))
 
 register_block!(UDPReceive; category = "Live",
     summary = "Receives a signal from another program or computer",
@@ -739,8 +758,9 @@ register_block!(UDPReceive; category = "Live",
         address_setting("0.0.0.0 to receive from other computers too")],
     build = (port, format, order, x0, period, address) -> UDPReceive(
         whole(port); format, big_endian = order == "big", x0, period, address),
-    values = b -> (
-        b.port, string(b.format), byte_order(b), b.x0, Float64(b.rate.period), b.address))
+    values = block -> (
+        block.port, string(block.format), byte_order(block), block.x0,
+        Float64(block.rate.period), block.address))
 
 register_block!(
     FlightGear; category = "Flight", summary = "Shows the aircraft in 3D in FlightGear",
@@ -752,13 +772,14 @@ register_block!(
         address_setting(), port_setting(5500), rate_setting()],
     build = (latitude, longitude, address, port, period) -> FlightGear(
         latitude, longitude; address, port = whole(port), period),
-    values = b -> (b.latitude, b.longitude, b.address, b.port, Float64(b.rate.period)))
+    values = block -> (block.latitude, block.longitude, block.address,
+        block.port, Float64(block.rate.period)))
 
 register_block!(FlightGearControls; category = "Flight",
     summary = "The controls that a pilot moves in FlightGear",
     settings = [port_setting(5501), rate_setting()],
     build = (port, period) -> FlightGearControls(whole(port); period),
-    values = b -> (b.port, Float64(b.rate.period)))
+    values = block -> (block.port, Float64(block.rate.period)))
 
 register_block!(ArduPilot; category = "Flight",
     summary = "Lets ArduPilot's simulator (SITL) fly the model",
@@ -775,5 +796,5 @@ register_block!(ArduPilot; category = "Flight",
             label = "Address")],
     build = (channels, output, period, port, wait, address) -> ArduPilot(
         period; channels = whole(channels), output, port = whole(port), wait, address),
-    values = b -> (b.channels, b.scaled ? "scaled" : "pwm",
-        Float64(b.rate.period), b.port, b.wait, b.address))
+    values = block -> (block.channels, block.scaled ? "scaled" : "pwm",
+        Float64(block.rate.period), block.port, block.wait, block.address))

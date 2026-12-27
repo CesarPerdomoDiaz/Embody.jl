@@ -5,10 +5,10 @@ import RecipesBase
 using SimulationLink: inports
 
 @testset "scopes with several inputs" begin
-    @test [p.name for p in inports(Scope())] == [:in]
-    @test [p.name for p in inports(Scope(2))] == [:in1, :in2]
-    @test [p.size for p in inports(Scope((3,), ()))] == [(3,), ()]
-    @test [p.size for p in inports(Scope(2; size = (3,)))] == [(3,), (3,)]
+    @test [port.name for port in inports(Scope())] == [:in]
+    @test [port.name for port in inports(Scope(2))] == [:in1, :in2]
+    @test [port.size for port in inports(Scope((3,), ()))] == [(3,), ()]
+    @test [port.size for port in inports(Scope(2; size = (3,)))] == [(3,), (3,)]
     for b in (Scope(2), Scope((3,), ()))
         @test check_block(b)
     end
@@ -16,15 +16,15 @@ using SimulationLink: inports
     @test_throws "must be one of" Scope(; layout = "stacked")
     @test_throws "at least one input" Scope(0)
 
-    m = Model("m")
-    add!(m, "a", Scope(3; size = (2,), layout = "separate", labels = "x, y, z"))
-    add!(m, "b", Scope((3,), ()))
-    add!(m, "c", Scope())
+    model = Model("m")
+    add!(model, "a", Scope(3; size = (2,), layout = "separate", labels = "x, y, z"))
+    add!(model, "b", Scope((3,), ()))
+    add!(model, "c", Scope())
     path = joinpath(mktempdir(), "m.toml")
-    save_model(path, m)
+    save_model(path, model)
     again = load_model(path)
     @test [(b.sizes, b.layout, b.labels) for b in again.blocks] ==
-          [(b.sizes, b.layout, b.labels) for b in m.blocks]
+          [(b.sizes, b.layout, b.labels) for b in model.blocks]
 end
 
 # A result with chosen points: `a` is a scalar and `v` a 2-vector.
@@ -35,54 +35,55 @@ function made(time, a, v = [a'; 2a'])
 end
 
 @testset "values between points" begin
-    r = made([0, 1, 1, 3], [0, 2, 5, 9])
-    @test signal_at(r, "a", 0.5) == 1 && signal_at(r, "a", 1) == 5 &&
-          signal_at(r, "a", 2) == 7 && signal_at(r, "a", 3) == 9
-    @test signal_at(r, "v", 2) == [7, 14]
-    @test signal_at(r, "a", [0, 2]) == [0, 7] && signal_at(r, "v", [0, 2]) == [0 0; 7 14]
-    @test_throws "no value at 4" signal_at(r, "a", 4)
-    @test_throws "no signal named `b`" signal_at(r, "b", 1)
+    result = made([0, 1, 1, 3], [0, 2, 5, 9])
+    @test signal_at(result, "a", 0.5) == 1 && signal_at(result, "a", 1) == 5 &&
+          signal_at(result, "a", 2) == 7 && signal_at(result, "a", 3) == 9
+    @test signal_at(result, "v", 2) == [7, 14]
+    @test signal_at(result, "a", [0, 2]) == [0, 7] &&
+          signal_at(result, "v", [0, 2]) == [0 0; 7 14]
+    @test_throws "no value at 4" signal_at(result, "a", 4)
+    @test_throws "no signal named `b`" signal_at(result, "b", 1)
 
-    e = resample_signals(r, 0.5)
-    @test e.time == 0:0.5:3 && e["a"] == [0, 1, 5, 6, 7, 8, 9]
+    err = resample_signals(result, 0.5)
+    @test err.time == 0:0.5:3 && err["a"] == [0, 1, 5, 6, 7, 8, 9]
     @test length(resample_signals(made([0, 0.3], [0, 1]), 0.1).time) == 4
-    @test_throws "positive" resample_signals(r, 0)
-    @test_throws "within the run" resample_signals(r, [2, 4])
+    @test_throws "positive" resample_signals(result, 0)
+    @test_throws "within the run" resample_signals(result, [2, 4])
 end
 
 @testset "statistics" begin
     # Uneven points: 0 for 9 s, a jump, and 10 for 1 s.
-    r = made([0, 9, 9, 9.5, 9.9, 10], [0, 0, 10, 10, 10, 10])
-    s = signal_statistics(r, "a")
+    result = made([0, 9, 9, 9.5, 9.9, 10], [0, 0, 10, 10, 10, 10])
+    s = signal_statistics(result, "a")
     @test s.mean ≈ 1 && s.rms ≈ sqrt(10) && s.std ≈ 3
     @test (s.minimum, s.maximum, s.peak_to_peak) == (0, 10, 10)
-    @test signal_statistics(r, "a"; from = 9).mean == 10
-    @test signal_statistics(r, "a"; from = 9).minimum == 10       # not the value before the jump
-    @test signal_statistics(r, "a"; to = 9).maximum == 0
-    @test signal_statistics(r, "v").mean ≈ [1, 2]
-    @test signal_statistics(r, "a"; from = 9.5, to = 9.5).mean == 10
+    @test signal_statistics(result, "a"; from = 9).mean == 10
+    @test signal_statistics(result, "a"; from = 9).minimum == 10       # not the value before the jump
+    @test signal_statistics(result, "a"; to = 9).maximum == 0
+    @test signal_statistics(result, "v").mean ≈ [1, 2]
+    @test signal_statistics(result, "a"; from = 9.5, to = 9.5).mean == 10
     ramp = signal_statistics(made([0, 3], [0, 3]), "a")
     @test ramp.mean ≈ 1.5 && ramp.rms ≈ sqrt(3) && ramp.std ≈ sqrt(3 / 4)
-    @test_throws "within the run" signal_statistics(r, "a"; to = 11)
-    @test_throws "in order" signal_statistics(r, "a"; from = 5, to = 2)
+    @test_throws "within the run" signal_statistics(result, "a"; to = 11)
+    @test_throws "in order" signal_statistics(result, "a"; from = 5, to = 2)
 end
 
 @testset "step information" begin
     # A second-order system, with known answers for damping 0.5 and frequency 2.
     ζ, w = 0.5, 2.0
-    m = Model("m")
-    add!(m, "u", Step(time = 1, before = 1, after = 4))
-    add!(m, "p", StateSpace([0 1; -w^2 -2ζ*w], [0, w^2], [1 0], 0; x0 = [1, 0]))
-    connect!(m, "u.out" => "p.in")
-    r = simulate(m; stop = 21, maxstep = 0.005)
-    s = step_info(r, "p"; from = 1)
+    model = Model("m")
+    add!(model, "u", Step(time = 1, before = 1, after = 4))
+    add!(model, "p", StateSpace([0 1; -w^2 -2ζ*w], [0, w^2], [1 0], 0; x0 = [1, 0]))
+    connect!(model, "u.out" => "p.in")
+    result = simulate(model; stop = 21, maxstep = 0.005)
+    s = step_info(result, "p"; from = 1)
     @test s.overshoot ≈ 100exp(-π * ζ / sqrt(1 - ζ^2)) atol = 0.02
     @test s.peak_time ≈ π / (w * sqrt(1 - ζ^2)) atol = 0.01
     @test s.initial ≈ 1 atol = 1e-6
     @test s.final ≈ 4 atol = 1e-6
     @test s.undershoot < 0.01
     # Going down gives the same.
-    down = step_info(r.time, -r["p"])
+    down = step_info(result.time, -result["p"])
     @test down.overshoot ≈ s.overshoot atol = 1e-6
 
     lag = made(0:0.001:10, 1 .- exp.(-(0:0.001:10)))
@@ -98,40 +99,40 @@ end
     @test_throws "as many values" step_info([0, 1], [0, 1, 2])
 
     # Of a linear model, with an exact final value.
-    m = Model("l")
-    add!(m, "u", Inport())
-    add!(m, "p", TransferFunction([3], [1, 1]))
-    add!(m, "i", Integrator())
-    add!(m, "y", Outport())
-    add!(m, "x", Outport())
-    connect!(m, "u.out" => "p.in")
-    connect!(m, "p.out" => "y.in")
-    connect!(m, "u.out" => "i.in")
-    connect!(m, "i.out" => "x.in")
-    stable = step_info(linearise(m, "u", "p"))
+    model = Model("l")
+    add!(model, "u", Inport())
+    add!(model, "p", TransferFunction([3], [1, 1]))
+    add!(model, "i", Integrator())
+    add!(model, "y", Outport())
+    add!(model, "x", Outport())
+    connect!(model, "u.out" => "p.in")
+    connect!(model, "p.out" => "y.in")
+    connect!(model, "u.out" => "i.in")
+    connect!(model, "i.out" => "x.in")
+    stable = step_info(linearise(model, "u", "p"))
     @test stable.final ≈ 3
     @test stable.rise_time ≈ log(9) atol = 0.01
-    both = step_info(linearise(m))
+    both = step_info(linearise(model))
     @test size(both) == (2, 1) && isnan(both[2, 1].rise_time)       # an integrator does not settle
 end
 
 @testset "spectrum" begin
     t = 0:0.001:4
-    r = made(t, 0.5 .+ 2 .* sin.(2π * 5 .* t) .+ 0.1 .* sin.(2π * 40 .* t))
+    result = made(t, 0.5 .+ 2 .* sin.(2π * 5 .* t) .+ 0.1 .* sin.(2π * 40 .* t))
     for window in ("hann", "none")
-        s = spectrum(r, "a"; window)
+        s = spectrum(result, "a"; window)
         at(f) = s.amplitude[argmin(abs.(s.frequency .- f))]
         @test at(5) ≈ 2 rtol = 1e-3
         @test at(40) ≈ 0.1 rtol = 0.01
         @test at(0) ≈ 0.5 atol = 1e-3
         @test at(20) < 1e-3
     end
-    @test size(spectrum(r, "v"; from = 1, to = 3).amplitude, 2) == 2
+    @test size(spectrum(result, "v"; from = 1, to = 3).amplitude, 2) == 2
     x = ComplexF64.(randn(8))
     @test SimulationLink.fourier(x) ≈
           [sum(x[n + 1] * cispi(-2k * n / 8) for n in 0:7) for k in 0:7]
-    @test_throws "`window`" spectrum(r, "a"; window = "box")
-    @test_throws "not before" spectrum(r, "a"; from = 1, to = 1)
+    @test_throws "`window`" spectrum(result, "a"; window = "box")
+    @test_throws "not before" spectrum(result, "a"; from = 1, to = 1)
 end
 
 @testset "signal names" begin
@@ -142,50 +143,51 @@ end
     connect!(inner, "u.out" => "k.in")
     connect!(inner, "k.out" => "y.in")
     name_signal!(inner, "k.out", "force")
-    m = Model("m")
-    add!(m, "c", Constant(2))
-    add!(m, "s", inner)
-    add!(m, "x", Integrator())
-    add!(m, "view", Scope(2))
-    add!(m, "o", Scope())
-    connect!(m, "c.out" => "s.u")
-    connect!(m, "s.y" => "x.in")
-    connect!(m, "x.out" => "view.in1")
-    connect!(m, "s.y" => "view.in2")
-    connect!(m, "c.out" => "o.in")
-    @test name_signal!(m, "x.out", " pitch rate ") === m
-    name_signal!(m, "s.y", "o")                             # like a block, which is then not meant
+    model = Model("m")
+    add!(model, "c", Constant(2))
+    add!(model, "s", inner)
+    add!(model, "x", Integrator())
+    add!(model, "view", Scope(2))
+    add!(model, "o", Scope())
+    connect!(model, "c.out" => "s.u")
+    connect!(model, "s.y" => "x.in")
+    connect!(model, "x.out" => "view.in1")
+    connect!(model, "s.y" => "view.in2")
+    connect!(model, "c.out" => "o.in")
+    @test name_signal!(model, "x.out", " pitch rate ") === model
+    name_signal!(model, "s.y", "o")                             # like a block, which is then not meant
 
-    r = simulate(m; stop = 1)
-    @test r["pitch rate"] == r["x.out"] && r["s/force"] == r["s/k.out"]
-    @test all(==(6), r["o"]) && all(==(2), r["o.in"])
-    @test signal_statistics(r, "pitch rate").maximum ≈ 6
-    @test resample_signals(r, 0.1)["pitch rate"][end] ≈ 6
-    @test_throws "`pitch rate`" r["none"]
-    few = simulate(m; stop = 1, save = ["pitch rate", "c"])
-    @test few["pitch rate"] == r["x.out"] && sort(collect(keys(few))) == ["c", "pitch rate"]
+    result = simulate(model; stop = 1)
+    @test result["pitch rate"] == result["x.out"] && result["s/force"] == result["s/k.out"]
+    @test all(==(6), result["o"]) && all(==(2), result["o.in"])
+    @test signal_statistics(result, "pitch rate").maximum ≈ 6
+    @test resample_signals(result, 0.1)["pitch rate"][end] ≈ 6
+    @test_throws "`pitch rate`" result["none"]
+    few = simulate(model; stop = 1, save = ["pitch rate", "c"])
+    @test few["pitch rate"] == result["x.out"] &&
+          sort(collect(keys(few))) == ["c", "pitch rate"]
     path = joinpath(mktempdir(), "r.csv")
-    save_csv(path, r, ["pitch rate"])
+    save_csv(path, result, ["pitch rate"])
     @test readline(path) == "time,pitch rate"
-    @test linearise(m, "o", "pitch rate").B ≈ linearise(m, "s.y", "x.out").B
+    @test linearise(model, "o", "pitch rate").B ≈ linearise(model, "s.y", "x.out").B
 
-    scopes = SimulationLink.describe_scopes(m)
+    scopes = SimulationLink.describe_scopes(model)
     @test [s.label for s in scopes[1].signals] == ["pitch rate", "o"]
 
     # In a file, and copied with the model.
     path = joinpath(mktempdir(), "m.toml")
-    save_model(path, m)
+    save_model(path, model)
     again = load_model(path)
-    @test SimulationLink.named_signals(again) == SimulationLink.named_signals(m) ==
+    @test SimulationLink.named_signals(again) == SimulationLink.named_signals(model) ==
           Dict("pitch rate" => "x.out", "o" => "s.y", "s/force" => "s/k.out")
-    @test SimulationLink.named_signals(copy(m)) == SimulationLink.named_signals(m)
+    @test SimulationLink.named_signals(copy(model)) == SimulationLink.named_signals(model)
 
-    @test_throws "already the name" name_signal!(m, "c.out", "o")
-    @test_throws "cannot contain" name_signal!(m, "c.out", "a.b")
-    @test_throws "connect it first" name_signal!(add!(m, "free", Constant(1)), "free.out", "a")
-    @test_throws "is an input" name_signal!(m, "x.in", "a")
-    name_signal!(m, "x.out", "")
-    @test !haskey(m.signals, (3, 1))
+    @test_throws "already the name" name_signal!(model, "c.out", "o")
+    @test_throws "cannot contain" name_signal!(model, "c.out", "a.b")
+    @test_throws "connect it first" name_signal!(add!(model, "free", Constant(1)), "free.out", "a")
+    @test_throws "is an input" name_signal!(model, "x.in", "a")
+    name_signal!(model, "x.out", "")
+    @test !haskey(model.signals, (3, 1))
 end
 
 @testset "comparing results" begin
@@ -200,24 +202,24 @@ end
 end
 
 @testset "Plots recipe" begin
-    r = made([0, 1], [0, 1])
-    lines = RecipesBase.apply_recipe(Dict{Symbol, Any}(), r, "a", "v")
-    @test [l.plotattributes[:label] for l in lines] == ["a", "v[1]", "v[2]"]
+    result = made([0, 1], [0, 1])
+    lines = RecipesBase.apply_recipe(Dict{Symbol, Any}(), result, "a", "v")
+    @test [line.plotattributes[:label] for line in lines] == ["a", "v[1]", "v[2]"]
     @test lines[3].args == ([0, 1], [0, 2])
-    @test_throws "name the signals" RecipesBase.apply_recipe(Dict{Symbol, Any}(), r)
+    @test_throws "name the signals" RecipesBase.apply_recipe(Dict{Symbol, Any}(), result)
 end
 
 @testset "a window for results" begin
-    r = made([0, 1], [0, 1])
+    result = made([0, 1], [0, 1])
     s = plot_signals(
-        ["one" => r, "two" => r], "a", "v.out"; layout = "separate", window = false)
+        ["one" => result, "two" => result], "a", "v.out"; layout = "separate", window = false)
     try
         @test s.plots == (; signals = ["a.out", "v.out"], layout = "separate")
         @test [run.name for run in s.runs] == ["one", "two"]
     finally
         close(s)
     end
-    @test_throws "no signal named `b`" plot_signals(r, "b"; window = false)
+    @test_throws "no signal named `b`" plot_signals(result, "b"; window = false)
     @test_throws "at least one result" plot_signals(Pair[]; window = false)
 end
 

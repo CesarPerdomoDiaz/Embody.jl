@@ -5,20 +5,21 @@
 using SimulationLink
 
 function heater(; anti_windup)
-    m = Model("heater")
-    add!(m, "target", Step(; time = 0, after = 60))
-    add!(m, "error", Sum("+-"))
+    model = Model("heater")
+    add!(model, "target", Step(; time = 0, after = 60))
+    add!(model, "error", Sum("+-"))
     # The PID knows its own limits. Without that, its integral keeps growing while the heater is at its limit.
-    add!(m, "pid", anti_windup ? PID(4, 0.8, 0; lower = 0, upper = 100) : PID(4, 0.8, 0))
-    add!(m, "limit", Saturation(0, 100))
-    add!(m, "oven", TransferFunction([1], [20, 1]))
-    add!(m, "temperature", Outport())
-    connect!(m, "target.out" => "error.in1")
-    connect!(m, "oven.out" => "error.in2")
-    connect!(m, "error.out" => "pid.in")
-    connect!(m, "pid.out" => "limit.in")
-    connect!(m, "limit.out" => "oven.in")
-    return connect!(m, "oven.out" => "temperature.in")
+    add!(model, "pid", anti_windup ? PID(4, 0.8, 0; lower = 0, upper = 100) :
+                       PID(4, 0.8, 0))
+    add!(model, "limit", Saturation(0, 100))
+    add!(model, "oven", TransferFunction([1], [20, 1]))
+    add!(model, "temperature", Outport())
+    connect!(model, "target.out" => "error.in1")
+    connect!(model, "oven.out" => "error.in2")
+    connect!(model, "error.out" => "pid.in")
+    connect!(model, "pid.out" => "limit.in")
+    connect!(model, "limit.out" => "oven.in")
+    return connect!(model, "oven.out" => "temperature.in")
 end
 
 good, bad = simulate(heater(; anti_windup = true); stop = 120),

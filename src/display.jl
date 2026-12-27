@@ -1,41 +1,42 @@
 # How results look at the Julia prompt: a title, then tables with headings and short numbers.
 
 # A number as text: 5 digits, more if it has a longer whole part, and no `.0`.
-neat(v::Integer) = string(v)
-function neat(v::Real)
-    isfinite(v) || return isnan(v) ? "NaN" : v > 0 ? "Inf" : "-Inf"
-    isinteger(v) && abs(v) < 1e9 && return string(Int(v))
+neat(value::Integer) = string(value)
+function neat(value::Real)
+    isfinite(value) || return isnan(value) ? "NaN" : value > 0 ? "Inf" : "-Inf"
+    isinteger(value) && abs(value) < 1e9 && return string(Int(value))
     plain(x) = replace(string(x), r"\.0$" => "")
-    if 1e-4 <= abs(v) < 1e9
-        digits = max(5, ndigits(trunc(Int, v)) + 1)
-        return plain(round(Float64(v); sigdigits = digits))
+    if 1e-4 <= abs(value) < 1e9
+        digits = max(5, ndigits(trunc(Int, value)) + 1)
+        return plain(round(Float64(value); sigdigits = digits))
     end
-    power = floor(Int, log10(abs(v)))
-    front = round(v / exp10(power); digits = 4)
+    power = floor(Int, log10(abs(value)))
+    front = round(value / exp10(power); digits = 4)
     abs(front) >= 10 && (front /= 10; power += 1)
     return "$(plain(front))e$power"
 end
-function neat(v::Complex)
-    iszero(imag(v)) && return neat(real(v))
-    return string(neat(real(v)), signbit(imag(v)) ? " - " : " + ", neat(abs(imag(v))), "i")
+function neat(value::Complex)
+    iszero(imag(value)) && return neat(real(value))
+    return string(neat(real(value)), signbit(imag(value)) ? " - " : " + ", neat(abs(imag(value))), "i")
 end
-neat(v) = string(v)
-function neat(v::AbstractArray)
-    length(v) == 1 && return neat(only(v))
+neat(value) = string(value)
+function neat(value::AbstractArray)
+    length(value) == 1 && return neat(only(value))
     # One input and one output give arrays such as 400 × 1 × 1, which are just lists.
-    v = length(v) == size(v, 1) ? vec(v) : v
-    v isa AbstractVector && length(v) <= 6 && return "[" * join(neat.(v), ", ") * "]"
-    v isa AbstractMatrix && length(v) <= 16 &&
-        return "[" * join((join(neat.(row), " ") for row in eachrow(v)), "; ") * "]"
-    numbers = filter(x -> x isa Real && isfinite(x), vec(v))
-    size_text = v isa AbstractVector ? "$(length(v)) values" :
-                join(size(v), " × ") * " values"
-    isempty(numbers) && return size_text
+    value = length(value) == size(value, 1) ? vec(value) : value
+    value isa AbstractVector && length(value) <= 6 &&
+        return "[" * join(neat.(value), ", ") * "]"
+    value isa AbstractMatrix && length(value) <= 16 &&
+        return "[" * join((join(neat.(row), " ") for row in eachrow(value)), "; ") * "]"
+    numbers = filter(x -> x isa Real && isfinite(x), vec(value))
+    sizeText = value isa AbstractVector ? "$(length(value)) values" :
+               join(size(value), " × ") * " values"
+    isempty(numbers) && return sizeText
     low, high = extrema(numbers)
-    return "$size_text, $(neat(low)) to $(neat(high))"
+    return "$sizeText, $(neat(low)) to $(neat(high))"
 end
 
-counted(n, what) = string(n, " ", what, n == 1 ? "" : "s")
+counted(count, what) = string(count, " ", what, count == 1 ? "" : "s")
 
 # A table as lines, set in by 2 spaces. Columns of numbers go to the right. A column with nothing in
 # it is left out. `most` limits the rows shown.
@@ -61,17 +62,17 @@ function short_names(names)
 end
 
 # A matrix with the names of its rows and columns. One too wide for the window is shown in parts.
-function matrix_lines(name, matrix, row_names, column_names; width = typemax(Int))
-    row_names, column_names = short_names(row_names), short_names(column_names)
+function matrix_lines(name, matrix, rowNames, columnNames; width = typemax(Int))
+    rowNames, columnNames = short_names(rowNames), short_names(columnNames)
     # What rounding leaves in place of a 0 would only distract.
     smallest = eps() * maximum(x -> isfinite(x) ? abs(x) : 0.0, matrix)
     cells = [abs(x) < smallest ? "0" : neat(x) for x in matrix]
-    first_width = maximum(textwidth, row_names)
-    widths = [max(textwidth(column_names[j]), maximum(textwidth, view(cells, :, j)))
+    firstWidth = maximum(textwidth, rowNames)
+    widths = [max(textwidth(columnNames[j]), maximum(textwidth, view(cells, :, j)))
               for j in axes(cells, 2)]
     lines, from = String[], 1
     while from <= length(widths)
-        to, used = from, 4 + first_width + 3 + widths[from]
+        to, used = from, 4 + firstWidth + 3 + widths[from]
         while to < length(widths) && used + 3 + widths[to + 1] <= width
             to += 1
             used += 3 + widths[to]
@@ -79,10 +80,10 @@ function matrix_lines(name, matrix, row_names, column_names; width = typemax(Int
         part = from == 1 && to == length(widths) ? "" :
                from == to ? "   (column $from)" : "   (columns $from to $to)"
         push!(lines, "", "  $name =$part")
-        row(first, texts) = "    " * rpad(first, first_width) *
+        row(first, texts) = "    " * rpad(first, firstWidth) *
                             join("   " * lpad(texts[j], widths[j]) for j in from:to)
-        push!(lines, row("", column_names))
-        append!(lines, (row(row_names[i], view(cells, i, :)) for i in axes(cells, 1)))
+        push!(lines, row("", columnNames))
+        append!(lines, (row(rowNames[i], view(cells, i, :)) for i in axes(cells, 1)))
         from = to + 1
     end
     return lines
@@ -117,29 +118,29 @@ function Measurements(title, values; units...)
     Measurements(title, Dict{Symbol, String}(units), values)
 end
 
-Core.NamedTuple(m::Measurements) = getfield(m, :values)
-Base.getproperty(m::Measurements, name::Symbol) = getproperty(NamedTuple(m), name)
-Base.propertynames(m::Measurements) = keys(m)
-Base.keys(m::Measurements) = keys(NamedTuple(m))
-Base.values(m::Measurements) = values(NamedTuple(m))
-Base.pairs(m::Measurements) = pairs(NamedTuple(m))
-Base.haskey(m::Measurements, name::Symbol) = haskey(NamedTuple(m), name)
-Base.length(m::Measurements) = length(NamedTuple(m))
-Base.getindex(m::Measurements, key) = NamedTuple(m)[key]
-Base.iterate(m::Measurements, state...) = iterate(NamedTuple(m), state...)
-Base.merge(a::NamedTuple, m::Measurements) = merge(a, NamedTuple(m))
+Core.NamedTuple(model::Measurements) = getfield(model, :values)
+Base.getproperty(model::Measurements, name::Symbol) = getproperty(NamedTuple(model), name)
+Base.propertynames(model::Measurements) = keys(model)
+Base.keys(model::Measurements) = keys(NamedTuple(model))
+Base.values(model::Measurements) = values(NamedTuple(model))
+Base.pairs(model::Measurements) = pairs(NamedTuple(model))
+Base.haskey(model::Measurements, name::Symbol) = haskey(NamedTuple(model), name)
+Base.length(model::Measurements) = length(NamedTuple(model))
+Base.getindex(model::Measurements, key) = NamedTuple(model)[key]
+Base.iterate(model::Measurements, state...) = iterate(NamedTuple(model), state...)
+Base.merge(a::NamedTuple, model::Measurements) = merge(a, NamedTuple(model))
 Base.:(==)(a::Measurements, b::Measurements) = NamedTuple(a) == NamedTuple(b)
 Base.isequal(a::Measurements, b::Measurements) = isequal(NamedTuple(a), NamedTuple(b))
-Base.hash(m::Measurements, h::UInt) = hash(NamedTuple(m), h)
-Base.show(io::IO, m::Measurements) = show(io, NamedTuple(m))
+Base.hash(model::Measurements, seed::UInt) = hash(NamedTuple(model), seed)
+Base.show(io::IO, model::Measurements) = show(io, NamedTuple(model))
 
-function Base.show(io::IO, ::MIME"text/plain", m::Measurements)
-    units = getfield(m, :units)
-    width = maximum(k -> length(string(k)), keys(m))
-    lines = map(collect(pairs(m))) do (name, value)
+function Base.show(io::IO, ::MIME"text/plain", model::Measurements)
+    units = getfield(model, :units)
+    width = maximum(k -> length(string(k)), keys(model))
+    lines = map(collect(pairs(model))) do (name, value)
         unit = haskey(units, name) && !(value isa Real && isnan(value)) ?
                " " * units[name] : ""
         "  $(lpad(name, width)):  $(neat(value))$unit"
     end
-    print_lines(io, [getfield(m, :title); ""; lines])
+    print_lines(io, [getfield(model, :title); ""; lines])
 end

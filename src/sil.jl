@@ -11,9 +11,9 @@ controller `subsystem` as it is, and once with its compiled C code in its place,
 model. The test passes if the inputs and outputs of the controller are the same in both at every step.
 
 ```julia
-r = sil_test(load_model("motor.toml"), "controller"; stop = 3)
-r.passed
-plot_signals(["model" => r.model, "C code" => r.code], "controller.voltage")
+result = sil_test(load_model("motor.toml"), "controller"; stop = 3)
+result.passed
+plot_signals(["model" => result.model, "C code" => result.code], "controller.voltage")
 ```
 
 It returns a [`SILResult`](@ref). `tolerance` is the largest difference allowed, as a part of the largest value
@@ -29,11 +29,11 @@ other options are those of [`simulate`](@ref), except `from` and `save`.
 A C compiler is needed: `gcc`, `clang` or `cc` in the path, the one in the environment variable `CC`, or on
 Windows a `gcc` in WSL. A test on the computer says nothing about the speed or the wiring of the real processor.
 """
-function sil_test(m::Model, subsystem = nothing; options...)
-    test_code(m, subsystem, c_code(m, subsystem); options...)
+function sil_test(model::Model, subsystem = nothing; options...)
+    test_code(model, subsystem, c_code(model, subsystem); options...)
 end
 
-function test_code(m::Model, subsystem, code::CCode; tolerance::Real = 1e-6,
+function test_code(model::Model, subsystem, code::CCode; tolerance::Real = 1e-6,
         period = nothing, coverage::Bool = true, options...)
     isfinite(tolerance) && tolerance >= 0 ||
         throw(ArgumentError("`tolerance` must be 0 or a positive number, got $tolerance"))
@@ -54,28 +54,29 @@ function test_code(m::Model, subsystem, code::CCode; tolerance::Real = 1e-6,
                 "the controller runs every $(Float64(code.period)) s, so `period` cannot be $period"))
         Periodic(code.period)
     end
-    subsystem === nothing && ((m, subsystem) = around_controller(m))
+    subsystem === nothing && ((model, subsystem) = around_controller(model))
     path = split(string(subsystem), '/')
-    inner, _ = c_scope(m, subsystem)
+    inner, _ = c_scope(model, subsystem)
 
     compiler = find_c_compiler()
     mktempdir() do folder
         compile_controller(compiler, folder, code)
-        model = simulate(replace_controller(m, path, b -> hold_inputs(b, rate)); options...)
+        modelResult = simulate(replace_controller(model, path, block -> hold_inputs(block, rate)); options...)
         program = CProgram(inner, rate, start_program(compiler, folder, program_name(code)))
         result = try
-            simulate(replace_controller(m, path, _ -> program); options...)
+            simulate(replace_controller(model, path, _ -> program); options...)
         finally
             stop_program(program)
         end
-        ports = unique(string(p.name) for p in (outports(program)..., inports(program)...))
+        ports = unique(string(signalPort.name)
+        for signalPort in (outports(program)..., inports(program)...))
         signals = [compare_samples(
-                       model, result, "$(join(path, '/')).$port", rate, tolerance)
+                       modelResult, result, "$(join(path, '/')).$port", rate, tolerance)
                    for port in ports]
         found = coverage ? measure_coverage(compiler, folder, code, program.messages) :
                 nothing
-        return SILResult(all(s -> s.largest <= s.allowed, signals), signals,
-            length(program.messages), Float64(rate.period), found, model, result)
+        return SILResult(all(signal -> signal.largest <= signal.allowed, signals), signals,
+            length(program.messages), Float64(rate.period), found, modelResult, result)
     end
 end
 
@@ -103,24 +104,27 @@ struct SILResult
     code::SimulationResult
 end
 
-function Base.show(io::IO, ::MIME"text/plain", r::SILResult)
-    lines = ["SIL test $(r.passed ? "passed" : "FAILED"): " *
-             "the C code ran $(r.steps) steps of $(neat(r.period)) s"]
-    rows = [[s.name, s.largest <= s.allowed ? "same" : "DIFFERS", neat(s.largest),
-                s.largest > 0 ? "$(neat(s.at)) s" : "", neat(s.allowed)] for s in r.signals]
+function Base.show(io::IO, ::MIME"text/plain", runner::SILResult)
+    lines = ["SIL test $(runner.passed ? "passed" : "FAILED"): " *
+             "the C code ran $(runner.steps) steps of $(neat(runner.period)) s"]
+    rows = [[signal.name, signal.largest <= signal.allowed ? "same" : "DIFFERS",
+                neat(signal.largest),
+                signal.largest > 0 ? "$(neat(signal.at)) s" : "", neat(signal.allowed)]
+            for signal in runner.signals]
     append!(lines,
         ["",
             table_lines(
                 ["Signal", "Result", "Largest difference", "At", "Allowed"], rows; right = 3:5)...])
-    c = r.coverage
-    if c === nothing
+    coverage = runner.coverage
+    if coverage === nothing
         push!(lines, "", "  Coverage was not measured")
     else
         push!(lines,
             "",
-            "  Coverage: $(c.lines_run) of $(c.lines) lines, " *
-            "$(c.branches_taken) of $(c.branches) branches")
-        missed = [[string(v.line), v.reason, v.text] for v in c.missed]
+            "  Coverage: $(coverage.lines_run) of $(coverage.lines) lines, " *
+            "$(coverage.branches_taken) of $(coverage.branches) branches")
+        missed = [[string(value.line), value.reason, value.text]
+                  for value in coverage.missed]
         isempty(missed) || append!(lines,
             ["",
                 table_lines(
@@ -129,21 +133,21 @@ function Base.show(io::IO, ::MIME"text/plain", r::SILResult)
     end
     print_lines(io, lines)
 end
-function Base.show(io::IO, r::SILResult)
-    print(io, "SILResult(", r.passed ? "passed" : "failed", ")")
+function Base.show(io::IO, runner::SILResult)
+    print(io, "SILResult(", runner.passed ? "passed" : "failed", ")")
 end
 
 # The largest difference of a signal at the samples, just after the C code has run.
 function compare_samples(model, code, name, rate, tolerance)
     start, stop = first(model.time), last(model.time)
-    ticks, times = sample_ticks(rate.period, [1], start, stop)
-    rows(r) = [searchsortedlast(r.time, t) for t in times]
-    a, b = model.values[signal_slot(model, name).range, rows(model)],
+    _, times = sample_ticks(rate.period, [1], start, stop)
+    rows(result) = [searchsortedlast(result.time, t) for t in times]
+    expected, actual = model.values[signal_slot(model, name).range, rows(model)],
     code.values[signal_slot(code, name).range, rows(code)]
-    difference = abs.(a .- b)
+    difference = abs.(expected .- actual)
     worst = argmax(difference)
     # Rounding can leave a tiny value in place of a 0.
-    allowed = max(1e-12, tolerance * max(maximum(abs, a), maximum(abs, b)))
+    allowed = max(1e-12, tolerance * max(maximum(abs, expected), maximum(abs, actual)))
     return (;
         name = String(name), largest = difference[worst], at = times[worst[2]], allowed)
 end
@@ -151,47 +155,48 @@ end
 # ---- The models of the two runs ----
 
 # Put a model that is itself the controller into one with the same inputs and outputs.
-function around_controller(m::Model)
-    outer, name = Model(m.name), "controller"
-    while haskey(m.numbers, name)
+function around_controller(model::Model)
+    outer, name = Model(model.name), "controller"
+    while haskey(model.numbers, name)
         name *= "_"
     end
-    add!(outer, name, m)
-    for (block, b) in zip(m.names, m.blocks)
-        b isa Union{Inport, Outport} || continue
-        add!(outer, block, b)
-        connect!(outer, b isa Inport ? "$block.out" => "$name.$block" :
+    add!(outer, name, model)
+    for (block, other) in zip(model.names, model.blocks)
+        other isa Union{Inport, Outport} || continue
+        add!(outer, block, other)
+        connect!(outer, other isa Inport ? "$block.out" => "$name.$block" :
                         "$name.$block" => "$block.in")
     end
     return outer, name
 end
 
 # A copy of the model with `change` made to the subsystem at `path`.
-function replace_controller(m::Model, path, change)
-    m, k = copy(m), m.numbers[first(path)]
-    b = m.blocks[k]
-    m.blocks[k] = length(path) == 1 ? change(b) :
-                  Subsystem(replace_controller(b.model, path[2:end], change);
-        b.runs, b.states, b.outputs, b.file, b.variables)
-    return m
+function replace_controller(model::Model, path, change)
+    model, k = copy(model), model.numbers[first(path)]
+    block = model.blocks[k]
+    model.blocks[k] = length(path) == 1 ? change(block) :
+                      Subsystem(replace_controller(block.model, path[2:end], change);
+        block.runs, block.states, block.outputs, block.file, block.variables)
+    return model
 end
 
 # The same subsystem, but it reads its inputs only at its samples.
-function hold_inputs(b::Subsystem, rate)
-    m = copy(b.model)
-    for i in inner_ports(b, Inport)
-        name = m.names[i] * "_held"
-        while haskey(m.numbers, name)
+function hold_inputs(block::Subsystem, rate)
+    model = copy(block.model)
+    for i in inner_ports(block, Inport)
+        name = model.names[i] * "_held"
+        while haskey(model.numbers, name)
             name *= "_"
         end
-        add!(m, name, ZeroOrderHold(rate.period; size = m.blocks[i].size))
-        k = length(m.blocks)
-        for (target, source) in collect(m.sources)
-            source == (i, 1) && (m.sources[target] = (k, 1))
+        add!(model, name, ZeroOrderHold(rate.period; size = model.blocks[i].size))
+        k = length(model.blocks)
+        for (target, source) in collect(model.sources)
+            source == (i, 1) && (model.sources[target] = (k, 1))
         end
-        m.sources[(k, 1)] = (i, 1)
+        model.sources[(k, 1)] = (i, 1)
     end
-    return Subsystem(m; b.runs, b.states, b.outputs, b.file, b.variables)
+    return Subsystem(
+        model; block.runs, block.states, block.outputs, block.file, block.variables)
 end
 
 # ---- The C code as a block ----
@@ -212,89 +217,90 @@ mutable struct CProgram{I <: Tuple, O <: Tuple} <: AbstractBlock
 end
 
 function CProgram(inner::Model, rate, (process, errors))
-    as_block = Subsystem(inner)
-    ins, outs = inports(as_block), outports(as_block)
+    asBlock = Subsystem(inner)
+    ins, outs = inports(asBlock), outports(asBlock)
     return CProgram(ins, outs, reaches_output(inner), rate, process,
         errors, String[], [NaN], Float64[], false)
 end
 
-inports(b::CProgram) = b.inputs
-outports(b::CProgram) = b.outputs
-sample_time(b::CProgram) = b.rate
-feedthrough(b::CProgram) = Tuple(b.through)
+inports(block::CProgram) = block.inputs
+outports(block::CProgram) = block.outputs
+sample_time(block::CProgram) = block.rate
+feedthrough(block::CProgram) = Tuple(block.through)
 
 # For each Inport, whether any Outport depends on it immediately.
-function reaches_output(m::Model)
-    flat, _ = flatten(m)
-    found = findall(b -> b isa Outport, flat.blocks)
+function reaches_output(model::Model)
+    flat, _ = flatten(model)
+    found = findall(block -> block isa Outport, flat.blocks)
     for i in found, j in feedthrough_sources(flat, i)       # it grows meanwhile
 
         j in found || push!(found, j)
     end
-    return [i in found for i in findall(b -> b isa Inport, flat.blocks)]
+    return [i in found for i in findall(block -> block isa Inport, flat.blocks)]
 end
 
-function outputs!(y, b::CProgram, x, z, u, t)
+function outputs!(y, block::CProgram, x, z, u, t)
     # The others are not known yet. They cannot change the outputs, and are sent before the step counts.
-    try_step!(b,
+    try_step!(block,
         reduce(vcat,
-            (b.through[k] ? vec(collect(u[k])) : zeros(length(u[k])) for k in eachindex(u));
+            (block.through[k] ? vec(collect(u[k])) : zeros(length(u[k]))
+            for k in eachindex(u));
             init = Float64[]))
     offset = 0
     for part in y
-        copyto!(part, 1, b.result, offset + 1, length(part))
+        copyto!(part, 1, block.result, offset + 1, length(part))
         offset += length(part)
     end
     return nothing
 end
 
-function update!(znext, b::CProgram, x, z, u, t)
-    try_step!(b, reduce(vcat, (vec(collect(v)) for v in u); init = Float64[]))
-    push!(b.messages, join(b.last, ' '))
-    b.keep = true
+function update!(znext, block::CProgram, x, z, u, t)
+    try_step!(block, reduce(vcat, (vec(collect(value)) for value in u); init = Float64[]))
+    push!(block.messages, join(block.last, ' '))
+    block.keep = true
     return nothing
 end
 
-function try_step!(b::CProgram, inputs)
-    !b.keep && isequal(inputs, b.last) && return
+function try_step!(block::CProgram, inputs)
+    !block.keep && isequal(inputs, block.last) && return
     answer = try
-        println(b.process, b.keep ? "1 " : "0 ", join(inputs, ' '))
-        readline(b.process)
-    catch e
-        e isa Base.IOError || rethrow()
+        println(block.process, block.keep ? "1 " : "0 ", join(inputs, ' '))
+        readline(block.process)
+    catch err
+        err isa Base.IOError || rethrow()
         ""
     end
     if isempty(answer)
-        wait(b.process)
-        error("the C code stopped after $(length(b.messages)) steps. " *
-              strip(String(take!(b.errors))))
+        wait(block.process)
+        error("the C code stopped after $(length(block.messages)) steps. " *
+              strip(String(take!(block.errors))))
     end
-    b.result, b.last, b.keep = parse.(Float64, split(answer)), inputs, false
+    block.result, block.last, block.keep = parse.(Float64, split(answer)), inputs, false
     return
 end
 
-function stop_program(b::CProgram)
+function stop_program(block::CProgram)
     try
-        close(b.process.in)             # it then ends by itself
+        close(block.process.in)             # it then ends by itself
     catch
     end
-    timedwait(() -> process_exited(b.process), 3) === :ok || kill(b.process)
-    close(b.process)
+    timedwait(() -> process_exited(block.process), 3) === :ok || kill(block.process)
+    close(block.process)
 end
 
 # The program around the C code. Each line it reads has whether to keep the last step, and the inputs.
 program_name(code::CCode) = "$(code.name)_sil"
 function program_source(code::CCode)
-    n = code.name
-    fields(list, start) = [(replace(v.name, r"^\w+->" => start * "."), v)
-                           for (_, v) in list]
-    numbers(list, start) = [at(CSignal(name, v.size), k)
-                            for (name, v) in fields(list, start)
-                            for k in 0:(c_length(v) - 1)]
+    prefix = code.name
+    fields(list, start) = [(replace(value.name, r"^\w+->" => start * "."), value)
+                           for (_, value) in list]
+    numbers(list, start) = [at(CSignal(name, value.size), k)
+                            for (name, value) in fields(list, start)
+                            for k in 0:(c_length(value) - 1)]
     return """
         #include <stdio.h>
         #include <string.h>
-        #include "$n.h"
+        #include "$prefix.h"
 
         static int read_number(double *v)
         {
@@ -309,22 +315,22 @@ function program_source(code::CCode)
 
         int main(void)
         {
-            $(n)_state state, next;
-            $(n)_input input;
-            $(n)_output output;
+            $(prefix)_state state, next;
+            $(prefix)_input input;
+            $(prefix)_output output;
             int keep;
             // Memory is not 0 at the start of a real program either.
             memset(&state, 0x55, sizeof state);
             memset(&output, 0x55, sizeof output);
             memset(&input, 0, sizeof input);
-            $(n)_init(&state);
+            $(prefix)_init(&state);
             next = state;
             while (scanf("%d", &keep) == 1) {
-        $(join(("        if (!read_number(&$v)) return 1;\n" for v in numbers(code.inputs, "input"))))
+        $(join(("        if (!read_number(&$value)) return 1;\n" for value in numbers(code.inputs, "input"))))
                 if (keep) state = next;
                 next = state;
-                $(n)_step(&next, &input, &output);
-        $(join(("        write_number($v);\n" for v in numbers(code.outputs, "output"))))
+                $(prefix)_step(&next, &input, &output);
+        $(join(("        write_number($value);\n" for value in numbers(code.outputs, "output"))))
                 printf("\\n");
                 fflush(stdout);
             }
@@ -354,15 +360,17 @@ function find_c_compiler()
     throw(ArgumentError(NO_COMPILER))
 end
 
-in_folder(c::CCompiler, folder, words) = Cmd(Cmd([c.prefix; words]); dir = folder)
+function in_folder(compiler::CCompiler, folder, words)
+    Cmd(Cmd([compiler.prefix; words]); dir = folder)
+end
 
 # Whether a command worked, and what it wrote.
-function run_tool(c::CCompiler, folder, words; input = devnull)
+function run_tool(compiler::CCompiler, folder, words; input = devnull)
     text = IOBuffer()
     worked = try
-        success(pipeline(in_folder(c, folder, words); stdin = input, stdout = text, stderr = text))
-    catch e
-        e isa Base.IOError || rethrow()
+        success(pipeline(in_folder(compiler, folder, words); stdin = input, stdout = text, stderr = text))
+    catch err
+        err isa Base.IOError || rethrow()
         false
     end
     return worked, String(take!(text))
@@ -372,29 +380,32 @@ end
 const SIL_FLAGS = ["-std=c99", "-ffp-contract=off"]
 const SIL_CHECKS = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
 
-function compile_controller(c::CCompiler, folder, code::CCode)
+function compile_controller(compiler::CCompiler, folder, code::CCode)
     name = program_name(code)
     write(joinpath(folder, code.name * ".h"), code.header)
     write(joinpath(folder, code.name * ".c"), code.source)
     write(joinpath(folder, name * ".c"), program_source(code))
-    build(flags) = run_tool(c,
+    build(flags) = run_tool(compiler,
         folder,
-        [c.name; SIL_FLAGS; flags; code.name * ".c"; name * ".c"; "-o"; name * ".exe";
+        [compiler.name; SIL_FLAGS; flags; code.name * ".c"; name * ".c"; "-o";
+         name * ".exe";
          "-lm"])
     # The checks find wrong use of memory. Not every compiler has them.
     first(build(["-O2"; SIL_CHECKS])) &&
-        first(run_tool(c, folder, program_words(c, folder, name))) && return
+        first(run_tool(compiler, folder, program_words(compiler, folder, name))) && return
     worked, text = build(["-O2"])
     worked || error("the C code could not be compiled:\n$text")
     return
 end
-function program_words(c, folder, name)
-    isempty(c.prefix) ? [joinpath(folder, name * ".exe")] : ["./$name.exe"]
+function program_words(compiler, folder, name)
+    isempty(compiler.prefix) ? [joinpath(folder, name * ".exe")] : ["./$name.exe"]
 end
 
-function start_program(c::CCompiler, folder, name)
+function start_program(compiler::CCompiler, folder, name)
     errors = IOBuffer()
-    return open(pipeline(in_folder(c, folder, program_words(c, folder, name)); stderr = errors), "r+"),
+    return open(
+        pipeline(in_folder(compiler, folder, program_words(compiler, folder, name)); stderr = errors),
+        "r+"),
     errors
 end
 
@@ -402,26 +413,28 @@ end
 
 # Run the same steps again in a program that counts them. It is separate because the test itself also
 # tries steps that do not count. Returns `nothing` if the compiler cannot do this.
-function measure_coverage(c::CCompiler, folder, code::CCode, messages)
+function measure_coverage(compiler::CCompiler, folder, code::CCode, messages)
     name = "$(code.name)_coverage"
-    first(run_tool(c,
+    first(run_tool(compiler,
         folder,
-        [c.name; SIL_FLAGS; "-O0"; "--coverage"; "-c"; code.name * ".c"; "-o";
+        [compiler.name; SIL_FLAGS; "-O0"; "--coverage"; "-c"; code.name * ".c"; "-o";
          code.name * ".o"])) &&
-    first(run_tool(c,
+    first(run_tool(compiler,
         folder,
-        [c.name; SIL_FLAGS; "--coverage"; code.name * ".o"; program_name(code) * ".c"; "-o";
+        [compiler.name; SIL_FLAGS; "--coverage"; code.name * ".o";
+         program_name(code) * ".c"; "-o";
          name * ".exe"; "-lm"])) || return nothing
-    steps = IOBuffer(join(("1 $m\n" for m in messages)))
-    first(run_tool(c, folder, program_words(c, folder, name); input = steps)) ||
+    steps = IOBuffer(join(("1 $message\n" for message in messages)))
+    first(run_tool(compiler, folder, program_words(compiler, folder, name); input = steps)) ||
         return nothing
-    first(run_tool(c, folder, ["gcov", "-b", "-c", code.name * ".o"])) || return nothing
+    first(run_tool(compiler, folder, ["gcov", "-b", "-c", code.name * ".o"])) ||
+        return nothing
     report = joinpath(folder, code.name * ".c.gcov")
     return isfile(report) ? read_coverage(readlines(report)) : nothing
 end
 
 function read_coverage(report)
-    lines = lines_run = branches = branches_taken = 0
+    lines = linesRun = branches = branchesTaken = 0
     missed = @NamedTuple{line::Int, text::String, reason::String}[]
     line, text, ran = 0, "", false
     for row in report
@@ -432,15 +445,15 @@ function read_coverage(report)
             isdigit(first(count))
             (count == "-" || line == 0) && continue
             lines += 1
-            ran ? (lines_run += 1) : push!(missed, (; line, text, reason = "never ran"))
+            ran ? (linesRun += 1) : push!(missed, (; line, text, reason = "never ran"))
         elseif startswith(row, "branch")
             branches += 1
             if occursin(r"taken [1-9]", row)
-                branches_taken += 1
+                branchesTaken += 1
             elseif ran && !(!isempty(missed) && last(missed).line == line)
                 push!(missed, (; line, text, reason = "a decision never went both ways"))
             end
         end
     end
-    return (; lines, lines_run, branches, branches_taken, missed)
+    return (; lines, lines_run = linesRun, branches, branches_taken = branchesTaken, missed)
 end

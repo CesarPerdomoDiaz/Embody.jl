@@ -96,35 +96,35 @@ replaces `out`, so copy it to another name to compare two runs.
 Everything the editor does is also available in code, and both use the same files.
 
 ```julia
-m = Model("ramp")
-add!(m, "step", Step(time = 1))
-add!(m, "x", Integrator())
-add!(m, "scope", Scope())
-connect!(m, "step.out" => "x.in")
-connect!(m, "x.out" => "scope.in")
+model = Model("ramp")
+add!(model, "step", Step(time = 1))
+add!(model, "x", Integrator())
+add!(model, "scope", Scope())
+connect!(model, "step.out" => "x.in")
+connect!(model, "x.out" => "scope.in")
 
-result = simulate(m; stop = 5)
+result = simulate(model; stop = 5)
 result["scope.in"][end]                 # 4.0
-save_model("ramp.toml", m)
+save_model("ramp.toml", model)
 ```
 
 ### A model of the workspace in the editor
 
-`open_editor(m)` shows a model that you made in code. There is no need to save it first:
+`open_editor(model)` shows a model that you made in code. There is no need to save it first:
 
 ```julia
-open_editor(m)
+open_editor(model)
 ```
 
 As in Simulink, the window shows the model itself, not a copy:
 
-- A change in the window changes `m`, so `simulate(m; stop = 5)` at the prompt uses it straight away.
-- A change to `m` at the prompt, such as `add!(m, "k", Gain(2))`, appears in the window within about a second. **Undo** takes it back.
-- While something in the window is wrong, such as a variable that does not exist, `m` stays as it was before. The bar at the bottom says so.
-- Closing the window keeps `m`, with the positions of the blocks. To keep it after closing Julia, press **Ctrl+S** or use `save_model`.
-- If `m` was loaded from a file or saved to one, **Ctrl+S** writes to that file. Otherwise it asks where to save.
+- A change in the window changes `model`, so `simulate(model; stop = 5)` at the prompt uses it straight away.
+- A change to `model` at the prompt, such as `add!(model, "k", Gain(2))`, appears in the window within about a second. **Undo** takes it back.
+- While something in the window is wrong, such as a variable that does not exist, `model` stays as it was before. The bar at the bottom says so.
+- Closing the window keeps `model`, with the positions of the blocks. To keep it after closing Julia, press **Ctrl+S** or use `save_model`.
+- If `model` was loaded from a file or saved to one, **Ctrl+S** writes to that file. Otherwise it asks where to save.
 - A block that uses a variable, such as `Kp`, takes a new value of it when you go back to the window, or change or run the model there.
-- **New**, **Open** and **Examples** show another model in the window. `m` then stays as it was.
+- **New**, **Open** and **Examples** show another model in the window. `model` then stays as it was.
 
 A block of [your own type](#your-own-calculations) must be registered with `register_block!` to be shown.
 
@@ -133,7 +133,7 @@ A block of [your own type](#your-own-calculations) must be registered with `regi
 A file can be loaded, or simulated directly with other values for its variables:
 
 ```julia
-m = load_model("motor.toml"; Kp = 3)
+model = load_model("motor.toml"; Kp = 3)
 out = simulate("motor.toml"; stop = 5, parameters = (Kp = 3,))
 ```
 
@@ -174,10 +174,10 @@ The tag of a `Goto` is **local**: only `From` blocks in the same diagram can use
 on its `Goto`. Global tags do not reach into or out of the file of a `ModelReference`.
 
 ```julia
-add!(m, "send", Goto("airspeed"; scope = "global"))
-add!(m, "receive", From("airspeed"))
-connect!(m, "sensor.out" => "send.in")
-connect!(m, "receive.out" => "controller.in")
+add!(model, "send", Goto("airspeed"; scope = "global"))
+add!(model, "receive", From("airspeed"))
+connect!(model, "sensor.out" => "send.in")
+connect!(model, "receive.out" => "controller.in")
 ```
 
 Each `Goto` needs a tag of its own. For a vector, give both blocks the same signal size.
@@ -192,8 +192,8 @@ Select a subsystem and change **Runs** in the panel on the right. It then gets o
   and holds its outputs in between.
 
 ```julia
-add!(m, "hold", controller; runs = "enabled", states = "reset", outputs = "reset")
-connect!(m, "engage.out" => "hold.enable")          # or "hold.trigger"
+add!(model, "hold", controller; runs = "enabled", states = "reset", outputs = "reset")
+connect!(model, "engage.out" => "hold.enable")          # or "hold.trigger"
 ```
 
 A triggered subsystem cannot contain blocks that depend on time, such as an `Integrator`. For
@@ -206,8 +206,8 @@ that uses it follows at its next run. Its `Inport` and `Outport` blocks become t
 its variables can be given other values in each place:
 
 ```julia
-add!(m, "left", ModelReference("engine.toml"; variables = (max_thrust = 900,)))
-add!(m, "right", ModelReference("engine.toml"))
+add!(model, "left", ModelReference("engine.toml"; variables = (max_thrust = 900,)))
+add!(model, "right", ModelReference("engine.toml"))
 ```
 
 In the editor, type the file name in the block's settings, relative to the folder of the model.
@@ -230,7 +230,7 @@ different sample times, and continuous ones, can be mixed in one model.
 ## Keeping signals
 
 A `ToWorkspace` block stores a signal in a variable of its own after a run. In code,
-`simulate(m; stop = 5, save = ["x.out"])` keeps only the signals you name, and
+`simulate(model; stop = 5, save = ["x.out"])` keeps only the signals you name, and
 `save_csv("run.csv", result)` writes them to a file.
 
 ## Plotting and measuring
@@ -264,9 +264,9 @@ Give a signal a name of its own, such as `pitch rate`, by double-clicking its wi
 on the wire, in scopes without **Labels**, in **Plot signals** and in saved data, and it finds the signal in Julia:
 
 ```julia
-m = load_model("ramp.toml")
-name_signal!(m, "x.out", "height")          # the same from code
-out = simulate(m; stop = 5)
+model = load_model("ramp.toml")
+name_signal!(model, "x.out", "height")          # the same from code
+out = simulate(model; stop = 5)
 out["height"][end]
 ```
 
@@ -317,7 +317,7 @@ compare_results(out, slower, "motor").largest     # the largest difference
 plot_signals(["Kp = 4" => out, "Kp = 1" => slower], "motor")
 ```
 
-`step_info` also takes a linear model, as in `step_info(linearise(m))`.
+`step_info` also takes a linear model, as in `step_info(linearise(model))`.
 
 A solver takes long steps where little happens, and only its steps are recorded. Averages allow for that, but a fast signal needs
 enough points. For a spectrum or a precise peak, give `simulate` a small `maxstep`, about a twentieth of the shortest
@@ -340,7 +340,7 @@ because the model mixes very fast and very slow parts, such as a quick actuator 
 aircraft, choose **Variable: stiff** in the toolbar, or in code:
 
 ```julia
-simulate(m; stop = 5, method = "stiff")
+simulate(model; stop = 5, method = "stiff")
 ```
 
 It can be 100 times faster on such a model, and is slower on others. Try both if unsure.
@@ -350,7 +350,7 @@ For steps of equal
 length, choose a fixed solver and a step in the toolbar, or in code:
 
 ```julia
-simulate(m; stop = 5, step = 0.001, method = "rk4")     # or "heun", "euler"
+simulate(model; stop = 5, step = 0.001, method = "rk4")     # or "heun", "euler"
 ```
 
 The error is then not controlled, so compare with a shorter step.
@@ -360,12 +360,12 @@ The error is then not controlled, so compare with a shorter step.
 Every result remembers the full state at its end. Go on from there, also with other settings in the blocks:
 
 ```julia
-first = simulate(m; stop = 10)
-later = simulate(m; from = first, stop = 20)
+first = simulate(model; stop = 10)
+later = simulate(model; from = first, stop = 20)
 whole = vcat(first, later)
 
 save_state("cruise.toml", first)                              # for another day
-later = simulate(m; from = load_state("cruise.toml"), stop = 20)
+later = simulate(model; from = load_state("cruise.toml"), stop = 20)
 ```
 
 The parts together equal one long run, including delays, noise and sampled blocks. In the editor, **Stop** keeps the results
@@ -374,7 +374,7 @@ blocks. This state is more than an operating point from [trim](#trim-and-lineari
 
 ## Flying the model in real time
 
-Tick **Real time** in the toolbar, or in code use `simulate(m; stop = 60, pace = 1)`. With `pace = 0.5`, it runs at half speed. The
+Tick **Real time** in the toolbar, or in code use `simulate(model; stop = 60, pace = 1)`. With `pace = 0.5`, it runs at half speed. The
 scopes show the last 30 seconds while the model runs, and **Pause** holds it.
 
 To try it, choose **fly aircraft** in the **Examples** list and press **Run**:
@@ -433,29 +433,29 @@ and `D` for small changes about it. Use **Trim / linearise** in the toolbar, or 
 
 ```julia
 examples = joinpath(pkgdir(SimulationLink), "examples")     # the models that come with the package
-m = load_model(joinpath(examples, "digital_motor_control.toml"))
-p = trim(m; free = ["target.out"], targets = ["motor.speed" => 90])
-p["controller.voltage"]                                 # what it takes to hold 90 rad/s
+model = load_model(joinpath(examples, "digital_motor_control.toml"))
+point = trim(model; free = ["target.out"], targets = ["motor.speed" => 90])
+point["controller.voltage"]                                 # what it takes to hold 90 rad/s
 
-plant = linearise(m, "controller.voltage", "motor.speed"; at = p, open_loop = true)
+plant = linearise(model, "controller.voltage", "motor.speed"; at = point, open_loop = true)
 plant.A, plant.poles
-simulate(m; from = p, stop = 2)                         # a run beginning there
+simulate(model; from = point, stop = 2)                         # a run beginning there
 ```
 
 **Bode and step plots** of the linear model appear in the same window. Point at a curve to read
 it. In code, the numbers come from:
 
 ```julia
-r = frequency_response(plant)      # r.frequency (rad/s), r.magnitude (dB), r.phase (degrees)
+result = frequency_response(plant)      # result.frequency (rad/s), result.magnitude (dB), result.phase (degrees)
 s = step_response(plant)           # s.time, s.response
-r.magnitude[:, 1, 1]               # first output, first input
+result.magnitude[:, 1, 1]               # first output, first input
 ```
 
 A step is 1 in the input's own unit, so 1 radian for an elevator, and the linear model does not know that this is
 far too much. Scale the result: 0.01 radian gives 0.01 times the curve.
 
 `Inport` and `Outport` blocks in the top diagram mark the inputs and outputs of the whole
-model, so that `linearise(m; at = p)` needs no names. An `Inport` there is 0 in a run,
+model, so that `linearise(model; at = point)` needs no names. An `Inport` there is 0 in a run,
 unless trim or your script gives it a value.
 
 ## Working from a script, as with Simulink
@@ -494,7 +494,7 @@ published values within 1%. The effects of the controls are typical values, not 
 
 | MATLAB | SimulationLink |
 |---|---|
-| `open_system(mdl)` | `open_editor(m)` |
+| `open_system(mdl)` | `open_editor(model)` |
 | `opspec = operspec(mdl)` | `spec = operspec(mdl)` |
 | `opspec.States(1).SteadyState = false` | `spec.states["block"].steady = false` |
 | `opspec.Inputs(1).Known = true` | `spec.inputs["throttle"].known = true` |
@@ -503,14 +503,14 @@ published values within 1%. The effects of the controls are typical values, not 
 | `[op, report] = findop(mdl, opspec)` | `op = findop(mdl, spec)`, then `op.report` and `op.converged` |
 | `op = findop(mdl, 5)` | `op = findop(mdl, 5)` |
 | `io(1) = linio('mdl/block', 1, 'openinput')` | `io = [linio("block", "openinput"), ...]` |
-| `setlinio(mdl, io)`, `getlinio(mdl)` | the same on a loaded model: `setlinio!(m, io)`, `getlinio(m)` |
+| `setlinio(mdl, io)`, `getlinio(mdl)` | the same on a loaded model: `setlinio!(model, io)`, `getlinio(model)` |
 | `sys = linearize(mdl, io, op)` | `sys = linearise(mdl, io, op)`, or `linearize` |
 | `bode(sys)`, `step(sys)` | `frequency_response(sys)`, `step_response(sys)`, or the plots in the editor |
 | `in = in.setExternalInput([t u])` | `sim(mdl; inputs = [t u])`, or by name |
 | `in = in.setVariable('mass', 1200)` | `sim(mdl; parameters = (mass = 1200,))` |
 | `stepinfo(y, t)`, `stepinfo(sys)` | `step_info(out, "speed")`, `step_info(sys)` |
 | Simulation Data Inspector | **Plot signals** in the editor, or `plot_signals(out)` |
-| `slbuild(subsystem)` | `generate_c(m, "controller")`, or **C code** in the editor |
+| `slbuild(subsystem)` | `generate_c(model, "controller")`, or **C code** in the editor |
 | `resample(ts, times)` | `resample_signals(out, times)` |
 
 Things that differ from MATLAB:
@@ -580,9 +580,9 @@ the controller, press **C code**, then **Test C code (SIL)**. The model runs twi
 its C code. In code:
 
 ```julia
-r = sil_test(load_model("motor.toml"), "controller"; stop = 3)
-r.passed                                                       # true or false
-plot_signals(["model" => r.model, "C code" => r.code], "controller.voltage")
+result = sil_test(load_model("motor.toml"), "controller"; stop = 3)
+result.passed                                                       # true or false
+plot_signals(["model" => result.model, "C code" => result.code], "controller.voltage")
 ```
 
 - **Passed** means that every input and output of the controller was the same in both runs, at every step. The
@@ -600,7 +600,7 @@ The test needs a C compiler: gcc or clang in the path, or on Windows gcc in WSL.
 |---|---|
 | Model in the loop: normal simulation | **Run**, or `simulate` |
 | Software in the loop: SIL mode and SIL/PIL Manager | **Test C code (SIL)**, or `sil_test` |
-| Code coverage in SIL | `r.coverage` |
+| Code coverage in SIL | `result.coverage` |
 | Processor in the loop (PIL) | Not yet |
 
 A pass shows that the C does what the model does, in the cases you ran. It does not show that the design is

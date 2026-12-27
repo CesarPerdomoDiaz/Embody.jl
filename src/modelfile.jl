@@ -19,8 +19,8 @@ function Problem(message; block = nothing, connection = nothing, level = "")
     Problem(message, block === nothing ? nothing : level * block, connection, level)
 end
 
-message_of(e::ArgumentError) = e.msg
-message_of(e) = sprint(showerror, e)
+message_of(err::ArgumentError) = err.msg
+message_of(err) = sprint(showerror, err)
 
 """
     load_model(path, workspace = Main; variables...)
@@ -44,7 +44,8 @@ function load_model(path::AbstractString, workspace::Union{Nothing, Module} = Ma
     doc = parse_document(text)
     model, problems = build_model(doc; place = place_of_file(path), variables, workspace)
     isempty(problems) || throw(ArgumentError(
-        "cannot load $(repr(path)):" * join("\n  - " * describe(p) for p in problems)))
+        "cannot load $(repr(path)):" *
+        join("\n  - " * describe(problem) for problem in problems)))
     return keep_drawing!(model, doc, path, text; variables)
 end
 
@@ -57,19 +58,22 @@ A model that was opened in the editor or loaded from a file keeps the positions 
 variables, and settings that use a variable, such as `Kp`. A setting changed in Julia since then is
 written as its value.
 """
-function save_model(path::AbstractString, m::Model)
-    doc = drawn_document(m; folder = dirname(abspath(path)))
+function save_model(path::AbstractString, model::Model)
+    doc = drawn_document(model; folder = dirname(abspath(path)))
     text = format_document(doc)
     write(path, text)
-    current_drawing!(m)
-    remember_file!(m, path, text)
+    current_drawing!(model)
+    remember_file!(model, path, text)
     # Files that the model uses are now named from the folder of this one.
-    isequal(m.drawing.document, doc) ||
-        (m.drawing = with_document(m.drawing, doc, m.drawing.known))
+    isequal(model.drawing.document, doc) ||
+        (model.drawing = with_document(model.drawing, doc, model.drawing.known))
     return nothing
 end
 
-describe(p::Problem) = p.block === nothing ? p.message : "block `$(p.block)`: $(p.message)"
+function describe(problem::Problem)
+    problem.block === nothing ? problem.message :
+    "block `$(problem.block)`: $(problem.message)"
+end
 
 read_document(path) = parse_document(read(path, String))
 
@@ -100,26 +104,23 @@ function place_of_file(path, outer = String[])
     Place(dirname(abspath(path)), [outer; isfile(path) ? realpath(path) : abspath(path)])
 end
 
-function build_file(path; options...)
-    build_model(read_document(path); place = place_of_file(path), options...)
-end
-
 "Build a model as far as possible. Returns it with a list of everything wrong."
 function build_model(doc::Table; variables = (;), workspace = nothing, place = Place())
     problems = Problem[]
     values = read_variables(doc, variables, problems)
-    m = build_level(
+    model = build_level(
         doc, get_text(doc, "name", "untitled"), "", values, workspace, place, problems)
-    read_points!(m, doc, problems)
-    return m, problems
+    read_points!(model, doc, problems)
+    return model, problems
 end
 
-function read_points!(m, doc, problems)
+function read_points!(model, doc, problems)
     # Without some block, its signals cannot be found, so do not complain about those too.
     complete = isempty(problems)
-    signals = Dict("$prefix$name.$(p.name)" => true for (level, prefix) in all_levels(m)
-    for (name, b) in zip(level.names, level.blocks)
-    for p in (inports(b)..., outports(b)...))
+    signals = Dict("$prefix$name.$(port.name)" => true
+    for (level, prefix) in all_levels(model)
+    for (name, block) in zip(level.names, level.blocks)
+    for port in (inports(block)..., outports(block)...))
     for entry in get_list(doc, "linear_points", problems)
         try
             entry isa Table &&
@@ -127,17 +128,17 @@ function read_points!(m, doc, problems)
                 throw(ArgumentError("it needs a `signal` and a `type`"))
             complete && signal_key(signals, entry["signal"]) === nothing &&
                 throw(ArgumentError("there is no signal `$(entry["signal"])`"))
-            push!(m.points, LinearPoint(entry["signal"], entry["type"]))
-        catch e
-            e isa ArgumentError || rethrow()
-            push!(problems, Problem("linear analysis point: $(e.msg)"))
+            push!(model.points, LinearPoint(entry["signal"], entry["type"]))
+        catch err
+            err isa ArgumentError || rethrow()
+            push!(problems, Problem("linear analysis point: $(err.msg)"))
         end
     end
 end
 
 # Build one diagram, adding what is wrong to `problems`.
 function build_level(doc, title, level, values, workspace, place, problems)
-    m = Model(title)
+    model = Model(title)
     for (k, entry) in enumerate(get_list(doc, "blocks", problems, level))
         name = entry isa Table ? get(entry, "name", nothing) : nothing
         if !(name isa AbstractString)
@@ -156,15 +157,15 @@ function build_level(doc, title, level, values, workspace, place, problems)
             else
                 build_block(entry, values, workspace)
             end
-            add!(m, name, block)
-        catch e
-            e isa InterruptException && rethrow()
-            push!(problems, Problem(message_of(e); block = name, level))
+            add!(model, name, block)
+        catch err
+            err isa InterruptException && rethrow()
+            push!(problems, Problem(message_of(err); block = name, level))
         end
     end
 
-    names = Set(get(b, "name", nothing)
-    for b in get_list(doc, "blocks", Problem[]) if b isa Table)
+    names = Set(get(blockEntry, "name", nothing)
+    for blockEntry in get_list(doc, "blocks", Problem[]) if blockEntry isa Table)
     for (k, entry) in enumerate(get_list(doc, "connections", problems, level))
         from, to = entry isa Table ?
                    (get(entry, "from", nothing), get(entry, "to", nothing)) :
@@ -176,25 +177,25 @@ function build_level(doc, title, level, values, workspace, place, problems)
         # A connection to a block that could not be built is not a second mistake.
         any(
             path -> (block = first(split(path, '.'));
-                block in names && !haskey(m.numbers, block)),
+                block in names && !haskey(model.numbers, block)),
             (from, to)) && continue
         try
-            connect!(m, from => to)
+            connect!(model, from => to)
             # Wires from the same output carry the same signal, so one name is enough.
             name = get(entry, "name", "")
             name isa AbstractString ||
                 throw(ArgumentError("the name of a signal must be text"))
-            isempty(name) || name_signal!(m, from, name)
-        catch e
-            e isa ArgumentError || rethrow()
-            push!(problems, Problem(e.msg; connection = k, level))
+            isempty(name) || name_signal!(model, from, name)
+        catch err
+            err isa ArgumentError || rethrow()
+            push!(problems, Problem(err.msg; connection = k, level))
         end
     end
-    return m
+    return model
 end
 
 function get_text(doc, key, default)
-    (v = get(doc, key, default); v isa AbstractString ? String(v) : default)
+    (value = get(doc, key, default); value isa AbstractString ? String(value) : default)
 end
 
 function get_list(doc, key, problems, level = "")
@@ -215,9 +216,9 @@ function read_variables(doc, replacements, problems)
         try
             Base.isidentifier(name) || throw(ArgumentError("it is not a valid name"))
             values[name] = to_number(value)
-        catch e
-            e isa ArgumentError || rethrow()
-            push!(problems, Problem("variable `$name`: $(e.msg)"))
+        catch err
+            err isa ArgumentError || rethrow()
+            push!(problems, Problem("variable `$name`: $(err.msg)"))
         end
     end
     used = used_variables(doc)
@@ -236,14 +237,16 @@ function used_variables(doc)
     blocks = get(doc, "blocks", [])
     blocks isa AbstractVector || return Set{Any}()
     names = Set{Any}()
-    for b in blocks, v in (b isa Table ? values(b) : ()),
-        entry in (v isa Table ? (v, values(v)...) : ())
+    for block in blocks, value in (block isa Table ? values(block) : ()),
+        entry in (value isa Table ? (value, values(value)...) : ())
         entry isa Table || continue
         push!(names, get(entry, "param", nothing))
         get(entry, "expr", nothing) isa AbstractString &&
             union!(names, expression_names(entry["expr"]))
     end
-    foreach(b -> b isa Table && haskey(b, "blocks") && union!(names, used_variables(b)), blocks)
+    foreach(
+        block -> block isa Table && haskey(block, "blocks") &&
+                 union!(names, used_variables(block)), blocks)
     return names
 end
 
@@ -251,8 +254,8 @@ function build_block(entry::Table, variables, workspace)
     values = read_settings(entry, variables, workspace)
     try
         return find_block_type(entry["type"]).build(values...)
-    catch e
-        e isa Union{MethodError, TypeError} || rethrow()
+    catch err
+        err isa Union{MethodError, TypeError} || rethrow()
         throw(ArgumentError("a setting has the wrong kind of value, such as a vector where " *
                             "a single number is needed"))
     end
@@ -270,14 +273,15 @@ uses, and reads it again each time it is loaded. Its ports are the [`Inport`](@r
 from `workspace`. `runs`, `states` and `outputs` are those of a [`Subsystem`](@ref).
 
 ```julia
-add!(m, "left", ModelReference("engine.toml"; variables = (max_thrust = 900,)))
-add!(m, "right", ModelReference("engine.toml"))
+add!(model, "left", ModelReference("engine.toml"; variables = (max_thrust = 900,)))
+add!(model, "right", ModelReference("engine.toml"))
 ```
 """
 function ModelReference(
         path::AbstractString; variables = (;), workspace::Union{Nothing, Module} = Main,
         runs = "always", states = "held", outputs = "held")
-    build_reference(path, Dict{String, Any}(string(k) => v for (k, v) in pairs(variables)),
+    build_reference(
+        path, Dict{String, Any}(string(k) => value for (k, value) in pairs(variables)),
         runs, states, outputs, workspace, Place())
 end
 
@@ -288,9 +292,9 @@ function build_reference(file, variables, runs, states, outputs, workspace, plac
         "a model cannot use itself: $(join(basename.(inside.loading), " → "))"))
     model, problems = try
         build_model(read_document(path); variables, workspace, place = inside)
-    catch e
-        e isa ArgumentError || rethrow()
-        throw(ArgumentError("`$file`: $(e.msg)"))
+    catch err
+        err isa ArgumentError || rethrow()
+        throw(ArgumentError("`$file`: $(err.msg)"))
     end
     isempty(problems) ||
         throw(ArgumentError("in `$file`: " * join(map(describe, problems), "; ")))
@@ -309,34 +313,34 @@ end
 
 # The values of a block's settings, in the order of its type.
 function read_settings(entry::Table, variables, workspace; ignore = ())
-    type_name = get(entry, "type", nothing)
-    type_name isa AbstractString || throw(ArgumentError("it has no `type`"))
-    type = find_block_type(type_name)
+    typeName = get(entry, "type", nothing)
+    typeName isa AbstractString || throw(ArgumentError("it has no `type`"))
+    type = find_block_type(typeName)
     for key in keys(entry)
         key in ("name", "type") || key in ignore ||
-            any(s -> s.name == key, type.settings) ||
+            any(setting -> setting.name == key, type.settings) ||
             throw(ArgumentError(
-                "$type_name has no setting `$key`" * (isempty(type.settings) ? "" :
-                 "; it has $(quoted_list([s.name for s in type.settings]))")))
+                "$typeName has no setting `$key`" * (isempty(type.settings) ? "" :
+                 "; it has $(quoted_list([setting.name for setting in type.settings]))")))
     end
-    return map(type.settings) do s
-        haskey(entry, s.name) || return s.default
+    return map(type.settings) do setting
+        haskey(entry, setting.name) || return setting.default
         try
-            return read_setting(s, entry[s.name], variables, workspace)
-        catch e
-            e isa ArgumentError || rethrow()
-            throw(ArgumentError("setting `$(s.name)`: $(e.msg)"))
+            return read_setting(setting, entry[setting.name], variables, workspace)
+        catch err
+            err isa ArgumentError || rethrow()
+            throw(ArgumentError("setting `$(setting.name)`: $(err.msg)"))
         end
     end
 end
 
-function read_setting(s::Setting, value, variables, workspace)
-    if s.kind == :variables
+function read_setting(setting::Setting, value, variables, workspace)
+    if setting.kind == :variables
         value isa Table && all(Base.isidentifier, keys(value)) ||
             throw(ArgumentError("expected names and their values"))
         number = Setting("value", :number, nothing, "")
-        return Dict{String, Any}(name => read_setting(number, v, variables, workspace)
-        for (name, v) in value)
+        return Dict{String, Any}(name => read_setting(number, item, variables, workspace)
+        for (name, item) in value)
     end
     if value isa Table
         name, expression = get(value, "param", nothing), get(value, "expr", nothing)
@@ -349,94 +353,100 @@ function read_setting(s::Setting, value, variables, workspace)
         value isa NotDefined && throw(ArgumentError("there is no variable named `$name`" *
                             (workspace === nothing ? "" :
                              " in the model or the Julia workspace")))
-        s.kind == :number && return value
+        setting.kind == :number && return value
     end
-    s.kind == :number && return to_number(value)
-    s.kind == :size && return to_size(value)
-    s.kind == :parts &&
+    setting.kind == :number && return to_number(value)
+    setting.kind == :size && return to_size(value)
+    setting.kind == :parts &&
         return value isa AbstractVector ? Tuple(map(to_size, value)) : to_count(value)
     value isa AbstractString || throw(ArgumentError("expected text"))
-    s.kind == :function && return workspace_function(workspace, value)
-    s.kind == :choice && !(value in s.options) &&
-        throw(ArgumentError("choose one of $(quoted_list(s.options)); got `$value`"))
+    setting.kind == :function && return workspace_function(workspace, value)
+    setting.kind == :choice && !(value in setting.options) &&
+        throw(ArgumentError("choose one of $(quoted_list(setting.options)); got `$value`"))
     return String(value)
 end
 
 # Numbers, vectors as lists, and matrices as lists of rows.
-to_number(v::Real) = v isa Bool ? throw(ArgumentError("expected a number, got $v")) : v
-to_number(v) = throw(ArgumentError("expected a number, vector or matrix, got $(repr(v))"))
-function to_number(v::AbstractVector)
-    isempty(v) && throw(ArgumentError("a vector needs at least one number"))
-    all(x -> x isa Real && !(x isa Bool), v) && return float.([v...])
+function to_number(value::Real)
+    value isa Bool ? throw(ArgumentError("expected a number, got $value")) : value
+end
+function to_number(value)
+    throw(ArgumentError("expected a number, vector or matrix, got $(repr(value))"))
+end
+function to_number(value::AbstractVector)
+    isempty(value) && throw(ArgumentError("a vector needs at least one number"))
+    all(x -> x isa Real && !(x isa Bool), value) && return float.([value...])
     all(
         row -> row isa AbstractVector && !isempty(row) &&
-               all(x -> x isa Real && !(x isa Bool), row), v) &&
-    allequal(map(length, v)) || throw(ArgumentError(
+               all(x -> x isa Real && !(x isa Bool), row), value) &&
+    allequal(map(length, value)) || throw(ArgumentError(
         "a vector must hold only numbers, and a matrix rows of equal length"))
-    return [float(v[i][j]) for i in eachindex(v), j in eachindex(v[1])]
+    return [float(value[i][j]) for i in eachindex(value), j in eachindex(value[1])]
 end
 
-function to_count(v)
-    v isa Integer && !(v isa Bool) && 1 <= v <= 1000 ? Int(v) :
+function to_count(value)
+    value isa Integer && !(value isa Bool) && 1 <= value <= 1000 ? Int(value) :
     throw(ArgumentError("expected a whole number from 1 to 1000"))
 end
-function to_size(v::AbstractVector)
-    length(v) <= 2 ? Tuple(map(to_count, v)) :
+function to_size(value::AbstractVector)
+    length(value) <= 2 ? Tuple(map(to_count, value)) :
     throw(ArgumentError("a size has at most two dimensions"))
 end
-to_size(v) = (to_count(v),)
+to_size(value) = (to_count(value),)
 
 # ---- Model to document ----
 
 # `folder` is where the file will be, for the names of other files.
-function document(m::Model; folder = nothing)
+function document(model::Model; folder = nothing)
     Dict{String, Any}(
-        "format_version" => FORMAT_VERSION, "name" => m.name, level_document(m, folder)...,
-        (isempty(m.points) ? () :
+        "format_version" => FORMAT_VERSION, "name" => model.name, level_document(model, folder)...,
+        (isempty(model.points) ? () :
          ("linear_points" =>
-            [Dict{String, Any}("signal" => p.signal, "type" => p.type) for p in m.points],))...)
+            [Dict{String, Any}("signal" => point.signal, "type" => point.type)
+             for point in model.points],))...)
 end
 
-function level_document(m::Model, folder)
-    blocks = map(m.names, m.blocks) do name, b
-        type = find_block_type(b)
+function level_document(model::Model, folder)
+    blocks = map(model.names, model.blocks) do name, block
+        type = find_block_type(block)
         entry = Dict{String, Any}("name" => name, "type" => type.name)
-        for (s, value) in zip(type.settings, type.values(b))
-            isequal(value, s.default) || (entry[s.name] = plain(value))
+        for (setting, value) in zip(type.settings, type.values(block))
+            isequal(value, setting.default) || (entry[setting.name] = plain(value))
         end
         if type.name == "ModelReference"
-            entry["file"] = file_name_from(b.file, folder)
-        elseif b isa Subsystem
-            merge!(entry, level_document(b.model, folder))
+            entry["file"] = file_name_from(block.file, folder)
+        elseif block isa Subsystem
+            merge!(entry, level_document(block.model, folder))
         end
         entry
     end
-    connections = [Dict{String, Any}("from" => output_name(m, m.sources[(i, j)]),
-                       "to" => "$(m.names[i]).$(p.name)", (haskey(m.signals, m.sources[(
-                           i, j)]) ? ("name" => m.signals[m.sources[(i, j)]],) : ())...)
-                   for (i, b) in enumerate(m.blocks)
-                   for (j, p) in enumerate(inports(b)) if haskey(m.sources, (i, j))]
+    connections = [Dict{String, Any}("from" => output_name(model, model.sources[(i, j)]),
+                       "to" => "$(model.names[i]).$(port.name)", (haskey(model.signals, model.sources[(
+                           i, j)]) ? ("name" => model.signals[model.sources[(i, j)]],) : ())...)
+                   for (i, block) in enumerate(model.blocks)
+                   for (j, port) in enumerate(inports(block))
+                   if haskey(model.sources, (i, j))]
     return Dict{String, Any}("blocks" => blocks, "connections" => connections)
 end
 
 # Always with `/`, so that the file also works on other systems.
 function file_name_from(path, folder)
-    same_drive = folder !== nothing &&
-                 lowercase(first(splitdrive(path))) == lowercase(first(splitdrive(folder)))
-    return replace(same_drive ? relpath(path, folder) : path, Base.Filesystem.path_separator => "/")
+    sameDrive = folder !== nothing &&
+                lowercase(first(splitdrive(path))) == lowercase(first(splitdrive(folder)))
+    return replace(sameDrive ? relpath(path, folder) : path, Base.Filesystem.path_separator => "/")
 end
 
-plain(v::AbstractFloat) = Float64(v)
-plain(v::Table) = Dict{String, Any}(name => plain(x) for (name, x) in v)
-plain(v::Union{Integer, AbstractString}) = v
-function plain(f::Function)
-    name = string(nameof(f))
+plain(value::AbstractFloat) = Float64(value)
+plain(value::Table) = Dict{String, Any}(name => plain(x) for (name, x) in value)
+plain(value::Union{Integer, AbstractString}) = value
+function plain(func::Function)
+    name = string(nameof(func))
     Base.isidentifier(name) ||
         throw(ArgumentError("a function without a name cannot be saved; write `function name(...)`"))
     return name
 end
-plain(v::Union{Tuple, AbstractVector}) = Any[plain(x) for x in v]
-plain(v::AbstractMatrix) = Any[plain(collect(row)) for row in eachrow(v)]
+plain(value::Union{Tuple, AbstractVector}) = Any[plain(x) for x in value]
+plain(value::AbstractMatrix) = Any[plain(collect(row)) for row in eachrow(value)]
 
 # ---- Document to text ----
 
@@ -462,7 +472,7 @@ function print_level(io, doc, path)
     for entry in blocks
         settings = Any[]
         k = findfirst(t -> t.name == get(entry, "type", nothing), LIBRARY)
-        k === nothing || append!(settings, s.name for s in LIBRARY[k].settings)
+        k === nothing || append!(settings, setting.name for setting in LIBRARY[k].settings)
         inside = get(entry, "type", nothing) == "Subsystem"
         own = inside ? filter(((key, _),) -> !(key in INNER_KEYS), entry) : entry
         print_table(io, "[[$(path)blocks]]", own; order = ["name"; "type"; settings])
@@ -472,7 +482,7 @@ function print_level(io, doc, path)
         print_table(io, "[[$(path)connections]]", entry; order = ["from", "to", "name"])
     end
     layout = get(doc, "layout", Dict{String, Any}())
-    for name in (get(b, "name", "") for b in blocks)
+    for name in (get(block, "name", "") for block in blocks)
         haskey(layout, name) &&
             print_table(io, "[$(path)layout.$(toml_key(name))]", layout[name]; order = [
                 "x", "y"])
@@ -493,20 +503,21 @@ end
 print_entry(io, key, value) = println(io, toml_key(key), " = ", toml_value(value))
 
 toml_key(key) = occursin(r"^[A-Za-z0-9_-]+$", key) ? key : toml_value(key)
-toml_value(v::Bool) = string(v)
-toml_value(v::Integer) = string(v)
-function toml_value(v::AbstractFloat)
-    isnan(v) ? "nan" : isinf(v) ? (v > 0 ? "inf" : "-inf") : string(Float64(v))
+toml_value(value::Bool) = string(value)
+toml_value(value::Integer) = string(value)
+function toml_value(value::AbstractFloat)
+    isnan(value) ? "nan" :
+    isinf(value) ? (value > 0 ? "inf" : "-inf") : string(Float64(value))
 end
-toml_value(v::AbstractVector) = "[" * join(map(toml_value, v), ", ") * "]"
-function toml_value(v::Table)
+toml_value(value::AbstractVector) = "[" * join(map(toml_value, value), ", ") * "]"
+function toml_value(value::Table)
     "{ " *
     join(
         ("$(toml_key(k)) = $(toml_value(x))"
-        for (k, x) in sort!(collect(v); by = first)), ", ") * " }"
+        for (k, x) in sort!(collect(value); by = first)), ", ") * " }"
 end
-function toml_value(v::AbstractString)
+function toml_value(value::AbstractString)
     io = IOBuffer()
-    TOML.print(io, Dict("k" => String(v)))
+    TOML.print(io, Dict("k" => String(value)))
     return chomp(String(take!(io)))[5:end]
 end

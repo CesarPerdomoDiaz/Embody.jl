@@ -28,29 +28,31 @@ function block_reference()
                "`$(toml_value(v isa Tuple ? collect(v) : v))`"
     ports(list) = isempty(list) ? "none" :
                   join(
-        ("`$(p.name)`" * (p.size == () ? "" : " ($(describe_size(p.size)))") for p in list),
+        ("`$(port.name)`" * (port.size == () ? "" : " ($(describe_size(port.size)))")
+        for port in list),
         ", ")
-    for category in unique(t.category for t in LIBRARY)
+    for category in unique(type.category for type in LIBRARY)
         println(io, "\n## ", category)
-        for t in LIBRARY
-            t.category == category || continue
-            block = t.build((s.default for s in t.settings)...)
+        for type in LIBRARY
+            type.category == category || continue
+            block = type.build((setting.default for setting in type.settings)...)
             println(io,
                 "\n### ",
-                t.name,
+                type.name,
                 "\n\n",
-                t.summary,
+                type.summary,
                 ".\n\n",
-                t.type == Subsystem ?
+                type.type == Subsystem ?
                 "Its ports are the `Inport` and `Outport` blocks inside, and `enable` or `trigger` if it does not always run." :
                 "Inputs: $(ports(inports(block))). Outputs: $(ports(outports(block))).")
-            isempty(t.settings) && continue
+            isempty(type.settings) && continue
             println(io, "\n| Setting | Default | Meaning |\n|---|---|---|")
-            for s in t.settings
-                choices = isempty(s.options) ? "" :
-                          ". One of " * join(("`$(clean(o))`" for o in s.options), ", ")
-                println(io, "| ", clean(s.label), " (`", s.name, "`) | ",
-                    clean(value(s.default)), " | ", clean(s.help), choices, " |")
+            for setting in type.settings
+                choices = isempty(setting.options) ? "" :
+                          ". One of " *
+                          join(("`$(clean(option))`" for option in setting.options), ", ")
+                println(io, "| ", clean(setting.label), " (`", setting.name, "`) | ",
+                    clean(value(setting.default)), " | ", clean(setting.help), choices, " |")
             end
         end
     end

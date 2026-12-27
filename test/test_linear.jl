@@ -4,13 +4,13 @@ using SimulationLink, Test
 using SimulationLink: feedthrough, initial_continuous, outports, inports, outputs!,
                       derivatives!
 
-function response(block; stop = 5, kw...)
-    m = Model("test")
-    add!(m, "u", Step(time = 1))
-    add!(m, "g", block)
-    connect!(m, "u.out" => "g.in")
-    r = simulate(m; stop, reltol = 1e-9, abstol = 1e-11, kw...)
-    return r.time, r["g.out"]
+function response(block; stop = 5, options...)
+    model = Model("test")
+    add!(model, "u", Step(time = 1))
+    add!(model, "g", block)
+    connect!(model, "u.out" => "g.in")
+    result = simulate(model; stop, reltol = 1e-9, abstol = 1e-11, options...)
+    return result.time, result["g.out"]
 end
 since(t) = max(t - 1, 0.0)  # time since the step
 
@@ -44,9 +44,9 @@ end
     @test response(TransferFunction([2], [4]))[2][end] == 0.5
     # Leading zeros do not count towards the order.
     @test length(initial_continuous(TransferFunction([0, 0, 1], [0, 1, 1]))) == 1
-    for b in (TransferFunction([1], [1, 1]), TransferFunction([1, 0], [1, 1]), TransferFunction(0, [
+    for block in (TransferFunction([1], [1, 1]), TransferFunction([1, 0], [1, 1]), TransferFunction(0, [
         1, 2]))
-        @test check_block(b)
+        @test check_block(block)
     end
 end
 
@@ -84,29 +84,30 @@ end
 end
 
 @testset "state space with several inputs, and state feedback" begin
-    m = Model("two inputs")
-    add!(m, "u", Constant([1, 2]))
-    add!(m, "g", StateSpace([-1 0; 0 -2], [1 0; 0 1], [1 1; 1 -1; 0 1], [0 1; 0 0; 0 0]))
-    connect!(m, "u.out" => "g.in")
-    r = simulate(m; stop = 3, reltol = 1e-9, abstol = 1e-11)
-    t, y = r.time, r["g.out"]
-    a, b = (@. 1 - exp(-t)), (@. 1 - exp(-2t))
-    @test y ≈ [a .+ b .+ 2 a .- b b] atol = 1e-7
+    model = Model("two inputs")
+    add!(model, "u", Constant([1, 2]))
+    add!(model, "g", StateSpace([-1 0; 0 -2], [1 0; 0 1], [1 1; 1 -1; 0 1], [0 1; 0 0;
+                                                                             0 0]))
+    connect!(model, "u.out" => "g.in")
+    result = simulate(model; stop = 3, reltol = 1e-9, abstol = 1e-11)
+    t, y = result.time, result["g.out"]
+    a, block = (@. 1 - exp(-t)), (@. 1 - exp(-2t))
+    @test y ≈ [a .+ block .+ 2 a .- block block] atol = 1e-7
 
     # An unstable system held by u = -K x, which moves its poles to -1 and -2.
-    m = Model("feedback")
-    add!(m, "g", StateSpace([0 1; 1 0], [0, 1], [1 0; 0 1]; x0 = [1, 0]))
-    add!(m, "k", Gain([-3 -3]))
-    add!(m, "single", Demux(1))      # a one-element vector to a scalar
-    connect!(m, "g.out" => "k.in")
-    connect!(m, "k.out" => "single.in")
-    connect!(m, "single.out1" => "g.in")
-    r = simulate(m; stop = 5, reltol = 1e-9, abstol = 1e-11)
-    @test r["g.out"][:, 1] ≈ (@. 2 * exp(-r.time) - exp(-2 * r.time)) atol = 1e-7
+    model = Model("feedback")
+    add!(model, "g", StateSpace([0 1; 1 0], [0, 1], [1 0; 0 1]; x0 = [1, 0]))
+    add!(model, "k", Gain([-3 -3]))
+    add!(model, "single", Demux(1))      # a one-element vector to a scalar
+    connect!(model, "g.out" => "k.in")
+    connect!(model, "k.out" => "single.in")
+    connect!(model, "single.out1" => "g.in")
+    result = simulate(model; stop = 5, reltol = 1e-9, abstol = 1e-11)
+    @test result["g.out"][:, 1] ≈ (@. 2 * exp(-result.time) - exp(-2 * result.time)) atol = 1e-7
 end
 
 @testset "state space structure" begin
-    sizes(b) = (inports(b)[1].size, outports(b)[1].size)
+    sizes(block) = (inports(block)[1].size, outports(block)[1].size)
     I2 = [1 0; 0 1]
     @test sizes(StateSpace(I2, [1, 0], [1 0])) == ((), ())
     @test sizes(StateSpace(I2, reshape([1, 0], 2, 1), [1, 0])) == ((), ())   # C as a plain vector
@@ -116,13 +117,14 @@ end
     @test StateSpace(I2, I2, I2; x0 = 3).x0 == [3, 3]
     @test feedthrough(StateSpace(-1, 1, 1)) == (false,)
     @test feedthrough(StateSpace(-1, 1, 1, 2)) == (true,)
-    for b in (StateSpace(-1, 1, 1), StateSpace(-1, 1, 1, 1), StateSpace(I2, I2, I2), StateSpace(I2, I2, I2, I2))
-        @test check_block(b)
+    for block in (StateSpace(-1, 1, 1), StateSpace(-1, 1, 1, 1),
+        StateSpace(I2, I2, I2), StateSpace(I2, I2, I2, I2))
+        @test check_block(block)
     end
     A = [-1.0 0; 0 -1]
-    b = StateSpace(A, I2, I2)
+    block = StateSpace(A, I2, I2)
     A[1] = 9
-    @test b.A[1] == -1
+    @test block.A[1] == -1
 end
 
 @testset "state space errors" begin
@@ -136,29 +138,29 @@ end
     @test_throws "x0 needs one value for each of the 2 state(s)" StateSpace(I2, I2, I2; x0 = [1])
     @test_throws "B must hold only finite numbers" StateSpace(I2, [1, NaN], [1 0])
     # A direct path all the way round is an algebraic loop, and no direct path is not.
-    loop(d) = (m = Model("m"); add!(m, "g", StateSpace(-1, 1, 1, d));
-        connect!(m, "g.out" => "g.in"); m)
+    loop(d) = (model = Model("m"); add!(model, "g", StateSpace(-1, 1, 1, d));
+        connect!(model, "g.out" => "g.in"); model)
     @test_throws "algebraic loop" execution_order(loop(0.5))
     @test execution_order(loop(0)) == ["g"]
 end
 
 @testset "evaluation does not allocate" begin
-    outputs_bytes(y, b, x, z, u) = @allocated outputs!(y, b, x, z, u, 0.0)
-    derivatives_bytes(dx, b, x, z, u) = @allocated derivatives!(dx, b, x, z, u, 0.0)
-    b = TransferFunction([1, 2, 3], [4, 5, 6])
+    outputs_bytes(y, block, x, z, u) = @allocated outputs!(y, block, x, z, u, 0.0)
+    derivatives_bytes(dx, block, x, z, u) = @allocated derivatives!(dx, block, x, z, u, 0.0)
+    block = TransferFunction([1, 2, 3], [4, 5, 6])
     x, z, y, u = zeros(2), Float64[], (fill(0.0),), (fill(1.0),)
     dx = zero(x)
-    outputs_bytes(y, b, x, z, u)
-    derivatives_bytes(dx, b, x, z, u)
-    @test outputs_bytes(y, b, x, z, u) == 0
-    @test derivatives_bytes(dx, b, x, z, u) == 0
+    outputs_bytes(y, block, x, z, u)
+    derivatives_bytes(dx, block, x, z, u)
+    @test outputs_bytes(y, block, x, z, u) == 0
+    @test derivatives_bytes(dx, block, x, z, u) == 0
 
-    b = StateSpace([0 1; -4 -1], [0, 1], [1 0; 0 1], [1, 0])
+    block = StateSpace([0 1; -4 -1], [0, 1], [1 0; 0 1], [1, 0])
     y = (zeros(2),)
-    outputs_bytes(y, b, x, z, u)
-    derivatives_bytes(dx, b, x, z, u)
-    @test outputs_bytes(y, b, x, z, u) == 0
-    @test derivatives_bytes(dx, b, x, z, u) == 0
+    outputs_bytes(y, block, x, z, u)
+    derivatives_bytes(dx, block, x, z, u)
+    @test outputs_bytes(y, block, x, z, u) == 0
+    @test derivatives_bytes(dx, block, x, z, u) == 0
 end
 
 end

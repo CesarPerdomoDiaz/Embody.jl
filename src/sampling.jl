@@ -10,9 +10,9 @@ function common_ticks(periods)
     isempty(periods) && return 1 // 1, Int[]
     try
         base = reduce(gcd, periods)
-        return base, [Int(p // base) for p in periods]
-    catch e
-        e isa Union{OverflowError, InexactError} || rethrow()
+        return base, [Int(period // base) for period in periods]
+    catch err
+        err isa Union{OverflowError, InexactError} || rethrow()
         throw(ArgumentError("the sample periods $(join(Float64.(periods), ", ")) s have no " *
                             "practical common period; use simpler values, such as multiples of 0.001"))
     end
@@ -23,15 +23,16 @@ Ticks from `t0` to `t1` at which some block runs, and their times. Every block r
 on from an earlier one, `now` is where it goes on, and only later ticks are given.
 """
 function sample_ticks(base, multiples, t0, t1, now = t0)
-    count(n) = (t1 - t0) / (n * Float64(base)) * (1 + 4eps())
+    count(multiple) = (t1 - t0) / (multiple * Float64(base)) * (1 + 4eps())
     total = sum(count, multiples; init = 0.0)
     total <= MOST_SAMPLES ||
         throw(ArgumentError("this run needs about $(round(total; sigdigits = 2)) " *
                             "samples, and the limit is $MOST_SAMPLES; use a shorter run or longer sample periods"))
     ticks = Int[]
-    for n in multiples
-        done = now == t0 ? 0 : max(0, floor(Int, (now - t0) / (n * Float64(base))) - 1)
-        append!(ticks, n .* (done:floor(Int, count(n))))
+    for multiple in multiples
+        done = now == t0 ? 0 :
+               max(0, floor(Int, (now - t0) / (multiple * Float64(base))) - 1)
+        append!(ticks, multiple .* (done:floor(Int, count(multiple))))
     end
     sort!(unique!(ticks))
     now == t0 || filter!(k -> tick_time(base, k, t0, t1) > now + 16eps(now), ticks)
@@ -45,14 +46,14 @@ end
 
 "Times from `t0` to `t1` every `step` seconds, which must fit the sample periods. The last step may be shorter."
 function step_times(step, base, multiples, t0, t1, now = t0)
-    h = Periodic(step).period
-    isempty(multiples) || isinteger(base // h) ||
-        throw(ArgumentError("the step of $(Float64(h)) s does not " *
+    stepLength = Periodic(step).period
+    isempty(multiples) || isinteger(base // stepLength) ||
+        throw(ArgumentError("the step of $(Float64(stepLength)) s does not " *
                             "fit the sample times; use $(Float64(base)) s divided by a whole number"))
-    count = (t1 - t0) / Float64(h)
+    count = (t1 - t0) / Float64(stepLength)
     count <= MOST_SAMPLES || throw(ArgumentError(
         "this run needs about $(round(count; sigdigits = 2)) steps, and the limit is $MOST_SAMPLES; use a longer step"))
-    times = [tick_time(h, k, t0, t1) for k in 0:floor(Int, count * (1 + 4eps()))]
+    times = [tick_time(stepLength, k, t0, t1) for k in 0:floor(Int, count * (1 + 4eps()))]
     now == t0 || (times = [now; filter(>(now + 16eps(now)), times)])
     t1 - last(times) > 16eps(t1) ? push!(times, t1) : (times[end] = t1)
     return times

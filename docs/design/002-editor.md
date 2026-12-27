@@ -88,8 +88,8 @@ selected. They follow names in the same way, and go when their signal does.
 
 ## Models of the workspace
 
-`open_editor(m)` shows a `Model` of the workspace, and both sides can change it. A model remembers how the
-editor shows it: a `Drawing` (`src/drawing.jl`) holds the document of the page and `document(m)` at that
+`open_editor(model)` shows a `Model` of the workspace, and both sides can change it. A model remembers how the
+editor shows it: a `Drawing` (`src/drawing.jl`) holds the document of the page and `document(model)` at that
 time. When these no longer agree, the model was changed in Julia. The new document then keeps the
 positions, variables and expressions of blocks whose settings are the same as before. Files keep a drawing
 too, so `load_model`, a change and `save_model` do not lose it.

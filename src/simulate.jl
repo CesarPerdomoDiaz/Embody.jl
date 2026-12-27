@@ -1,67 +1,4 @@
 """
-    SimulationResult
-
-Signals recorded by [`simulate`](@ref). `result.time` holds the times and
-`result["block.port"]` the values: a vector for a scalar signal, otherwise an
-array whose first dimension is time. The port can be left out if there is only one, so
-`result["speed"]` is the signal of an `Outport` named `speed`. A signal with a name of its
-own, given in the editor or with [`name_signal!`](@ref), is found by that too.
-
-Where a signal jumps, the time appears twice, with the values before and after.
-"""
-struct SimulationResult
-    time::Vector{Float64}
-    values::Matrix{Float64}         # signal storage × time
-    slots::Dict{String, SignalSlot}
-    names::Dict{String, String}      # a name given to a signal => its key in `slots`
-    final::Any                       # the `SimulationState` at the end, if known
-end
-function SimulationResult(time, values, slots, names)
-    SimulationResult(time, values, slots, names, nothing)
-end
-function SimulationResult(time, values, slots)
-    SimulationResult(time, values, slots, Dict{String, String}())
-end
-
-Base.keys(r::SimulationResult) = sort!(collect(keys(r.slots)))
-function Base.show(io::IO, r::SimulationResult)
-    print(io, "SimulationResult with ",
-        length(r.time), " time points from ", first(r.time), " to ", last(r.time), " s")
-end
-function Base.show(io::IO, ::MIME"text/plain", r::SimulationResult)
-    title = "Simulation result: $(counted(length(r.time), "time point")) from " *
-            "$(neat(first(r.time))) to $(neat(last(r.time))) s"
-    # An input has the same values as the output it is connected to, so list them together.
-    groups = Dict{UnitRange{Int}, Vector{String}}()
-    foreach(name -> push!(get!(groups, r.slots[name].range, String[]), name), keys(r))
-    for (name, key) in r.names
-        # With `save`, the signal it names may not have been kept.
-        haskey(r.slots, key) && push!(groups[r.slots[key].range], name)
-    end
-    function row(range, names)
-        k = something(findfirst(endswith(".out"), names), 1)
-        size, values = r.slots[names[k]].size, view(r.values, range, :)
-        others = filter(!=(names[k]), unique(names))
-        sort!(others; by = name -> !haskey(r.names, name))      # names given by the user first
-        return [
-            names[k], join(first(others, 3), ", ") * (length(others) > 3 ? ", ..." : ""),
-            size == () ? "" : describe_size(size), neat(minimum(values)),
-            neat(maximum(values)), size == () ? neat(values[end]) : ""]
-    end
-    rows = sort!([row(range, names) for (range, names) in groups]; by = first)
-    lines = table_lines(["Signal", "Also called", "Size", "Smallest", "Largest", "Final"],
-        rows; right = 4:6, most = most_rows(io))
-    isempty(rows) || push!(lines, "",
-        "  Get the values with result[$(repr(rows[1][1]))], and the times with result.time")
-    print_lines(io, [title; ""; lines])
-end
-
-function Base.getindex(r::SimulationResult, name::AbstractString)
-    slot = signal_slot(r, name)
-    return reshape(permutedims(r.values[slot.range, :]), length(r.time), slot.size...)
-end
-
-"""
     simulate(model; stop, start = 0.0, pace = 0, reltol = 1e-6, abstol = 1e-8,
              maxstep = (stop - start) / 50, save = nothing, from = nothing)
     simulate(model; stop, method = "stiff", ...)
@@ -100,8 +37,8 @@ sample periods of the model. Switches take effect at the next step.
 it had never stopped. Settings of blocks may have changed in between. `vcat` joins the two results:
 
 ```julia
-first = simulate(m; stop = 10)
-later = simulate(m; from = first, stop = 20)
+first = simulate(model; stop = 10)
+later = simulate(model; from = first, stop = 20)
 whole = vcat(first, later)
 ```
 
@@ -124,390 +61,209 @@ point, or 0.
 `after_step` is a function called after every solver step. It can stop the run
 early by throwing an exception, or by returning `:stop`, which gives the result so far.
 """
-simulate(m::Model; options...) = first(run_simulation(m; options...))
+simulate(model::Model; options...) = first(run_simulation(model; options...))
+
+# One run while it goes on: the model, its links to the outside, and what is recorded.
+mutable struct Simulation{F}
+    const compiled::CompiledModel
+    const live::LiveRun
+    const links::Vector{Tuple{BlockRunner, Any}}    # blocks that exchange data with the outside
+    const afterStep::F
+    const driven::Vector{String}                    # the inputs that have data
+    const start::Float64
+    const stop::Float64
+    const origin::Float64                           # sample times count from here
+    const saved::Union{Nothing, Vector{Int}}        # where the signals to keep are; `nothing` for all
+    const slots::Dict{String, SignalSlot}
+    const given::Dict{String, String}               # names given to signals
+    const ticks::Vector{Int}                        # when sampled blocks run, and at which times
+    const tickTimes::Vector{Float64}
+    nextTick::Int
+    const jumps::Vector{Float64}                    # the times at which a signal may jump
+    const time::Vector{Float64}                     # as recorded so far
+    const values::Vector{Float64}
+end
 
 # Returns the result, the compiled model as it is at the end, and the inputs that had data.
-function run_simulation(m::Model; live::Union{Nothing, LiveRun} = nothing, pace::Real = 0, options...)
+function run_simulation(model::Model; live::Union{Nothing, LiveRun} = nothing, pace::Real = 0, options...)
     live === nothing && (live = LiveRun(pace))
     links = Tuple{BlockRunner, Any}[]
     try
-        return run_linked(m, live, links; options...)
+        return run_linked(model, live, links; options...)
     finally
-        foreach(((r, link),) -> close_link(r.block, link), links)
+        foreach(((runner, link),) -> close_link(runner.block, link), links)
     end
 end
 
-function run_linked(m::Model, live::LiveRun, links; stop::Real,
+function run_linked(model::Model, live::LiveRun, links; stop::Real,
         from = nothing, start::Real = start_of(from), reltol::Real = 1e-6,
         abstol::Real = 1e-8, maxstep::Real = (stop - start) / 50, save = nothing,
         step::Union{Nothing, Real} = nothing, method::Union{Nothing, AbstractString} = nothing,
         inputs = nothing, interpolate::Bool = true, after_step = () -> nothing)
-    isfinite(start) && isfinite(stop) && start < stop || throw(ArgumentError(
-        "`stop` must be later than `start`, and both finite; got $start and $stop"))
     state = from isa SimulationResult ? final_state(from) :
             from isa SimulationState ? from : nothing
+    method = something(method, step === nothing ? "variable" : "rk4")
+    check_run_options(start, stop, maxstep, step, method, state)
+
+    driven, knots = String[], Float64[]         # knots: where the slope of an input changes
+    if inputs !== nothing
+        model, driven = connect_inputs(model, inputs, interpolate)
+        knots = filter(t -> start < t < stop, input_times(model))
+    end
+    compiled = compile(model)
+    given = named_signals(model)
+    saved, slots = choose_signals(compiled.slots, save, given)
+    filter!(((_, key),) -> haskey(slots, key), given)
+
+    t0, t1 = Float64(start), Float64(stop)
+    origin = state === nothing ? t0 : state.origin
+    ticks, tickTimes = sample_ticks(compiled.base, compiled.multiples, origin, t1, t0)
+    # A signal may jump when a source switches, and when sampled blocks run.
+    jumps = sort!(union(filter(t -> t0 < t <= t1, compiled.switchTimes), filter(>(t0), tickTimes)))
+    simulation = Simulation(compiled, live, links, after_step, driven, t0, t1, origin,
+        saved, slots, given, ticks, tickTimes, 1, jumps, Float64[], Float64[])
+
+    open_links!(simulation)
+    lock(live.lock) do
+        live.time, live.values = simulation.time, simulation.values
+        live.slots, live.names = slots, given
+    end
+    x = state === nothing ? begin_run!(simulation, from) : continue_run!(simulation, state)
+    keep_pace!(live, t0) || return finish_run(simulation, x, t0)
+    return step === nothing ?
+           run_variable_steps!(simulation, x, knots, method; reltol, abstol, maxstep) :
+           run_fixed_steps!(simulation, x, step, method)
+end
+
+function check_run_options(start, stop, maxstep, step, method, state)
+    isfinite(start) && isfinite(stop) && start < stop || throw(ArgumentError(
+        "`stop` must be later than `start`, and both finite; got $start and $stop"))
     state === nothing || start == state.time ||
         throw(ArgumentError(
             "the run goes on from $(state.time) s, so it cannot start at $start s"))
     maxstep > 0 || throw(ArgumentError("`maxstep` must be positive, got $maxstep"))
-
-    driven, knots = String[], Float64[]
-    if inputs !== nothing
-        m, driven = connect_inputs(m, inputs, interpolate)
-        knots = filter(t -> start < t < stop, input_times(m))
-    end
-    method === nothing && (method = step === nothing ? "variable" : "rk4")
     step === nothing && !(method in VARIABLE_METHODS) &&
         throw(ArgumentError(method in FIXED_METHODS ?
                             "method `$method` needs a `step`" :
                             "unknown method `$method`; use one of $(quoted_list([VARIABLE_METHODS; FIXED_METHODS]))"))
-    c = compile(m)
-    given = named_signals(m)
-    saved, slots = choose_signals(c.slots, save, given)
-    filter!(((_, key),) -> haskey(slots, key), given)
-    t0, t1 = Float64(start), Float64(stop)
-    origin = state === nothing ? t0 : state.origin      # sample times count from here
-    ticks, tick_times = sample_ticks(c.base, c.multiples, origin, t1, t0)
-    # The run is split into segments at the times where a signal may jump: when a
-    # source switches, and when sampled blocks run.
-    jumps = sort!(union(filter(t -> t0 < t <= t1, c.switch_times), filter(>(t0), tick_times)))
-    ends = !isempty(jumps) && last(jumps) == t1 ? jumps : [jumps; t1]
+    return nothing
+end
 
-    time, values = Float64[], Float64[]
-    function keep_row(t)
-        lock(live.lock) do
-            push!(time, t)
-            append!(values, saved === nothing ? c.signals : view(c.signals, saved))
-            live.started = true
-        end
-    end
-    function record(x, t, seen_by_blocks = t)
-        evaluate_outputs!(c, x, seen_by_blocks)
-        keep_row(t)
-        foreach(r -> run_accept!(r, t), c.runners)
-        keep_signals!(c)
-    end
-
-    # Handle conditions that have changed. An event may change `x`, which may set off
-    # another, so repeat; a chain of more than a few would never end.
-    function settle!(x, t)
-        for _ in 1:10
-            conditions_changed!(c, x, t, :decide)
-            run_events!(c)
-            c.x == x && return      # an event or an enabled subsystem may have changed it
-            copyto!(x, c.x)
-        end
-    end
-
-    # Evaluate the model just after a jump, running the sampled blocks that are due.
-    next_tick = 1
-    function record_jump(x, t)
-        due = next_tick <= length(ticks) && tick_times[next_tick] == t
-        if due
-            set_due!(c, ticks[next_tick])
-            foreach(((r, link),) -> r.due[] && receive!(r.z, r.block, link, t), links)
-        end
-        settle!(x, t)
-        record(x, t)
-        if due
-            foreach(
-                ((r, link),) -> r.due[] && r.gate.active &&
-                                send!(r.block, link, r.u, t), links)
-            update_states!(c)
-            set_due!(c, nothing)
-            next_tick += 1
-        end
-        finish_moment!(c)
-    end
-
-    # Whether to go on after a step to time t.
-    carry_on(t) = after_step() !== :stop && keep_pace!(live, t)
-
+function open_links!(simulation::Simulation)
     # The package is compiled with a few runs, which should not reach other programs.
     installing = ccall(:jl_generating_output, Cint, ()) != 0
-    for r in c.runners
-        link = installing ? nothing : open_link(r.block, live)
-        link === nothing || push!(links, (r, link))
+    installing && return nothing
+    for runner in simulation.compiled.runners
+        link = open_link(runner.block, simulation.live)
+        link === nothing || push!(simulation.links, (runner, link))
     end
-    lock(
-        () -> (live.time, live.values, live.slots, live.names) = (
-            time, values, slots, given), live.lock)
+    return nothing
+end
 
-    # This comes before the solver starts, because it needs the first samples.
-    if state === nothing
-        from === nothing || restore_point!(c, from, t0; except = driven)
-        set_due!(c, 0)
-        start_states!(c, t0)
-        x_start = copy(c.x)
-        conditions_changed!(c, x_start, t0, :decide)
-        copyto!(c.was_on, c.on)
-        record_jump(x_start, t0)
-    else
-        restore_run_state!(c, state; except = driven)
-        set_due!(c, nothing)
-        x_start = copy(c.x)
-        # Settings that were changed since then count from now on.
-        changed = conditions_changed!(c, x_start, t0)
-        keep_row(t0)
-        if changed
-            settle!(x_start, t0)
-            record(x_start, t0)
-            finish_moment!(c)
+# Start from the initial states of the blocks, or from the operating point `from`. Returns the states.
+function begin_run!(simulation::Simulation, from)
+    compiled, t0 = simulation.compiled, simulation.start
+    from === nothing || restore_point!(compiled, from, t0; except = simulation.driven)
+    set_due!(compiled, 0)
+    start_states!(compiled, t0)
+    x = copy(compiled.x)
+    conditions_changed!(compiled, x, t0, :decide)
+    copyto!(compiled.wasOn, compiled.on)
+    record_jump!(simulation, x, t0)
+    return x
+end
+
+# Go on where an earlier run stopped. Returns the states.
+function continue_run!(simulation::Simulation, state::SimulationState)
+    compiled, t0 = simulation.compiled, simulation.start
+    restore_run_state!(compiled, state; except = simulation.driven)
+    set_due!(compiled, nothing)
+    x = copy(compiled.x)
+    # Settings that were changed since then count from now on.
+    changed = conditions_changed!(compiled, x, t0)
+    keep_row!(simulation, t0)
+    if changed
+        settle!(compiled, x, t0)
+        record!(simulation, x, t0)
+        finish_moment!(compiled)
+    end
+    return x
+end
+
+function finish_run(simulation::Simulation, x, t)
+    (; compiled, time, values) = simulation
+    copyto!(compiled.x, x)
+    result = SimulationResult(time, reshape(values, :, length(time)), simulation.slots,
+        simulation.given, capture_state(compiled, t, simulation.origin))
+    return result, compiled, simulation.driven
+end
+
+# ---- Recording ----
+
+# Add the signals, as they are now, to the result.
+function keep_row!(simulation::Simulation, t)
+    (; compiled, live, saved, time, values) = simulation
+    lock(live.lock) do
+        push!(time, t)
+        append!(values, saved === nothing ? compiled.signals :
+                        view(compiled.signals, saved))
+        live.started = true
+    end
+    return nothing
+end
+
+# Evaluate the model and record it at time `t`. Just before a jump, blocks see an earlier time.
+function record!(simulation::Simulation, x, t, seenByBlocks = t)
+    compiled = simulation.compiled
+    evaluate_outputs!(compiled, x, seenByBlocks)
+    keep_row!(simulation, t)
+    foreach(runner -> run_accept!(runner, t), compiled.runners)
+    keep_signals!(compiled)
+end
+
+# Handle conditions that have changed. An event may change `x`, which may set off
+# another, so repeat; a chain of more than a few would never end.
+function settle!(compiled::CompiledModel, x, t)
+    for _ in 1:10
+        conditions_changed!(compiled, x, t, :decide)
+        run_events!(compiled)
+        compiled.x == x && return nothing   # an event or an enabled subsystem may have changed it
+        copyto!(x, compiled.x)
+    end
+    return nothing
+end
+
+# Evaluate the model just after a jump, running the sampled blocks that are due.
+function record_jump!(simulation::Simulation, x, t)
+    (; compiled, links, ticks, tickTimes, nextTick) = simulation
+    due = nextTick <= length(ticks) && tickTimes[nextTick] == t
+    if due
+        set_due!(compiled, ticks[nextTick])
+        for (runner, link) in links
+            runner.due[] && receive!(runner.z, runner.block, link, t)
         end
     end
-    function finish(x, t)
-        copyto!(c.x, x)
-        return SimulationResult(time, reshape(values, :, length(time)), slots, given,
-            capture_state(c, t, origin)), c, driven
-    end
-    keep_pace!(live, t0) || return finish(x_start, t0)
-
-    if step !== nothing
-        times = step_times(step, c.base, c.multiples, origin, t1, t0)
-        c.largest_step >= Float64(Periodic(step).period) || throw(ArgumentError(
-            "the step must not exceed $(c.largest_step) s, because of a time delay or a fast wave in the model"))
-        advance! = fixed_step(method, length(c.x))
-        for (t, next) in zip(times, times[2:end])
-            # Until the step ends, blocks see only times before anything switches.
-            k = searchsortedfirst(jumps, nextfloat(t))
-            jumping = k <= length(jumps) && jumps[k] <= next
-            limit = max(t, prevfloat(jumping ? jumps[k] : next))
-            advance!(
-                (dx, x, t) -> evaluate_derivatives!(dx, c, x, min(t, limit); trying = true),
-                x_start, t, next - t)
-            all(isfinite, x_start) ||
-                error("simulation failed at t = $next s. A signal may be growing " *
-                      "without limit, or the step may be too long; try a shorter one")
-            if !isempty(c.controls) && conditions_changed!(c, x_start, limit)
-                # A subsystem that was switched off during the step holds what it had at the start of it.
-                settle!(x_start, limit)
-                record(x_start, next, limit)
-                finish_moment!(c)
-                jumping && record_jump(x_start, next)
-            elseif jumping || conditions_changed!(c, x_start, next)
-                record(x_start, next, limit)
-                record_jump(x_start, next)
-            else
-                record(x_start, next)
-            end
-            carry_on(next) || return finish(x_start, next)
+    settle!(compiled, x, t)
+    record!(simulation, x, t)
+    if due
+        for (runner, link) in links
+            runner.due[] && runner.gate.active && send!(runner.block, link, runner.u, t)
         end
-        return finish(x_start, t1)
+        update_states!(compiled)
+        set_due!(compiled, nothing)
+        simulation.nextTick += 1
     end
+    finish_moment!(compiled)
+end
 
-    # Within a segment, blocks never see its end time, only the instant before.
-    # Otherwise the solver would use values from after the jump too early.
-    since, limit = Ref(t0), Ref(prevfloat(first(ends)))
-    seen(t) = clamp(t, since[], limit[])
-    rhs!(dx, x, p, t) = evaluate_derivatives!(dx, c, x, seen(t); trying = true)
-
-    # Times that differ only by rounding, such as 0.3 and 0.1 + 0.2, are too close for
-    # the solver, so it stops at the first and nothing changes until the second.
-    stops = Float64[]
-    for t in ends
-        t - (isempty(stops) ? t0 : last(stops)) > 16eps(t) && push!(stops, t)
-    end
-    # Times when an input's slope changes are only places to end a step.
-    apart(t, others) = (k = searchsortedfirst(others, t);
-        all(j -> !checkbounds(Bool, others, j) || abs(others[j] - t) > 16eps(t), (
-            k - 1, k)))
-    filter!(t -> t - t0 > 16eps(t) && apart(t, stops), knots)
-
-    # The solver needs at least one state, so a model without any gets a dummy.
-    has_states = !isempty(c.x)
-    solver_rhs! = has_states ? rhs! : (dx, x, p, t) -> (fill!(dx, 0); nothing)
-    longest = min(Float64(maxstep), c.largest_step, live_step(live))
-    stiff = method == "stiff" && has_states
-    jac, tgrad = stiff ? rate_slopes(c, seen) : (nothing, nothing)
-    solver = init(
-        ODEProblem(
-            ODEFunction{true}(solver_rhs!; jac, tgrad), has_states ? x_start :
-                                                        [0.0], (t0, t1)),
-        stiff ? Rodas5P() : Tsit5();
-        reltol, abstol, dtmax = longest, tstops = sort!([stops; knots]),
-        maxiters = typemax(Int), calck = true,
-        save_everystep = false, save_start = false, save_end = false, dense = false)
-    states() = has_states ? solver.u : c.x
-    x_between = copy(c.x)
-    states_at(t) = has_states ? solver(x_between, t) : c.x
-
-    # Whether a condition has changed at time t, and nothing has been done about it yet.
-    changed_at(x, t) = conditions_changed!(c, x, seen(t))
-
-    # Go back to a time during the last step. It must be a stop again if one was passed.
-    function go_back!(t, stop)
-        was_at_stop = solver.t >= stop
-        passed = view(knots, searchsortedfirst(knots, nextfloat(t)):searchsortedlast(knots, solver.t))
-        change_t_via_interpolation!(solver, t)
-        was_at_stop && add_tstop!(solver, stop)
-        foreach(knot -> add_tstop!(solver, knot), passed)
-        derivative_discontinuity!(solver, true)
-    end
-
-    function handle_event!(t)
-        settle!(states(), seen(t))
-        record(states(), t, seen(t))
-        finish_moment!(c)
-        derivative_discontinuity!(solver, true)
-    end
-
-    # Record the step just made, unless a condition changed during it. A step across an
-    # event mixes values from before and after, so find the time of the event, then
-    # repeat the step to end there. Until then, blocks see only times before the event.
-    event_time = Inf        # where the repeated step should end
-    repeats = 0
-    last_crossing = -Inf
-    close_crossings = 0     # found in a row, very close together, also while repeating a step
-    quiet_steps = 0
-    function finish_step!(segment_end)
-        segment_limit = max(since[], prevfloat(segment_end))
-        if !changed_at(states(), solver.t)
-            record(states(), solver.t, seen(solver.t))
-            repeats = 0
-            quiet_steps += 1
-            quiet_steps > 10 && solver.opts.force_dtmin && allow_errors!(false)
-            if solver.t >= event_time
-                event_time, limit[] = Inf, segment_limit
-                changed_at(states(), solver.t) && handle_event!(solver.t)
-            end
-            return
-        end
-
-        before, after = solver.tprev, solver.t
-        while true      # until there is no number between them
-            middle = before + (after - before) / 2
-            before < middle < after || break
-            changed_at(states_at(middle), middle) ? (after = middle) : (before = middle)
-        end
-        quiet_steps = 0
-        # Switching back and forth without end, as dry friction or on-off control can.
-        # Its error never gets small, so accept that, take short steps, and do not go back.
-        close_crossings = abs(after - last_crossing) < 1e-4 * longest ?
-                          close_crossings + 1 : 0
-        last_crossing = after
-        close_crossings > 60 && allow_errors!(true)
-        if repeats < 4 && !solver.opts.force_dtmin && after - solver.tprev > 1e-9 * longest
-            repeats += 1
-            go_back!(solver.tprev, segment_end)
-            add_tstop!(solver, after)
-            event_time, limit[] = after, max(since[], prevfloat(after))
-            return
-        end
-
-        if solver.opts.force_dtmin
-            after = solver.t
-        else
-            record(states_at(before), after, seen(before))
-            after < solver.t && go_back!(after, segment_end)
-        end
-        repeats, event_time, limit[] = 0, Inf, segment_limit
-        handle_event!(after)
-    end
-
-    function allow_errors!(allowed)
-        solver.opts.dtmin = allowed ? longest / 20 : usual_dtmin
-        solver.opts.force_dtmin = allowed
-        close_crossings = 0
-    end
-
-    usual_dtmin = solver.opts.dtmin
-    next_stop, going = 1, true
-    for (k, segment_end) in enumerate(ends)
-        limit[] = max(since[], prevfloat(segment_end))
-        if next_stop <= length(stops) && stops[next_stop] == segment_end
-            next_stop += 1
-            while solver.t < segment_end
-                step!(solver)
-                status = check_error(solver)
-                status in (ReturnCode.Default, ReturnCode.Success) &&
-                all(isfinite, solver.u) ||
-                    error("simulation failed at t = $(solver.t) s ($status). A signal may be " *
-                          "growing without limit, or changing too fast for the tolerances")
-                finish_step!(segment_end)
-                going = carry_on(solver.t)
-                going || break
-            end
-            going || solver.t >= segment_end || return finish(states(), solver.t)
-        end
-        insorted(segment_end, jumps) ? record_jump(states(), segment_end) :
-        last(time) < segment_end && record(states(), segment_end)
-        going || return finish(states(), segment_end)
-        since[] = segment_end
-        # The derivative the solver saved belongs to the old segment.
-        k < length(ends) && derivative_discontinuity!(solver, true)
-    end
-    return finish(states(), t1)
+# Whether to go on after a step to time `t`.
+function carry_on(simulation::Simulation, t)
+    simulation.afterStep() !== :stop && keep_pace!(simulation.live, t)
 end
 
 function start_of(from)
     from isa SimulationResult ? final_state(from).time :
     from isa SimulationState ? from.time : 0.0
-end
-
-# How the derivatives change with the states and with time, for the stiff solver, from small
-# differences. The solver's own version would also compare values from the two sides of a
-# switch, see an almost infinite slope there, and take tiny steps.
-function rate_slopes(c, seen)
-    n = length(c.x)
-    here, there, trial, on = zeros(n), zeros(n), zeros(n), copy(c.on)
-    function start!(x, t)
-        evaluate_derivatives!(here, c, x, seen(t))
-        copyto!(on, current_conditions(c))
-        copyto!(trial, x)
-    end
-    # Fill `column`, given a small change, or return false if that crosses a switch.
-    function compare!(column, t, change)
-        evaluate_derivatives!(there, c, trial, t)
-        current_conditions(c) == on || return false
-        column .= (there .- here) ./ change
-        return true
-    end
-    function by_state!(J, x, p, t)
-        start!(x, t)
-        fill!(J, 0)
-        for k in 1:n
-            h = sqrt(eps()) * max(1, abs(x[k]))
-            for change in (h, -h)
-                trial[k] = x[k] + change
-                compare!(view(J, :, k), seen(t), trial[k] - x[k]) && break
-            end
-            trial[k] = x[k]
-        end
-    end
-    function by_time!(dT, x, p, t)
-        start!(x, t)
-        fill!(dT, 0)
-        now, h = seen(t), sqrt(eps()) * max(1, abs(t))
-        for later in (now + h, now - h)
-            seen(later) == later && compare!(dT, later, later - now) && break
-        end
-    end
-    return by_state!, by_time!
-end
-
-const VARIABLE_METHODS = ["variable", "stiff"]
-const FIXED_METHODS = ["euler", "heun", "rk4"]
-
-# A function that moves `x` from time t to t + h in one step.
-function fixed_step(method, n)
-    method in FIXED_METHODS ||
-        throw(ArgumentError("unknown method `$method`; with a `step`, use one of $(quoted_list(FIXED_METHODS))"))
-    k1, k2, k3, k4, trial = ntuple(_ -> zeros(n), 5)
-    return function (rate!, x, t, h)
-        rate!(k1, x, t)
-        if method == "euler"
-            x .+= h .* k1
-        elseif method == "heun"
-            rate!(k2, trial .= x .+ h .* k1, t + h)
-            x .+= h / 2 .* (k1 .+ k2)
-        else
-            rate!(k2, trial .= x .+ h / 2 .* k1, t + h / 2)
-            rate!(k3, trial .= x .+ h / 2 .* k2, t + h / 2)
-            rate!(k4, trial .= x .+ h .* k3, t + h)
-            x .+= h / 6 .* (k1 .+ 2 .* k2 .+ 2 .* k3 .+ k4)
-        end
-        return nothing
-    end
 end
 
 # Where to find the chosen signals, and their new places when only those are kept.
@@ -523,29 +279,4 @@ function choose_signals(slots, names, given)
         append!(saved, slot.range)
     end
     return saved, kept
-end
-
-"""
-    save_csv(path, result, names = keys(result))
-
-Write signals from a [`SimulationResult`](@ref) to a CSV file, replacing any file
-already there: one row per time, and one column per number, such as `x.out[2]`.
-"""
-function save_csv(path::AbstractString, r::SimulationResult, names = keys(r))
-    columns, headings = Vector{Float64}[], String[]
-    for name in names
-        values = reshape(r[name], length(r.time), :)
-        shape = signal_slot(r, name).size
-        for (k, index) in enumerate(CartesianIndices(shape))
-            push!(columns, values[:, k])
-            push!(headings, isempty(shape) ? name : "$name[$(join(Tuple(index), ';'))]")
-        end
-    end
-    open(path, "w") do io
-        println(io, join(["time"; headings], ","))
-        for k in eachindex(r.time)
-            println(io, join([r.time[k]; [c[k] for c in columns]], ","))
-        end
-    end
-    return nothing
 end

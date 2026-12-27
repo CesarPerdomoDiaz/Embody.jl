@@ -95,10 +95,10 @@ This aims for no memory allocation per step, which the Task 16 benchmark will ch
 A model is built by naming blocks and connecting `"block.port"` pairs:
 
 ```julia
-m = Model("example")
-add!(m, "source", Constant(3))
-add!(m, "speed", Integrator())
-connect!(m, "source.out" => "speed.in")
+model = Model("example")
+add!(model, "source", Constant(3))
+add!(model, "speed", Integrator())
+connect!(model, "source.out" => "speed.in")
 ```
 
 `connect!` rejects a bad connection immediately. `check_model` finds what can only
@@ -175,7 +175,7 @@ the most accurate on five, and on stiff ones took about 1/100 of Tsit5's time. I
 know how the derivatives change with each state. We measure that ourselves, never across a
 switch: a difference across one looks like an almost infinite slope, which stalls the solver.
 
-`simulate(m; step = 0.001)` uses a fixed step instead, with a small Euler, Heun or RK4
+`simulate(model; step = 0.001)` uses a fixed step instead, with a small Euler, Heun or RK4
 loop of our own. The step must divide the base period exactly. The times of steps are
 whole multiples of the step, rounded once. Samples and known switching times are honoured
 as above, but other switches are not searched for: they take effect at the end of the step.

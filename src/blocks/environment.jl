@@ -24,8 +24,8 @@ struct Gravity <: AbstractBlock
         return new(Symbol(model))
     end
 end
-function inports(b::Gravity)
-    b.model === :wgs84 ? (Port(:altitude; unit = "m"), Port(:latitude; unit = "rad")) :
+function inports(block::Gravity)
+    block.model === :wgs84 ? (Port(:altitude; unit = "m"), Port(:latitude; unit = "rad")) :
     (Port(:altitude; unit = "m"),)
 end
 outports(::Gravity) = (Port(:g; unit = "m/s^2"),)
@@ -34,14 +34,19 @@ const EARTH_RADIUS = 6_356_766.0        # of the round Earth in standard atmosph
 
 # NIMA TR8350.2, World Geodetic System 1984, equations 4-1 and 4-3.
 function normal_gravity(altitude, latitude)
-    a, f, m = 6_378_137.0, 1 / 298.257223563, 0.00344978650684
-    s2 = sin(latitude)^2
-    surface = 9.7803253359 * (1 + 0.00193185265241s2) / sqrt(1 - 0.00669437999013s2)
-    return surface * (1 - 2 / a * (1 + f + m - 2f * s2) * altitude + 3 * (altitude / a)^2)
+    equatorRadius, flattening, rotationRatio = 6_378_137.0, 1 / 298.257223563,
+    0.00344978650684
+    sineSquared = sin(latitude)^2
+    surface = 9.7803253359 * (1 + 0.00193185265241sineSquared) /
+              sqrt(1 - 0.00669437999013sineSquared)
+    return surface * (1 -
+            2 / equatorRadius *
+            (1 + flattening + rotationRatio - 2flattening * sineSquared) * altitude +
+            3 * (altitude / equatorRadius)^2)
 end
 
-function outputs!(y, b::Gravity, x, z, u, t)
-    y[1][] = b.model === :wgs84 ? normal_gravity(u[1][], u[2][]) :
+function outputs!(y, block::Gravity, x, z, u, t)
+    y[1][] = block.model === :wgs84 ? normal_gravity(u[1][], u[2][]) :
              9.80665 * (EARTH_RADIUS / (EARTH_RADIUS + u[1][]))^2
     return nothing
 end
@@ -67,10 +72,10 @@ function outports(::Atmosphere)
     (Port(:density; unit = "kg/m^3"), Port(:pressure; unit = "Pa"),
         Port(:temperature; unit = "K"), Port(:speed_of_sound; unit = "m/s"))
 end
-function outputs!(y, b::Atmosphere, x, z, u, t)
+function outputs!(y, block::Atmosphere, x, z, u, t)
     altitude = float(u[1][])
-    pressure = ISAtmosphere.p_Pa(altitude, b.temperature_offset)
-    temperature = ISAtmosphere.T_K(altitude, b.temperature_offset)
+    pressure = ISAtmosphere.p_Pa(altitude, block.temperature_offset)
+    temperature = ISAtmosphere.T_K(altitude, block.temperature_offset)
     y[1][] = ISAtmosphere.ρ_kg_m³(pressure, temperature)
     y[2][], y[3][], y[4][] = pressure, temperature, ISAtmosphere.a_m_s(temperature)
     return nothing

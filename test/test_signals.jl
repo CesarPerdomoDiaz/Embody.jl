@@ -4,10 +4,10 @@ module SignalTests
 using SimulationLink, Test
 
 function build(blocks, connections)
-    m = Model("test")
-    foreach(b -> add!(m, b...), blocks)
-    foreach(c -> connect!(m, c), connections)
-    return m
+    model = Model("test")
+    foreach(block -> add!(model, block...), blocks)
+    foreach(connection -> connect!(model, connection), connections)
+    return model
 end
 
 # x' = A x
@@ -17,11 +17,11 @@ function linear(A, x0)
 end
 
 @testset "a 3-element vector integrates element by element" begin
-    m = build(["rate" => Constant([1, -2, 0.5]), "x" => Integrator([0, 10, 0])],
+    model = build(["rate" => Constant([1, -2, 0.5]), "x" => Integrator([0, 10, 0])],
         ["rate.out" => "x.in"])
-    r = simulate(m; stop = 4)
-    @test size(r["x.out"]) == (length(r.time), 3)
-    @test r["x.out"] ≈ [r.time (10 .- 2 .* r.time) (0.5 .* r.time)]
+    result = simulate(model; stop = 4)
+    @test size(result["x.out"]) == (length(result.time), 3)
+    @test result["x.out"] ≈ [result.time (10 .- 2 .* result.time) (0.5 .* result.time)]
 end
 
 # Turning about the z axis at rate w: a body's axes rotate at a constant rate.
@@ -30,25 +30,25 @@ const Ω = [0 -w 0; w 0 0; 0 0 0]
 rotation(t) = [cos(w * t) -sin(w * t) 0; sin(w * t) cos(w * t) 0; 0 0 1]
 
 @testset "a rotating vector" begin
-    r = simulate(linear(Ω, [1, 0, 2]); stop = 10, reltol = 1e-9, abstol = 1e-11)
-    exact = reduce(vcat, [(rotation(t) * [1, 0, 2])' for t in r.time])
-    @test r["x.out"] ≈ exact atol = 1e-7
+    result = simulate(linear(Ω, [1, 0, 2]); stop = 10, reltol = 1e-9, abstol = 1e-11)
+    exact = reduce(vcat, [(rotation(t) * [1, 0, 2])' for t in result.time])
+    @test result["x.out"] ≈ exact atol = 1e-7
 end
 
 @testset "a rotation matrix" begin
-    r = simulate(linear(Ω, [1 0 0; 0 1 0; 0 0 1]); stop = 10, reltol = 1e-9, abstol = 1e-11)
-    @test size(r["x.out"]) == (length(r.time), 3, 3)
-    @test all(isapprox(r["x.out"][k, :, :], rotation(t); atol = 1e-7)
-    for (k, t) in enumerate(r.time))
+    result = simulate(linear(Ω, [1 0 0; 0 1 0; 0 0 1]); stop = 10, reltol = 1e-9, abstol = 1e-11)
+    @test size(result["x.out"]) == (length(result.time), 3, 3)
+    @test all(isapprox(result["x.out"][k, :, :], rotation(t); atol = 1e-7)
+    for (k, t) in enumerate(result.time))
 end
 
 @testset "a matrix gain can change the size" begin
-    m = build(
+    model = build(
         [
             "u" => Constant([1, 2, 3]), "K" => Gain([1 1 1; 0 0 2]), "x" =>
                 Integrator([0, 0])],
         ["u.out" => "K.in", "K.out" => "x.in"])
-    @test simulate(m; stop = 2)["x.out"][end, :] ≈ [12, 12]
+    @test simulate(model; stop = 2)["x.out"][end, :] ≈ [12, 12]
 end
 
 @testset "size mismatches are rejected" begin

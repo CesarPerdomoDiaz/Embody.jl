@@ -6,7 +6,7 @@ states, their memory and their outputs all stay as they are.
 """
 mutable struct Gate
     const runs::Symbol              # :enabled, or the edge that triggers it, or :always
-    const resets_states::Bool       # when enabled again
+    const resetsStates::Bool       # when enabled again
     const members::Vector{Any}      # the runners of its own blocks, not of subsystems inside
     on::Bool                        # what its own signal says
     active::Bool                    # the same, but only if the subsystem around it is active too
@@ -14,16 +14,16 @@ mutable struct Gate
     before::Bool                    # whether the trigger signal was positive at the last moment
     stopped::Float64                # when it last became inactive
 end
-Gate(runs, resets_states) = Gate(runs, resets_states, [], false, false, true, false, 0.0)
-is_triggered(g::Gate) = g.runs in (:rising, :falling, :either)
+Gate(runs, resetsStates) = Gate(runs, resetsStates, [], false, false, true, false, 0.0)
+is_triggered(gate::Gate) = gate.runs in (:rising, :falling, :either)
 
-always_on() = (g = Gate(:always, false); g.on =  g.active = true ; g)
+always_on() = (gate = Gate(:always, false); gate.on =  gate.active = true ; gate)
 
 # In the flat model, this block takes the place of the subsystem's own port.
 struct GateControl <: AbstractBlock
     gate::Gate
 end
-inports(b::GateControl) = (Port(is_triggered(b.gate) ? :trigger : :enable),)
+inports(block::GateControl) = (Port(is_triggered(block.gate) ? :trigger : :enable),)
 condition_count(::GateControl) = 1
 conditions!(on, ::GateControl, x, z, u, t) = (on[1] = u[1][] > 0; nothing)
 
@@ -34,12 +34,12 @@ struct GateOutput{N} <: AbstractBlock
     size::Dims{N}
     resets::Bool                    # to 0 while off
 end
-inports(b::GateOutput) = (Port(:in; size = b.size),)
-outports(b::GateOutput) = (Port(:in; size = b.size),)
+inports(block::GateOutput) = (Port(:in; size = block.size),)
+outports(block::GateOutput) = (Port(:in; size = block.size),)
 outputs!(y, ::GateOutput, x, z, u, t) = (copyto!(y[1], u[1]); nothing)
 
 is_reset_output(::AbstractBlock) = false
-is_reset_output(b::GateOutput) = b.resets
+is_reset_output(block::GateOutput) = block.resets
 
 """
 What cannot run where it is, as pairs of a block's name and the reason. A triggered
@@ -47,13 +47,13 @@ subsystem runs at single moments, so nothing in it can depend on the time betwee
 """
 function misplaced_blocks(flat)
     found = Pair{String, String}[]
-    for (i, b) in enumerate(flat.blocks)
+    for (i, block) in enumerate(flat.blocks)
         triggered, k = false, i
         while haskey(flat.gates, k)
             k = flat.gates[k]
             triggered |= is_triggered(flat.blocks[k].gate)
         end
-        rate = sample_time(b)
+        rate = sample_time(block)
         if rate isa Triggered
             triggered ||
                 push!(found, flat.names[i] => "a sample time of 0 works only inside a triggered subsystem")
@@ -63,8 +63,8 @@ function misplaced_blocks(flat)
                     "it has its own sample time, so it cannot be inside a triggered subsystem; " *
                     "a `UnitDelay` with a sample time of 0 runs at each trigger")
         elseif triggered &&
-               !(isempty(initial_continuous(b)) && isempty(initial_discrete(b)) &&
-                 largest_step(b) == Inf)
+               !(isempty(initial_continuous(block)) && isempty(initial_discrete(block)) &&
+                 largest_step(block) == Inf)
             push!(found, flat.names[i] => "it works continuously, so it cannot be inside a triggered subsystem")
         end
     end

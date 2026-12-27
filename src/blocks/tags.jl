@@ -11,10 +11,10 @@ Tags change only how a diagram looks: the results are those of a wire. A global 
 that runs only some of the time behaves like an [`Outport`](@ref) of it.
 
 ```julia
-add!(m, "send", Goto("airspeed"))
-add!(m, "receive", From("airspeed"))
-connect!(m, "sensor.out" => "send.in")
-connect!(m, "receive.out" => "controller.in")
+add!(model, "send", Goto("airspeed"))
+add!(model, "receive", From("airspeed"))
+connect!(model, "sensor.out" => "send.in")
+connect!(model, "receive.out" => "controller.in")
 ```
 
 Ports: input `in`, of the given `size`.
@@ -53,6 +53,6 @@ function valid_tag(tag)
     return text
 end
 
-inports(b::Goto) = (Port(:in; size = b.size),)
-outports(b::From) = (Port(:out; size = b.size),)
+inports(block::Goto) = (Port(:in; size = block.size),)
+outports(block::From) = (Port(:out; size = block.size),)
 outputs!(y, ::From, x, z, u, t) = (fill!(y[1], 0); nothing)      # never used in a model: `flatten` removes it

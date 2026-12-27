@@ -18,65 +18,65 @@ end
 Returns a model without subsystems or tags, and a dictionary from the names of ports that no
 longer exist, such as `controller.command`, to the output that drives them.
 """
-function flatten(m::Model)
-    any(b -> b isa Union{Subsystem, Goto, From}, m.blocks) ||
-        return m, Dict{String, PortIndex}()
-    flat = Model(m.name)
+function flatten(model::Model)
+    any(block -> block isa Union{Subsystem, Goto, From}, model.blocks) ||
+        return model, Dict{String, PortIndex}()
+    flat = Model(model.name)
     levels = Level[]
-    top = add_level!(flat, levels, m, "", nothing, 0, 0)
+    add_level!(flat, levels, model, "", nothing, 0, 0)
 
     aliases = Dict{String, PortIndex}()
-    for level in levels, (i, b) in enumerate(level.model.blocks)
+    for level in levels, (i, block) in enumerate(level.model.blocks)
 
         name = level.prefix * level.model.names[i]
-        for (j, p) in enumerate(inports(b))
+        for (j, port) in enumerate(inports(block))
             source = find_source(level, i, j)
             source === nothing && continue
-            level.flat[i] == 0 ? (aliases["$name.$(p.name)"] = source) :
+            level.flat[i] == 0 ? (aliases["$name.$(port.name)"] = source) :
             (flat.sources[(level.flat[i], j)] = source)
         end
-        if b isa Subsystem && level.children[i].gate != level.gate
-            source = find_source(level, i, length(inports(b)))
+        if block isa Subsystem && level.children[i].gate != level.gate
+            source = find_source(level, i, length(inports(block)))
             source === nothing || (flat.sources[(level.children[i].gate, 1)] = source)
         end
         level.flat[i] == 0 || continue
-        for (j, p) in enumerate(outports(b))
+        for (j, port) in enumerate(outports(block))
             source = find_output(level, (i, j))
-            source === nothing || (aliases["$name.$(p.name)"] = source)
+            source === nothing || (aliases["$name.$(port.name)"] = source)
         end
     end
     return flat, aliases
 end
 
-function add_level!(flat, levels, m, prefix, parent, number, gate)
+function add_level!(flat, levels, model, prefix, parent, number, gate)
     level = Level(
-        m, prefix, parent, number, zeros(Int, length(m.blocks)), Dict{Int, Level}(), gate)
-    function place!(name, b)
+        model, prefix, parent, number, zeros(Int, length(model.blocks)), Dict{Int, Level}(), gate)
+    function place!(name, block)
         push!(flat.names, name)
-        push!(flat.blocks, b)
+        push!(flat.blocks, block)
         gate == 0 || (flat.gates[length(flat.blocks)] = gate)
         return flat.numbers[name] = length(flat.blocks)
     end
     owner = parent === nothing ? nothing : parent.model.blocks[number]
     push!(levels, level)
-    for (i, b) in enumerate(m.blocks)
-        name = prefix * m.names[i]
-        if b isa Subsystem
-            inner_gate = b.runs == "always" ? gate :
-                         place!(name, GateControl(Gate(Symbol(b.runs), b.states ==
-                                                                       "reset")))
+    for (i, block) in enumerate(model.blocks)
+        name = prefix * model.names[i]
+        if block isa Subsystem
+            innerGate = block.runs == "always" ? gate :
+                        place!(name, GateControl(Gate(Symbol(block.runs), block.states ==
+                                                                          "reset")))
             level.children[i] = add_level!(
-                flat, levels, b.model, name * "/", level, i, inner_gate)
-        elseif b isa Goto
-            if b.scope == "global" && gate != 0
-                level.flat[i] = place!(name, GateOutput(b.size, resets_outputs(level)))
+                flat, levels, block.model, name * "/", level, i, innerGate)
+        elseif block isa Goto
+            if block.scope == "global" && gate != 0
+                level.flat[i] = place!(name, GateOutput(block.size, resets_outputs(level)))
             end
-        elseif b isa From
+        elseif block isa From
             continue
-        elseif parent === nothing || !(b isa Union{Inport, Outport})
-            level.flat[i] = place!(name, b)
-        elseif b isa Outport && owner.runs != "always"
-            level.flat[i] = place!(name, GateOutput(b.size, resets_outputs(level)))
+        elseif parent === nothing || !(block isa Union{Inport, Outport})
+            level.flat[i] = place!(name, block)
+        elseif block isa Outport && owner.runs != "always"
+            level.flat[i] = place!(name, GateOutput(block.size, resets_outputs(level)))
         end
     end
     return level
@@ -100,16 +100,16 @@ function find_output(level::Level, (i, j)::PortIndex, steps = 0)
         "algebraic loop: a wire through " *
         (isempty(level.prefix) ? "Goto and From blocks" :
          "subsystem `$(chopsuffix(level.prefix, "/"))`") * " leads back to itself"))
-    b = level.model.blocks[i]
-    if b isa Subsystem
-        inside, port = level.children[i], inner_ports(b, Outport)[j]
+    block = level.model.blocks[i]
+    if block isa Subsystem
+        inside, port = level.children[i], inner_ports(block, Outport)[j]
         return inside.flat[port] == 0 ? find_source(inside, port, 1, steps + 1) :
                (inside.flat[port], 1)
-    elseif b isa Inport && level.parent !== nothing
+    elseif block isa Inport && level.parent !== nothing
         k = findfirst(==(i), inner_ports(level.parent.model.blocks[level.number], Inport))
         return find_source(level.parent, level.number, k, steps + 1)
-    elseif b isa From
-        found = gotos(level, b.tag)
+    elseif block isa From
+        found = gotos(level, block.tag)
         isempty(found) && return nothing
         place, k = first(found)
         return place.flat[k] == 0 ? find_source(place, k, 1, steps + 1) : (place.flat[k], 1)
@@ -119,18 +119,20 @@ end
 
 # ---- Tags ----
 
-is_goto(b, tag) = b isa Goto && b.tag == tag
+is_goto(block, tag) = block isa Goto && block.tag == tag
 
 # The `Goto` blocks that a `From` with this tag in `level` reads, as (level, number): those of its own
 # diagram, or else the global ones. In a correct model there is one.
 function gotos(level::Level, tag)
-    found = [(level, k) for (k, b) in enumerate(level.model.blocks) if is_goto(b, tag)]
+    found = [(level, k)
+             for (k, block) in enumerate(level.model.blocks) if is_goto(block, tag)]
     return isempty(found) ? global_gotos(level, tag) : found
 end
 
 function global_gotos(level::Level, tag)
     [(place, k) for place in levels_of_file(level)
-     for (k, b) in enumerate(place.model.blocks) if is_goto(b, tag) && b.scope == "global"]
+     for (k, block) in enumerate(place.model.blocks)
+     if is_goto(block, tag) && block.scope == "global"]
 end
 
 function from_file(level::Level)
@@ -151,36 +153,38 @@ function levels_of_file(level::Level)
 end
 
 "What is wrong with the `Goto` and `From` blocks of a model, as pairs of a block's full name and a reason."
-function tag_problems(m::Model)
+function tag_problems(model::Model)
     levels, problems = Level[], Tuple{String, String}[]
-    any(level -> any(b -> b isa Union{Goto, From}, level.blocks), first.(all_levels(m))) ||
+    any(level -> any(block -> block isa Union{Goto, From}, level.blocks), first.(all_levels(model))) ||
         return problems
-    add_level!(Model(m.name), levels, m, "", nothing, 0, 0)
+    add_level!(Model(model.name), levels, model, "", nothing, 0, 0)
     full((level, k)) = level.prefix * level.model.names[k]
-    for level in levels, (i, b) in enumerate(level.model.blocks)
+    for level in levels, (i, block) in enumerate(level.model.blocks)
 
         report(reason) = push!(problems, (full((level, i)), reason))
-        if b isa Goto
+        if block isa Goto
             rivals = [(level, k)
                       for (k, other) in enumerate(level.model.blocks)
-                      if is_goto(other, b.tag)]
-            b.scope == "global" && append!(rivals, global_gotos(level, b.tag))
-            rivals = unique(full(r) for r in rivals if full(r) != full((level, i)))
+                      if is_goto(other, block.tag)]
+            block.scope == "global" && append!(rivals, global_gotos(level, block.tag))
+            rivals = unique(full(rival)
+            for rival in rivals if full(rival) != full((level, i)))
             isempty(rivals) ||
-                report("the tag `$(b.tag)` is also used by $(quoted_list(rivals)); each Goto needs a tag of its own")
-        elseif b isa From
-            found = gotos(level, b.tag)
+                report("the tag `$(block.tag)` is also used by $(quoted_list(rivals)); each Goto needs a tag of its own")
+        elseif block isa From
+            found = gotos(level, block.tag)
             if isempty(found)
                 hidden = [full((place, k)) for place in levels_of_file(level)
                           for (k, other) in enumerate(place.model.blocks)
-                          if is_goto(other, b.tag)]
-                report("no Goto block has the tag `$(b.tag)`" * (isempty(hidden) ? "" :
+                          if is_goto(other, block.tag)]
+                report("no Goto block has the tag `$(block.tag)`" *
+                       (isempty(hidden) ? "" :
                         " in this diagram; to use $(quoted_list(hidden)) from here, set its scope to global"))
             else
                 place, k = first(found)
                 size = place.model.blocks[k].size
-                size == b.size ||
-                    report("its size is $(describe_size(b.size)), but the signal of `$(full((place, k)))` is $(describe_size(size))")
+                size == block.size ||
+                    report("its size is $(describe_size(block.size)), but the signal of `$(full((place, k)))` is $(describe_size(size))")
             end
         end
     end

@@ -16,33 +16,33 @@ function rates(x, (throttle, elevator, aileron, rudder))
     about_x(a) = [1 0 0; 0 cos(a) -sin(a); 0 sin(a) cos(a)]
     about_y(a) = [cos(a) 0 sin(a); 0 1 0; -sin(a) 0 cos(a)]
     about_z(a) = [cos(a) -sin(a) 0; sin(a) cos(a) 0; 0 0 1]
-    to_earth = about_z(heading) * about_y(pitch) * about_x(bank)
+    toEarth = about_z(heading) * about_y(pitch) * about_x(bank)
     CL = 0.41 + 4.44alpha + 0.355elevator
     CD = 0.03476 + 0.09064CL^2
     air = about_y(-alpha) * [-CD, -0.565beta + 0.157rudder, -CL] * load
-    dv = (air + [4000throttle, 0, 0]) / 1247.4 + to_earth' * [0, 0, 9.80665] - cross(w, v)
-    alpha_rate = (v[1] * dv[3] - v[3] * dv[1]) / (v[1]^2 + v[3]^2)
-    p, q, r = w .* [b, c, b] ./ 2V
+    dv = (air + [4000throttle, 0, 0]) / 1247.4 + toEarth' * [0, 0, 9.80665] - cross(w, v)
+    alphaRate = (v[1] * dv[3] - v[3] * dv[1]) / (v[1]^2 + v[3]^2)
+    p, q, result = w .* [b, c, b] ./ 2V
     moment = load .* [b, c, b] .* [
-        -0.074beta - 0.410p + 0.107r + 0.134aileron + 0.0107rudder,
-        -0.683alpha - 4.36alpha_rate * c / 2V - 9.96q - 0.923elevator,
-        0.0702beta - 0.0575p - 0.125r - 0.0035aileron - 0.072rudder]
+        -0.074beta - 0.410p + 0.107result + 0.134aileron + 0.0107rudder,
+        -0.683alpha - 4.36alphaRate * c / 2V - 9.96q - 0.923elevator,
+        0.0702beta - 0.0575p - 0.125result - 0.0035aileron - 0.072rudder]
     dw = (moment - cross(w, J .* w)) ./ J
     turning = [1 0 -sin(pitch); 0 cos(bank) sin(bank)*cos(pitch);
                0 -sin(bank) cos(bank)*cos(pitch)]
-    return [dv; dw; turning \ w; [1, 1, -1] .* (to_earth * v)]
+    return [dv; dw; turning \ w; [1, 1, -1] .* (toEarth * v)]
 end
 
 @testset "large motions" begin
     # Full controls, first one way and then the other, so that every term matters.
     controls(t) = t < 1.5 ? [0.8, -0.15, 0.2, -0.2] : [0.1, 0.08, -0.25, 0.15]
     t = [0, 1.5, 1.5, 4]
-    r = simulate(FILE; inputs = [t stack(controls.([0, 0, 2, 2]))'],
+    result = simulate(FILE; inputs = [t stack(controls.([0, 0, 2, 2]))'],
         stop = 4, reltol = 1e-9, abstol = 1e-9)
-    state(k) = [[r["aircraft/$name.out"][k, :]
+    state(k) = [[result["aircraft/$name.out"][k, :]
                  for name in ("translation/velocity_state", "rotation/rate_state", "attitude/angle_state")]...;
-                r["aircraft/navigation/north_state.out"][k];
-                r["aircraft/navigation/east_state.out"][k]; r["altitude"][k]]
+                result["aircraft/navigation/north_state.out"][k];
+                result["aircraft/navigation/east_state.out"][k]; result["altitude"][k]]
     x, h = state(1), 0.002          # the file says to start from the trimmed point
     reached = 0.0
     for k in 0:1999
@@ -55,7 +55,7 @@ end
         reached = max(reached, abs(x[7]))
     end
     @test reached > 0.8         # radians of bank
-    @test state(length(r.time)) ≈ x atol = 1e-6
+    @test state(length(result.time)) ≈ x atol = 1e-6
 end
 
 # Runs the example, which must work as printed.
@@ -76,15 +76,15 @@ end
     @test turn.converged && turn["bank"] ≈ deg2rad(30) && abs(turn["climb"]) < 1e-6 &&
           turn["throttle"] > level["throttle"]
     @test example.turning ≈ 9.80665 * tan(deg2rad(30)) / 53.64 rtol = 0.02
-    r = simulate(FILE; from = turn, stop = 20)
-    @test all(isapprox(deg2rad(30); atol = 1e-4), r["bank"]) &&
-          all(<(0.01), abs.(r["altitude"]))
-    @test r["heading"][end] ≈ 20 * example.turning rtol = 1e-3
+    result = simulate(FILE; from = turn, stop = 20)
+    @test all(isapprox(deg2rad(30); atol = 1e-4), result["bank"]) &&
+          all(<(0.01), abs.(result["altitude"]))
+    @test result["heading"][end] ≈ 20 * example.turning rtol = 1e-3
 end
 
 @testset "published modes" begin
     # Tulapurkara, Flight Dynamics II, examples 8.1 (the roots of its equation) and 9.1.
-    poles = example.sys.poles
+    poles = example.system.poles
     near(p) = poles[argmin(abs.(poles .- p))]
     for (published, tolerance) in (
         (-0.0089, 0.01), (-8.4345, 0.01), (-0.4867 + 2.3314im, 0.01),

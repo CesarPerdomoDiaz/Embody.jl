@@ -17,22 +17,22 @@ add!(copier, "u", Inport());
 add!(copier, "y", Outport())
 connect!(copier, "u.out" => "y.in")
 
-m = Model("switched")
-add!(m, "one", Constant(1))
-add!(m, "time", Clock())
-add!(m, "on", Sine(; frequency = pi, phase = -pi / 2))  # above 0 from 0.5 to 1.5 s, 2.5 to 3.5 s, ...
-add!(m, "hold", adder; runs = "enabled")                # also: states = "reset", outputs = "reset"
-add!(m, "snapshot", copier; runs = "rising")            # also: "falling", "either"
-add!(m, "total", Outport())
-add!(m, "last_start", Outport())
-connect!(m, "one.out" => "hold.u")
-connect!(m, "on.out" => "hold.enable")
-connect!(m, "time.out" => "snapshot.u")
-connect!(m, "on.out" => "snapshot.trigger")
-connect!(m, "hold.y" => "total.in")
-connect!(m, "snapshot.y" => "last_start.in")
+model = Model("switched")
+add!(model, "one", Constant(1))
+add!(model, "time", Clock())
+add!(model, "on", Sine(; frequency = pi, phase = -pi / 2))  # above 0 from 0.5 to 1.5 s, 2.5 to 3.5 s, ...
+add!(model, "hold", adder; runs = "enabled")                # also: states = "reset", outputs = "reset"
+add!(model, "snapshot", copier; runs = "rising")            # also: "falling", "either"
+add!(model, "total", Outport())
+add!(model, "last_start", Outport())
+connect!(model, "one.out" => "hold.u")
+connect!(model, "on.out" => "hold.enable")
+connect!(model, "time.out" => "snapshot.u")
+connect!(model, "on.out" => "snapshot.trigger")
+connect!(model, "hold.y" => "total.in")
+connect!(model, "snapshot.y" => "last_start.in")
 
-out = simulate(m; stop = 4)
+out = simulate(model; stop = 4)
 println("Time that it was on:   ", round(out["total"][end]; digits = 3), " s of 4 s")
 println("Last switched on at:   ", round(out["last_start"][end]; digits = 3), " s")
 

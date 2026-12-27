@@ -49,9 +49,9 @@ end
     """
     path = joinpath(mktempdir(), "t.toml")
     write(path, text)
-    m = load_model(path)
-    @test m.blocks[1].frequency == 4
-    @test m.blocks[2].k == [1 2; 0 1]
+    model = load_model(path)
+    @test model.blocks[1].frequency == 4
+    @test model.blocks[2].k == [1 2; 0 1]
     doc = parse_document(text)
     @test parse_document(format_document(doc)) == doc
     write(path, replace(text, "2 * f" => "2 * unknown"))

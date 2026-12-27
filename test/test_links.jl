@@ -6,7 +6,7 @@ using SimulationLink: flightgear_packet, read_flightgear_controls!, listen_on, l
                       close_udp
 import JSON
 
-connect_all!(m, pairs...) = foreach(p -> connect!(m, p), pairs)
+connect_all!(model, pairs...) = foreach(pair -> connect!(model, pair), pairs)
 
 # A port that is free now.
 function free_port()
@@ -29,45 +29,46 @@ end
 end
 
 function to_itself(port; options...)
-    m = Model("t")
-    add!(m, "u", Sine(frequency = 0.5))
-    add!(m, "c", Constant(5.0))
-    add!(m, "both", Mux(2))
-    add!(m, "send", UDPSend("127.0.0.1", port; size = (2,), options...))
-    add!(m, "receive", UDPReceive(port; x0 = [0.0, -1.0], options...))
-    connect_all!(m, "u.out" => "both.in1", "c.out" => "both.in2", "both.out" => "send.in")
-    return m
+    model = Model("t")
+    add!(model, "u", Sine(frequency = 0.5))
+    add!(model, "c", Constant(5.0))
+    add!(model, "both", Mux(2))
+    add!(model, "send", UDPSend("127.0.0.1", port; size = (2,), options...))
+    add!(model, "receive", UDPReceive(port; x0 = [0.0, -1.0], options...))
+    connect_all!(model, "u.out" => "both.in1", "c.out" => "both.in2", "both.out" => "send.in")
+    return model
 end
 
 @testset "UDP" begin
-    for (format, big_endian) in (("float64", false), ("float32", true), ("text", false))
-        r = simulate(to_itself(free_port(); format, big_endian); stop = 0.6, pace = 1, step = 0.02)
-        @test r["receive"][1, :] == [0, -1]
-        @test r["receive"][end, 2] == 5
+    for (format, bigEndian) in (("float64", false), ("float32", true), ("text", false))
+        result = simulate(to_itself(free_port(); format, big_endian = bigEndian);
+            stop = 0.6, pace = 1, step = 0.02)
+        @test result["receive"][1, :] == [0, -1]
+        @test result["receive"][end, 2] == 5
         # What arrives was sent a sample or so before.
-        @test r["receive"][end, 1] in Float64.(Float32.(r["u"])) ||
-              r["receive"][end, 1] in r["u"]
-        @test r["receive"][end, 1] > 0.2
+        @test result["receive"][end, 1] in Float64.(Float32.(result["u"])) ||
+              result["receive"][end, 1] in result["u"]
+        @test result["receive"][end, 1] > 0.2
     end
     # A run lets go of the port, also after an error.
     port = free_port()
-    m = Model("t")
-    add!(m, "receive", UDPReceive(port; x0 = zeros(3)))
+    model = Model("t")
+    add!(model, "receive", UDPReceive(port; x0 = zeros(3)))
     other = UDPSocket()
-    run = @async simulate(m; stop = 20, pace = 1)
+    run = @async simulate(model; stop = 20, pace = 1)
     @test timedwait(20; pollint = 0.05) do
         istaskdone(run) || (send(other, ip"127.0.0.1", port, zeros(UInt8, 7)); false)
     end == :ok
     @test_throws "received a UDP packet of 7 bytes" (try
         fetch(run)
-    catch e
-        throw(e.task.exception)
+    catch err
+        throw(err.task.exception)
     end)
-    @test simulate(m; stop = 0.1).time[end] == 0.1
+    @test simulate(model; stop = 0.1).time[end] == 0.1
     close(other)
     other = UDPSocket()
     @test bind(other, ip"127.0.0.1", port)
-    @test_throws "cannot listen on UDP port $port" simulate(m; stop = 0.1)
+    @test_throws "cannot listen on UDP port $port" simulate(model; stop = 0.1)
     close(other)
 end
 
@@ -98,29 +99,29 @@ end
 function autopilot(port, frames, channels)
     link = listen_on("127.0.0.1", free_port())
     model = (; host = ip"127.0.0.1", port)
-    gives_up = time() + 60
-    last_time, answer = -1.0, nothing
+    givesUp = time() + 60
+    lastTime, answer = -1.0, nothing
     # Whether an answer has come that is not a repeated one.
     function answered()
         packet, _, count = latest(link)
         count == 0 && return false
         answer = JSON.parse(String(copy(packet)))
-        return answer["timestamp"] > last_time
+        return answer["timestamp"] > lastTime
     end
     replies = map(1:frames) do k
         io = IOBuffer()
         write(io, htol(channels == 16 ? UInt16(18458) : UInt16(29569)), htol(UInt16(400)), htol(UInt32(k)))
-        foreach(c -> write(io, htol(UInt16(1000 + k + 100c))), 0:(channels - 1))
+        foreach(channel -> write(io, htol(UInt16(1000 + k + 100channel))), 0:(channels - 1))
         packet = take!(io)
         # As the real one, it repeats a frame that gets no answer. One is repeated without need.
         while true
-            time() < gives_up || error("the model does not answer frame $k")
+            time() < givesUp || error("the model does not answer frame $k")
             send_back(link, model, packet)
             k == 50 && send_back(link, model, packet)
             timedwait(answered, 1; pollint = 0.001) == :ok && break
         end
         k == 50 && sleep(0.1)
-        last_time = answer["timestamp"]
+        lastTime = answer["timestamp"]
         answer
     end
     close_udp(link)
@@ -128,29 +129,30 @@ function autopilot(port, frames, channels)
 end
 
 @testset "ArduPilot" begin
-    m = Model("t")
-    add!(m, "a", ArduPilot(0.01; port = 9010, channels = 3, output = "scaled", wait = 5))
+    model = Model("t")
+    add!(model, "a", ArduPilot(
+        0.01; port = 9010, channels = 3, output = "scaled", wait = 5))
     path = joinpath(mktempdir(), "a.toml")
-    save_model(path, m)
-    @test load_model(path).blocks[1] == m.blocks[1]
+    save_model(path, model)
+    @test load_model(path).blocks[1] == model.blocks[1]
     inputs = (
         rates = [1.0, 2, 3], acceleration = [0.0, 0, -9.81], attitude = [0.1, 0.2, 0.3],
         velocity = [4.0, 5, 6], position = [7.0, 8, -9])
     function aircraft(port; options...)
-        m = Model("t")
-        add!(m, "pilot", ArduPilot(0.01; port, options...))
+        model = Model("t")
+        add!(model, "pilot", ArduPilot(0.01; port, options...))
         for (name, v) in pairs(inputs)
-            add!(m, string(name), Constant(v))
-            connect!(m, "$name.out" => "pilot.$name")
+            add!(model, string(name), Constant(v))
+            connect!(model, "$name.out" => "pilot.$name")
         end
-        return m
+        return model
     end
     for (channels, output) in ((16, "pwm"), (32, "scaled"))
         port = free_port()
         run = @async simulate(aircraft(port; output, wait = 30); stop = 1, step = 0.01)
         sleep(0.2)
         replies = autopilot(port, 101, channels)
-        r = fetch(run)
+        result = fetch(run)
         # Each side waited for the other, so nothing was lost.
         @test [a["timestamp"] for a in replies] ≈ 0:0.01:1
         a = last(replies)
@@ -159,11 +161,11 @@ end
         @test a["attitude"] == inputs.attitude && a["velocity"] == inputs.velocity
         @test a["position"] == inputs.position
         pulse = 1101 + 100     # the second channel in the last frame, and in the first
-        first_value, last_value = r["pilot.servos"][1, 2],
-        signal_at(r, "pilot.servos", 0.995)[2]
+        firstValue, lastValue = result["pilot.servos"][1, 2],
+        signal_at(result, "pilot.servos", 0.995)[2]
         change(v) = output == "pwm" ? v : 500v + 1500
-        @test change(first_value) ≈ pulse - 100
-        @test change(last_value) ≈ pulse - 100 + 99
+        @test change(firstValue) ≈ pulse - 100
+        @test change(lastValue) ≈ pulse - 100 + 99
     end
     @test_throws "has not connected" simulate(aircraft(free_port(); wait = 0.3); stop = 1)
 end

@@ -62,74 +62,78 @@ struct PID{R <: SampleTime, N} <: AbstractBlock
     end
 end
 
-inports(b::PID) = (Port(:in; size = b.size),)
-outports(b::PID) = (Port(:out; size = b.size),)
-feedthrough(b::PID) = (b.kp != 0 || b.kd != 0,)
-sample_time(b::PID) = b.rate
-pid_states(b::PID) = zeros(((b.ki != 0) + (b.kd != 0)) * prod(b.size))
-initial_continuous(b::PID{Continuous}) = pid_states(b)
-initial_discrete(b::PID{Periodic}) = pid_states(b)
+inports(block::PID) = (Port(:in; size = block.size),)
+outports(block::PID) = (Port(:out; size = block.size),)
+feedthrough(block::PID) = (block.kp != 0 || block.kd != 0,)
+sample_time(block::PID) = block.rate
+pid_states(block::PID) = zeros(((block.ki != 0) + (block.kd != 0)) * prod(block.size))
+initial_continuous(block::PID{Continuous}) = pid_states(block)
+initial_discrete(block::PID{Periodic}) = pid_states(block)
 
 # How fast the filter follows, per second. For a sampled one, over a whole sample.
-filter_gain(b::PID{Continuous}) = b.filter
-filter_gain(b::PID{Periodic}) = 1 / (1 / b.filter + Float64(b.rate.period))
+filter_gain(block::PID{Continuous}) = block.filter
+filter_gain(block::PID{Periodic}) = 1 / (1 / block.filter + Float64(block.rate.period))
 
 # For element k: the output before limiting, and the derivative part of it. `s` holds the states.
-function pid_parts(b::PID, s, error, k)
-    integral = b.ki != 0 ? s[k] : zero(eltype(s))
-    slope = b.kd != 0 ?
-            filter_gain(b) * (b.kd * error - s[(b.ki != 0) * prod(b.size) + k]) :
+function pid_parts(block::PID, states, error, k)
+    integral = block.ki != 0 ? states[k] : zero(eltype(states))
+    slope = block.kd != 0 ?
+            filter_gain(block) *
+            (block.kd * error - states[(block.ki != 0) * prod(block.size) + k]) :
             zero(error)
-    return b.kp * error + integral + slope, slope
+    return block.kp * error + integral + slope, slope
 end
 
-function pid_outputs!(y, b, s, u)
+function pid_outputs!(y, block, states, u)
     for k in eachindex(IndexLinear(), y)
-        y[k] = clamp(first(pid_parts(b, s, u[k], k)), b.lower, b.upper)
+        y[k] = clamp(first(pid_parts(block, states, u[k], k)), block.lower, block.upper)
     end
 end
-outputs!(y, b::PID{Continuous}, x, z, u, t) = pid_outputs!(y[1], b, x, u[1])
-outputs!(y, b::PID{Periodic}, x, z, u, t) = pid_outputs!(y[1], b, z, u[1])
+outputs!(y, block::PID{Continuous}, x, z, u, t) = pid_outputs!(y[1], block, x, u[1])
+outputs!(y, block::PID{Periodic}, x, z, u, t) = pid_outputs!(y[1], block, z, u[1])
 
 # How much of the integral's rate remains when the output is `excess` beyond a limit.
 integral_share(::PID{Periodic}, excess) = excess > 0 ? 0.0 : 1.0
-function integral_share(b::PID{Continuous}, excess)
+function integral_share(block::PID{Continuous}, excess)
     excess > 0 || return 1.0
-    range = isfinite(b.upper - b.lower) ? b.upper - b.lower :
-            abs(isfinite(b.upper) ? b.upper : b.lower)
+    range = isfinite(block.upper - block.lower) ? block.upper - block.lower :
+            abs(isfinite(block.upper) ? block.upper : block.lower)
     return max(0.0, 1 - excess / (0.01 * (range > 0 ? range : 1.0)))
 end
 
-function pid_rates!(ds, b, s, u)
-    n = prod(b.size)
-    for k in 1:n
-        wanted, slope = pid_parts(b, s, u[k], k)
-        if b.ki != 0
-            rate = b.ki * u[k]
-            if b.anti_windup == "back-calculation"
-                rate += b.pull * (clamp(wanted, b.lower, b.upper) - wanted)
-            elseif b.anti_windup == "clamping"
-                rate *= integral_share(b, rate > 0 ? wanted - b.upper : b.lower - wanted)
+function pid_rates!(stateRates, block, states, u)
+    count = prod(block.size)
+    for k in 1:count
+        wanted, slope = pid_parts(block, states, u[k], k)
+        if block.ki != 0
+            rate = block.ki * u[k]
+            if block.anti_windup == "back-calculation"
+                rate += block.pull * (clamp(wanted, block.lower, block.upper) - wanted)
+            elseif block.anti_windup == "clamping"
+                rate *= integral_share(block, rate > 0 ? wanted - block.upper :
+                                              block.lower - wanted)
             end
-            ds[k] = rate
+            stateRates[k] = rate
         end
-        b.kd != 0 && (ds[(b.ki != 0) * n + k] = slope)
+        block.kd != 0 && (stateRates[(block.ki != 0) * count + k] = slope)
     end
 end
-derivatives!(dx, b::PID{Continuous}, x, z, u, t) = pid_rates!(dx, b, x, u[1])
-function update!(znext, b::PID{Periodic}, x, z, u, t)
-    pid_rates!(znext, b, z, u[1])
-    T = Float64(b.rate.period)
+derivatives!(dx, block::PID{Continuous}, x, z, u, t) = pid_rates!(dx, block, x, u[1])
+function update!(znext, block::PID{Periodic}, x, z, u, t)
+    pid_rates!(znext, block, z, u[1])
+    T = Float64(block.rate.period)
     for k in eachindex(z)
         znext[k] = z[k] + T * znext[k]
     end
 end
 
 # At a limit the output bends.
-condition_count(b::PID{Continuous}) = b.lower == -Inf && b.upper == Inf ? 0 : 2prod(b.size)
-function conditions!(on, b::PID{Continuous}, x, z, u, t)
+function condition_count(block::PID{Continuous})
+    block.lower == -Inf && block.upper == Inf ? 0 : 2prod(block.size)
+end
+function conditions!(on, block::PID{Continuous}, x, z, u, t)
     for k in 1:(length(on) ÷ 2)
-        wanted, _ = pid_parts(b, x, u[1][k], k)
-        on[2k - 1], on[2k] = wanted > b.upper, wanted < b.lower
+        wanted, _ = pid_parts(block, x, u[1][k], k)
+        on[2k - 1], on[2k] = wanted > block.upper, wanted < block.lower
     end
 end

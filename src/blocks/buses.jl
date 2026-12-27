@@ -7,7 +7,8 @@ function parse_signals(text::AbstractString)
         found = match(r"^\s*([^\s\[\]]+)\s*(?:\[\s*(\d+)\s*(?:,\s*(\d+)\s*)?\])?\s*$", part)
         found !== nothing && Base.isidentifier(found[1]) || throw(ArgumentError(
             "cannot read the signal $(repr(strip(part))); write names with sizes, such as \"position[3], mass\""))
-        size = Tuple(parse(Int, d) for d in (found[2], found[3]) if d !== nothing)
+        size = Tuple(parse(Int, digits)
+        for digits in (found[2], found[3]) if digits !== nothing)
         all(>(0), size) || throw(ArgumentError("signal `$(found[1])` has a size of 0"))
         push!(signals, Symbol(found[1]) => size)
     end
@@ -45,8 +46,8 @@ struct BusCreator <: AbstractBlock
 end
 BusCreator(signals::AbstractString) = BusCreator(parse_signals(signals))
 
-inports(b::BusCreator) = signal_ports(b.signals)
-outports(b::BusCreator) = (bus_port(:bus, b.signals),)
+inports(block::BusCreator) = signal_ports(block.signals)
+outports(block::BusCreator) = (bus_port(:bus, block.signals),)
 outputs!(y, ::BusCreator, x, z, u, t) = join_parts!(y[1], 1, u)
 
 """
@@ -78,9 +79,9 @@ function BusSelector(signals::AbstractString, select::AbstractString = "")
                                              for k in positions])
 end
 
-inports(b::BusSelector) = (bus_port(:bus, b.signals),)
-outports(b::BusSelector) = signal_ports(b.selected)
-outputs!(y, b::BusSelector, x, z, u, t) = pick_parts!(y, b.offsets, 1, u[1])
+inports(block::BusSelector) = (bus_port(:bus, block.signals),)
+outports(block::BusSelector) = signal_ports(block.selected)
+outputs!(y, block::BusSelector, x, z, u, t) = pick_parts!(y, block.offsets, 1, u[1])
 
 pick_parts!(::Tuple{}, offsets, k, whole) = nothing
 function pick_parts!(parts::Tuple, offsets, k, whole)
@@ -100,19 +101,19 @@ struct Selector <: AbstractBlock
     indices::Vector{Int}
     n::Int
 
-    function Selector(indices::Union{Real, AbstractArray{<:Real}}, n::Integer)
+    function Selector(indices::Union{Real, AbstractArray{<:Real}}, count::Integer)
         list = indices isa Real ? [indices] : vec(indices)
-        !isempty(list) && all(k -> isinteger(k) && 1 <= k <= n, list) ||
+        !isempty(list) && all(k -> isinteger(k) && 1 <= k <= count, list) ||
             throw(ArgumentError(
-                "indices must be whole numbers from 1 to $n, the number of input elements"))
-        return new(Int.(list), n)
+                "indices must be whole numbers from 1 to $count, the number of input elements"))
+        return new(Int.(list), count)
     end
 end
 
-inports(b::Selector) = (Port(:in; size = (b.n,)),)
-outports(b::Selector) = (Port(:out; size = port_size(length(b.indices))),)
-function outputs!(y, b::Selector, x, z, u, t)
-    for (k, i) in enumerate(b.indices)
+inports(block::Selector) = (Port(:in; size = (block.n,)),)
+outports(block::Selector) = (Port(:out; size = port_size(length(block.indices))),)
+function outputs!(y, block::Selector, x, z, u, t)
+    for (k, i) in enumerate(block.indices)
         y[1][k] = u[1][i]
     end
     return nothing

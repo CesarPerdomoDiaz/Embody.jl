@@ -17,14 +17,14 @@ A block diagram. Fill it with [`add!`](@ref) and [`connect!`](@ref), then use
 [`check_model`](@ref) to confirm it is complete.
 
 ```julia
-m = Model("example")
-add!(m, "source", Constant(3))
-add!(m, "speed", Integrator())
-connect!(m, "source.out" => "speed.in")
-check_model(m)
+model = Model("example")
+add!(model, "source", Constant(3))
+add!(model, "speed", Integrator())
+connect!(model, "source.out" => "speed.in")
+check_model(model)
 ```
 
-Use [`open_editor`](@ref)`(m)` to see it as a diagram.
+Use [`open_editor`](@ref)`(model)` to see it as a diagram.
 """
 mutable struct Model
     name::String
@@ -45,11 +45,12 @@ function Model(name::AbstractString)
         Dict{PortIndex, String}(), nothing)
 end
 
-function Base.copy(m::Model)
-    Model(m.name, copy(m.names), copy(m.blocks), copy(m.numbers),
-        copy(m.sources), copy(m.points), copy(m.gates), copy(m.signals),
+function Base.copy(model::Model)
+    Model(model.name, copy(model.names), copy(model.blocks), copy(model.numbers),
+        copy(model.sources), copy(model.points), copy(model.gates), copy(model.signals),
         # A copy looks the same, but does not belong to the file.
-        m.drawing === nothing ? nothing : Drawing(m.drawing.document, m.drawing.known))
+        model.drawing === nothing ? nothing :
+        Drawing(model.drawing.document, model.drawing.known))
 end
 
 """
@@ -58,30 +59,30 @@ end
 Mark signals of `model` as linear analysis points, replacing earlier ones. `points` is a
 [`linio`](@ref) or a list of them. They are saved with the model, and `linearise` uses them.
 """
-function setlinio!(m::Model, points)
+function setlinio!(model::Model, points)
     points = points isa LinearPoint ? [points] : collect(LinearPoint, points)
-    copyto!(resize!(m.points, length(points)), points)
-    return m
+    copyto!(resize!(model.points, length(points)), points)
+    return model
 end
 
 "The linear analysis points marked in a model, as a list to change or to pass to `linearise`."
-getlinio(m::Model) = copy(m.points)
+getlinio(model::Model) = copy(model.points)
 
-function Base.show(io::IO, m::Model)
-    print(io, "Model(", repr(m.name), ") with ",
-        length(m.blocks), " block(s) and ", length(m.sources), " connection(s)")
+function Base.show(io::IO, model::Model)
+    print(io, "Model(", repr(model.name), ") with ",
+        length(model.blocks), " block(s) and ", length(model.sources), " connection(s)")
 end
-function Base.show(io::IO, ::MIME"text/plain", m::Model)
-    title = "Model \"$(m.name)\": $(counted(length(m.blocks), "block")), " *
-            counted(length(m.sources), "connection")
-    function wires(i, b)
+function Base.show(io::IO, ::MIME"text/plain", model::Model)
+    title = "Model \"$(model.name)\": $(counted(length(model.blocks), "block")), " *
+            counted(length(model.sources), "connection")
+    function wires(i, block)
         join(
-            (haskey(m.sources, (i, j)) ? output_name(m, m.sources[(i, j)]) :
-             "(not connected)" for j in eachindex(inports(b))),
+            (haskey(model.sources, (i, j)) ? output_name(model, model.sources[(i, j)]) :
+             "(not connected)" for j in eachindex(inports(block))),
             ", ")
     end
-    rows = [[m.names[i], string(nameof(typeof(b))), wires(i, b)]
-            for (i, b) in enumerate(m.blocks)]
+    rows = [[model.names[i], string(nameof(typeof(block))), wires(i, block)]
+            for (i, block) in enumerate(model.blocks)]
     print_lines(
         io, [title; "";
              table_lines(["Block", "Type", "Inputs from"], rows; most = most_rows(io))])
@@ -93,20 +94,20 @@ end
 Add `block` under a unique `name` and return the model. Names follow the rules
 for Julia variable names, so they cannot contain spaces, `.` or `/`.
 """
-function add!(m::Model, name::AbstractString, block::AbstractBlock)
+function add!(model::Model, name::AbstractString, block::AbstractBlock)
     Base.isidentifier(name) || throw(ArgumentError(
         "invalid block name $(repr(name)): use letters, digits and `_`, not starting with a digit"))
-    haskey(m.numbers, name) && throw(ArgumentError(
+    haskey(model.numbers, name) && throw(ArgumentError(
         "the model already has a block named `$name`"))
     check_structure(block)
-    push!(m.names, name)
-    push!(m.blocks, block)
-    m.numbers[name] = length(m.blocks)
-    return m
+    push!(model.names, name)
+    push!(model.blocks, block)
+    model.numbers[name] = length(model.blocks)
+    return model
 end
 
-function add!(m::Model, name::AbstractString, inner::Model; options...)
-    add!(m, name, Subsystem(copy(inner); options...))
+function add!(model::Model, name::AbstractString, inner::Model; options...)
+    add!(model, name, Subsystem(copy(inner); options...))
 end
 
 """
@@ -118,24 +119,26 @@ units, frames and bus signals where both ports declare them.
 
 If the connection is invalid, an `ArgumentError` is thrown and the model is unchanged.
 """
-function connect!(m::Model, connection::Pair{<:AbstractString, <:AbstractString})
+function connect!(model::Model, connection::Pair{<:AbstractString, <:AbstractString})
     from, to = connection
-    source, out = find_port(m, from, outports, "output", inports, "input")
-    target, in = find_port(m, to, inports, "input", outports, "output")
+    source, outPort = find_port(model, from, outports, "output", inports, "input")
+    target, inPort = find_port(model, to, inports, "input", outports, "output")
     problem(msg) = throw(ArgumentError("cannot connect `$from` to `$to`: $msg"))
 
-    if haskey(m.sources, target)
-        problem("`$to` is already driven by `$(output_name(m, m.sources[target]))`")
+    if haskey(model.sources, target)
+        problem("`$to` is already driven by `$(output_name(model, model.sources[target]))`")
     end
-    out.size == in.size ||
-        problem("sizes differ, $(describe_size(out.size)) and $(describe_size(in.size))")
-    for (what, a, b) in (("units", out.unit, in.unit), ("frames", out.frame, in.frame),
-        ("bus signals", out.bus, in.bus))
-        isempty(a) || isempty(b) || a == b || problem("$what differ, `$a` and `$b`")
+    outPort.size == inPort.size ||
+        problem("sizes differ, $(describe_size(outPort.size)) and $(describe_size(inPort.size))")
+    for (what, given, needed) in (("units", outPort.unit, inPort.unit), (
+        "frames", outPort.frame, inPort.frame),
+        ("bus signals", outPort.bus, inPort.bus))
+        isempty(given) || isempty(needed) || given == needed ||
+            problem("$what differ, `$given` and `$needed`")
     end
 
-    m.sources[target] = source
-    return m
+    model.sources[target] = source
+    return model
 end
 
 """
@@ -145,16 +148,16 @@ Return `true` if every input is connected and there is no algebraic loop.
 Otherwise throw an `ArgumentError` listing all the unconnected inputs, `From` blocks without a `Goto`, or naming
 the blocks in a loop, or those that cannot be in a triggered subsystem.
 """
-function check_model(m::Model)
-    missing_inputs = ["$prefix$(level.names[i]).$(inports(level.blocks[i])[j].name)"
-                      for (level, prefix) in all_levels(m)
-                      for (i, j) in unconnected_inputs(level)]
-    isempty(missing_inputs) || throw(ArgumentError(
-        "model $(repr(m.name)) has unconnected inputs: $(quoted_list(missing_inputs; limit = typemax(Int)))"))
-    tags = tag_problems(m)
+function check_model(model::Model)
+    missingInputs = ["$prefix$(level.names[i]).$(inports(level.blocks[i])[j].name)"
+                     for (level, prefix) in all_levels(model)
+                     for (i, j) in unconnected_inputs(level)]
+    isempty(missingInputs) || throw(ArgumentError(
+        "model $(repr(model.name)) has unconnected inputs: $(quoted_list(missingInputs; limit = typemax(Int)))"))
+    tags = tag_problems(model)
     isempty(tags) ||
         throw(ArgumentError(join(("block `$name`: $reason" for (name, reason) in tags), "\n")))
-    flat, _ = flatten(m)
+    flat, _ = flatten(model)
     misplaced = misplaced_blocks(flat)
     isempty(misplaced) || throw(ArgumentError(join(
         ("block `$name`: $reason"
@@ -164,17 +167,17 @@ function check_model(m::Model)
 end
 
 # The model and every subsystem in it, each with the start of its blocks' full names.
-function all_levels(m::Model, prefix = "")
-    found = Tuple{Model, String}[(m, prefix)]
-    for (name, b) in zip(m.names, m.blocks)
-        b isa Subsystem && append!(found, all_levels(b.model, "$prefix$name/"))
+function all_levels(model::Model, prefix = "")
+    found = Tuple{Model, String}[(model, prefix)]
+    for (name, block) in zip(model.names, model.blocks)
+        block isa Subsystem && append!(found, all_levels(block.model, "$prefix$name/"))
     end
     return found
 end
 
-function unconnected_inputs(m::Model)
-    PortIndex[(i, j) for (i, b) in enumerate(m.blocks)
-              for j in eachindex(inports(b)) if !haskey(m.sources, (i, j))]
+function unconnected_inputs(model::Model)
+    PortIndex[(i, j) for (i, block) in enumerate(model.blocks)
+              for j in eachindex(inports(block)) if !haskey(model.sources, (i, j))]
 end
 
 """
@@ -187,48 +190,50 @@ in a result: `result["pitch rate"]`. If a block has the same name, the signal is
 A signal inside a subsystem is found with the subsystem's name before it, as in
 `result["controller/error"]`.
 """
-function name_signal!(m::Model, signal::AbstractString, name::AbstractString)
-    output, _ = find_port(m, signal, outports, "output", inports, "input")
+function name_signal!(model::Model, signal::AbstractString, name::AbstractString)
+    output, _ = find_port(model, signal, outports, "output", inports, "input")
     name = String(strip(name))
-    isempty(name) && (delete!(m.signals, output); return m)
+    isempty(name) && (delete!(model.signals, output); return model)
     occursin(r"[./,\[\]\"\p{Cc}]", name) && throw(ArgumentError(
         "invalid signal name $(repr(name)): it cannot contain any of . / , [ ] and \""))
-    any(==(output), values(m.sources)) ||
+    any(==(output), values(model.sources)) ||
         throw(ArgumentError("cannot name `$signal`: connect it first"))
-    for (other, taken) in m.signals
+    for (other, taken) in model.signals
         taken == name && other != output &&
             throw(ArgumentError(
-                "`$name` is already the name of the signal from `$(output_name(m, other))`"))
+                "`$name` is already the name of the signal from `$(output_name(model, other))`"))
     end
-    m.signals[output] = name
-    return m
+    model.signals[output] = name
+    return model
 end
 
 # The names given to signals, also in subsystems, with the outputs they are from.
-function named_signals(m::Model)
+function named_signals(model::Model)
     Dict{String, String}(prefix * name => prefix * output_name(level, output)
-    for (level, prefix) in all_levels(m) for (output, name) in level.signals)
+    for (level, prefix) in all_levels(model) for (output, name) in level.signals)
 end
 
 # Look up "block.port". The `other` arguments are the opposite direction, used
 # only to explain a connection made the wrong way round.
-function find_port(m::Model, path, ports, kind, other_ports, other_kind)
+function find_port(model::Model, path, ports, kind, otherPorts, otherKind)
     parts = split(path, '.')
     length(parts) == 2 && !any(isempty, parts) || throw(ArgumentError(
         "invalid port $(repr(path)): write it as \"block.port\""))
     name, port = parts
 
-    haskey(m.numbers, name) || throw(ArgumentError("the model has no block named `$name`" *
-                        (isempty(m.names) ? "" : "; it has $(quoted_list(m.names))")))
-    i = m.numbers[name]
-    available = ports(m.blocks[i])
-    j = findfirst(p -> p.name == Symbol(port), available)
+    haskey(model.numbers, name) ||
+        throw(ArgumentError("the model has no block named `$name`" *
+                            (isempty(model.names) ? "" :
+                             "; it has $(quoted_list(model.names))")))
+    i = model.numbers[name]
+    available = ports(model.blocks[i])
+    j = findfirst(candidate -> candidate.name == Symbol(port), available)
     if j === nothing
-        if any(p -> p.name == Symbol(port), other_ports(m.blocks[i]))
-            throw(ArgumentError("`$path` is an $other_kind, but an $kind is needed here; " *
+        if any(candidate -> candidate.name == Symbol(port), otherPorts(model.blocks[i]))
+            throw(ArgumentError("`$path` is an $otherKind, but an $kind is needed here; " *
                                 "connections are written output => input"))
         end
-        names = [string(p.name) for p in available]
+        names = [string(candidate.name) for candidate in available]
         throw(ArgumentError("block `$name` has no $kind named `$port`; " *
                             (isempty(names) ? "it has no $(kind)s" :
                              "it has $(quoted_list(names))")))
@@ -236,10 +241,12 @@ function find_port(m::Model, path, ports, kind, other_ports, other_kind)
     return (i, j), available[j]
 end
 
-output_name(m::Model, (i, j)::PortIndex) = "$(m.names[i]).$(outports(m.blocks[i])[j].name)"
+function output_name(model::Model, (i, j)::PortIndex)
+    "$(model.names[i]).$(outports(model.blocks[i])[j].name)"
+end
 
 function quoted_list(names; limit = 10)
-    text = join(("`$n`" for n in Iterators.take(names, limit)), ", ")
+    text = join(("`$name`" for name in Iterators.take(names, limit)), ", ")
     extra = length(names) - limit
     return extra > 0 ? "$text and $extra more" : text
 end

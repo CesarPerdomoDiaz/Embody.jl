@@ -6,7 +6,7 @@ end
 function parse_signs(what, text, yes, no)
     !isempty(text) && all(in((yes, no)), text) || throw(ArgumentError(
         "$what needs one `$yes` or `$no` per input, such as \"$yes$no\"; got $(repr(text))"))
-    return Tuple(c == yes for c in text)
+    return Tuple(char == yes for char in text)
 end
 
 """
@@ -27,13 +27,13 @@ struct Sum{M, N} <: AbstractBlock
     end
 end
 
-inports(b::Sum) = numbered_ports(:in, map(_ -> b.size, b.plus))
-outports(b::Sum) = (Port(:out; size = b.size),)
+inports(block::Sum) = numbered_ports(:in, map(_ -> block.size, block.plus))
+outports(block::Sum) = (Port(:out; size = block.size),)
 
-function outputs!(y, b::Sum, x, z, u, t)
+function outputs!(y, block::Sum, x, z, u, t)
     fill!(y[1], 0)
-    for i in eachindex(b.plus)
-        if b.plus[i]
+    for i in eachindex(block.plus)
+        if block.plus[i]
             y[1] .+= u[i]
         else
             y[1] .-= u[i]
@@ -63,13 +63,13 @@ struct Product{M, N} <: AbstractBlock
     end
 end
 
-inports(b::Product) = numbered_ports(:in, map(_ -> b.size, b.multiply))
-outports(b::Product) = (Port(:out; size = b.size),)
+inports(block::Product) = numbered_ports(:in, map(_ -> block.size, block.multiply))
+outports(block::Product) = (Port(:out; size = block.size),)
 
-function outputs!(y, b::Product, x, z, u, t)
+function outputs!(y, block::Product, x, z, u, t)
     fill!(y[1], 1)
-    for i in eachindex(b.multiply)
-        if b.multiply[i]
+    for i in eachindex(block.multiply)
+        if block.multiply[i]
             y[1] .*= u[i]
         else
             y[1] ./= u[i]
@@ -94,18 +94,22 @@ struct Saturation{L <: Real, U <: Real, N} <: AbstractBlock
     function Saturation(lower::Real, upper::Real; size::Dims{N} = ()) where {N}
         lower <= upper || throw(ArgumentError(
             "the lower limit must not exceed the upper limit; got $lower and $upper"))
-        l, h = parameter(lower), parameter(upper)
-        return new{typeof(l), typeof(h), N}(l, h, size)
+        low, high = parameter(lower), parameter(upper)
+        return new{typeof(low), typeof(high), N}(low, high, size)
     end
 end
 
-inports(b::Saturation) = (Port(:in; size = b.size),)
-outports(b::Saturation) = (Port(:out; size = b.size),)
+inports(block::Saturation) = (Port(:in; size = block.size),)
+outports(block::Saturation) = (Port(:out; size = block.size),)
 
-outputs!(y, b::Saturation, x, z, u, t) = (y[1] .= clamp.(u[1], b.lower, b.upper); nothing)
+function outputs!(y, block::Saturation, x, z, u, t)
+    (y[1] .= clamp.(u[1], block.lower, block.upper); nothing)
+end
 
-condition_count(b::Saturation) = 2 * prod(b.size)
-conditions!(on, b::Saturation, x, z, u, t) = outside!(on, u[1], b.lower, b.upper)
+condition_count(block::Saturation) = 2 * prod(block.size)
+function conditions!(on, block::Saturation, x, z, u, t)
+    outside!(on, u[1], block.lower, block.upper)
+end
 
 # Whether each element is below or above its limits.
 function outside!(on, values, lower, upper)

@@ -36,116 +36,125 @@ struct BlockRunner{B <: AbstractBlock, Y, X, Z, U, C}
 end
 
 # A block that does not run keeps its last outputs, which stay in storage.
-function run_outputs!(r::BlockRunner, mode::Symbol)
-    if !r.gate.active
-        if is_reset_output(r.block) && !r.gate.on
-            fill!(view(r.signals, r.range), 0)
+function run_outputs!(runner::BlockRunner, mode::Symbol)
+    if !runner.gate.active
+        if is_reset_output(runner.block) && !runner.gate.on
+            fill!(view(runner.signals, runner.range), 0)
         elseif mode === :follow
-            copyto!(r.signals, first(r.range), r.kept, first(r.range), length(r.range))
-            change_outputs!(r)
+            copyto!(runner.signals, first(runner.range), runner.kept,
+                first(runner.range), length(runner.range))
+            change_outputs!(runner)
         end
         return nothing
     end
-    r.due[] || return nothing
-    compute_outputs!(r)
-    if mode === :decide && r.starting[]
-        start!(r.x, r.z, r.block, r.u, r.clock[])
-        compute_outputs!(r)
-        r.starting[], r.fresh[] = false, true
+    runner.due[] || return nothing
+    compute_outputs!(runner)
+    if mode === :decide && runner.starting[]
+        start!(runner.x, runner.z, runner.block, runner.u, runner.clock[])
+        compute_outputs!(runner)
+        runner.starting[], runner.fresh[] = false, true
     end
     return nothing
 end
 
-function compute_outputs!(r::BlockRunner)
-    outputs!(r.y, r.block, r.x, r.z, r.u, r.clock[])
-    change_outputs!(r)
+function compute_outputs!(runner::BlockRunner)
+    outputs!(runner.y, runner.block, runner.x, runner.z, runner.u, runner.clock[])
+    change_outputs!(runner)
 end
-function change_outputs!(r::BlockRunner)
-    for change in r.changes
-        change.before = r.signals[change.index]
-        r.signals[change.index] = change.replace ? change.value :
-                                  change.before + change.value
+function change_outputs!(runner::BlockRunner)
+    for change in runner.changes
+        change.before = runner.signals[change.index]
+        runner.signals[change.index] = change.replace ? change.value :
+                                       change.before + change.value
     end
     return nothing
 end
 
 # This runs before every block that the gate controls.
-function run_outputs!(r::BlockRunner{GateControl}, mode::Symbol)
+function run_outputs!(runner::BlockRunner{GateControl}, mode::Symbol)
     mode === :step && return nothing
-    g, outer, positive = r.block.gate, r.gate.active, r.u[1][] > 0
+    gate, outer, positive = runner.block.gate, runner.gate.active, runner.u[1][] > 0
     if mode === :follow
-        g.on = positive && !is_triggered(g)
-        g.active = outer && g.on
+        gate.on = positive && !is_triggered(gate)
+        gate.active = outer && gate.on
         return nothing
     end
-    was_active = g.active
-    if outer && is_triggered(g)
-        g.on = !g.first && positive != g.before &&
-               (g.runs === :either || g.runs === (positive ? :rising : :falling))
+    wasActive = gate.active
+    if outer && is_triggered(gate)
+        gate.on = !gate.first && positive != gate.before &&
+                  (gate.runs === :either || gate.runs === (positive ? :rising : :falling))
     elseif outer
         # States from an operating point are not reset when a run begins.
-        positive && !g.on && !g.first && g.resets_states && reset_members!(g)
-        g.on, g.first = positive, false
+        positive && !gate.on && !gate.first && gate.resetsStates && reset_members!(gate)
+        gate.on, gate.first = positive, false
     end
-    g.active = outer && g.on
-    if g.active && !was_active
-        time_off = r.clock[] - g.stopped
-        time_off > 0 && foreach(m -> resume_block!(m, time_off), g.members)
-    elseif was_active && !g.active
-        g.stopped = r.clock[]
+    gate.active = outer && gate.on
+    if gate.active && !wasActive
+        timeOff = runner.clock[] - gate.stopped
+        timeOff > 0 && foreach(member -> resume_block!(member, timeOff), gate.members)
+    elseif wasActive && !gate.active
+        gate.stopped = runner.clock[]
         # The solver may have tried values since the last time that counted.
         foreach(
-            m -> copyto!(
-                m.signals, first(m.range), m.kept, first(m.range), length(m.range)), g.members)
+            member -> copyto!(
+                member.signals, first(member.range), member.kept,
+                first(member.range), length(member.range)), gate.members)
     end
     return nothing
 end
 
-resume_block!(r::BlockRunner, time_off) = resume!(r.z, r.block, time_off)
+resume_block!(runner::BlockRunner, timeOff) = resume!(runner.z, runner.block, timeOff)
 
-reset_members!(g::Gate) = foreach(reset_block!, g.members)
-function reset_block!(r::BlockRunner)
-    copyto!(r.x, initial_continuous(r.block))
-    z = initial_discrete(r.block)
-    length(z) == length(r.z) || resize!(r.z, length(z))
-    copyto!(r.z, z)
-    r.starting[] = true
+reset_members!(gate::Gate) = foreach(reset_block!, gate.members)
+function reset_block!(runner::BlockRunner)
+    copyto!(runner.x, initial_continuous(runner.block))
+    z = initial_discrete(runner.block)
+    length(z) == length(runner.z) || resize!(runner.z, length(z))
+    copyto!(runner.z, z)
+    runner.starting[] = true
     return nothing
 end
-function reset_block!(r::BlockRunner{GateControl})
-    g = r.block.gate
-    g.on, g.active, g.first = false, false, true
-    reset_members!(g)
+function reset_block!(runner::BlockRunner{GateControl})
+    gate = runner.block.gate
+    gate.on, gate.active, gate.first = false, false, true
+    reset_members!(gate)
 end
 
-function run_derivatives!(r::BlockRunner)
-    (r.gate.active && derivatives!(r.dx, r.block, r.x, r.z, r.u, r.clock[]); nothing)
+function run_derivatives!(runner::BlockRunner)
+    (
+        runner.gate.active && derivatives!(
+            runner.dx, runner.block, runner.x, runner.z, runner.u, runner.clock[]);
+        nothing)
 end
 
 # Nothing happens in a block that does not run, nor when it starts.
-function run_conditions!(r::BlockRunner, was_on, mode)
-    r.gate.active || return (copyto!(r.on, was_on); nothing)
-    conditions!(r.on, r.block, r.x, r.z, r.u, r.clock[])
-    if mode === :decide && r.fresh[]
-        copyto!(was_on, r.on)
-        r.fresh[] = false
+function run_conditions!(runner::BlockRunner, wasOn, mode)
+    runner.gate.active || return (copyto!(runner.on, wasOn); nothing)
+    conditions!(runner.on, runner.block, runner.x, runner.z, runner.u, runner.clock[])
+    if mode === :decide && runner.fresh[]
+        copyto!(wasOn, runner.on)
+        runner.fresh[] = false
     end
     return nothing
 end
-function run_event!(r::BlockRunner, k)
-    (event!(r.x, r.block, k, r.on[k], r.z, r.u, r.clock[]); nothing)
+function run_event!(runner::BlockRunner, k)
+    (event!(runner.x, runner.block, k, runner.on[k], runner.z, runner.u, runner.clock[]);
+        nothing)
 end
-function run_trial!(r::BlockRunner, was_on)
-    (r.gate.active && trial_state!(r.x, r.block, was_on); nothing)
+function run_trial!(runner::BlockRunner, wasOn)
+    (runner.gate.active && trial_state!(runner.x, runner.block, wasOn); nothing)
 end
-function run_accept!(r::BlockRunner, t)
-    (r.every == 0 && r.gate.active && accept!(r.z, r.block, r.x, r.u, t); nothing)
+function run_accept!(runner::BlockRunner, t)
+    (
+        runner.every == 0 && runner.gate.active &&
+            accept!(runner.z, runner.block, runner.x, runner.u, t);
+        nothing)
 end
 
-function run_update!(r::BlockRunner)
-    r.every != 0 && r.due[] && r.gate.active || return nothing
-    update!(r.znext, r.block, r.x, r.z, r.u, r.clock[])
-    copyto!(r.z, r.znext)
+function run_update!(runner::BlockRunner)
+    runner.every != 0 && runner.due[] && runner.gate.active || return nothing
+    update!(runner.znext, runner.block, runner.x, runner.z, runner.u, runner.clock[])
+    copyto!(runner.z, runner.znext)
     return nothing
 end
 
@@ -163,100 +172,101 @@ struct CompiledModel
     dx::Vector{Float64}
     clock::Base.RefValue{Float64}
     slots::Dict{String, SignalSlot}    # "block.port" => storage
-    switch_times::Vector{Float64}     # sorted
+    switchTimes::Vector{Float64}     # sorted
     base::Rational{Int}               # seconds per tick
     multiples::Vector{Int}            # the different sample periods, in ticks
     on::Vector{Bool}                  # conditions of all blocks, as last evaluated
-    was_on::Vector{Bool}              # the same, after the last event
+    wasOn::Vector{Bool}              # the same, after the last event
     watchers::Vector{Tuple{BlockRunner, UnitRange{Int}}}   # blocks with conditions
-    largest_step::Float64
+    largestStep::Float64
     names::Vector{String}             # of the block of each runner
     owner::Vector{Int}                # the runner that computes each signal
     kept::Vector{Float64}             # all signals as last recorded
     controls::Vector{BlockRunner}     # those of the gates, outer ones first
-    usual_mode::Symbol                # see `BlockRunner`
+    usualMode::Symbol                # see `BlockRunner`
 end
 
 # `form` is applied to every block: `linear_form` when trimming or linearising.
-function compile(m::Model; form = identity)
-    check_model(m)
-    m, aliases = flatten(m)
+function compile(model::Model; form = identity)
+    check_model(model)
+    model, aliases = flatten(model)
     if form !== identity
-        m = copy(m)
-        map!(form, m.blocks, m.blocks)
+        model = copy(model)
+        map!(form, model.blocks, model.blocks)
     end
-    periods = unique(sample_time(b).period for b in m.blocks if sample_time(b) isa Periodic)
+    periods = unique(sample_time(block).period
+    for block in model.blocks if sample_time(block) isa Periodic)
     base, multiples = common_ticks(periods)
 
     # Assign storage for outputs and states, in the order blocks were added.
-    output_slots = Dict{PortIndex, SignalSlot}()
-    signal_count = 0
-    for (i, b) in enumerate(m.blocks), (j, p) in enumerate(outports(b))
+    outputSlots = Dict{PortIndex, SignalSlot}()
+    signalCount = 0
+    for (i, block) in enumerate(model.blocks), (j, port) in enumerate(outports(block))
 
-        output_slots[(i, j)] = SignalSlot(signal_count .+ (1:prod(p.size)), p.size)
-        signal_count += prod(p.size)
+        outputSlots[(i, j)] = SignalSlot(signalCount .+ (1:prod(port.size)), port.size)
+        signalCount += prod(port.size)
     end
-    signals = zeros(signal_count)
+    signals = zeros(signalCount)
 
     x = Float64[]
-    state_ranges = map(m.blocks) do b
-        first_state = length(x) + 1
-        append!(x, initial_continuous(b))
-        first_state:length(x)
+    stateRanges = map(model.blocks) do block
+        firstState = length(x) + 1
+        append!(x, initial_continuous(block))
+        firstState:length(x)
     end
     dx = zero(x)
     on = Bool[]
-    condition_ranges = map(m.blocks) do b
-        first_condition = length(on) + 1
-        append!(on, fill(false, condition_count(b)))
-        first_condition:length(on)
+    conditionRanges = map(model.blocks) do block
+        firstCondition = length(on) + 1
+        append!(on, fill(false, condition_count(block)))
+        firstCondition:length(on)
     end
     clock = Ref(0.0)
 
     runners = BlockRunner[]
     watchers = Tuple{BlockRunner, UnitRange{Int}}[]
-    order, owner = sorted_blocks(m), zeros(Int, signal_count)
+    order, owner = sorted_blocks(model), zeros(Int, signalCount)
     kept, always = zero(signals), always_on()
     for i in order
-        b, range = m.blocks[i], state_ranges[i]
-        y = ntuple(j -> port_view(signals, output_slots[(i, j)]), length(outports(b)))
-        u = ntuple(j -> port_view(signals, output_slots[m.sources[(i, j)]]), length(inports(b)))
-        rate, z = sample_time(b), copy(initial_discrete(b))
+        block, range = model.blocks[i], stateRanges[i]
+        y = ntuple(j -> port_view(signals, outputSlots[(i, j)]), length(outports(block)))
+        u = ntuple(j -> port_view(signals, outputSlots[model.sources[(i, j)]]), length(inports(block)))
+        rate, z = sample_time(block), copy(initial_discrete(block))
         every = rate isa Periodic ? multiples[findfirst(==(rate.period), periods)] :
                 rate isa Triggered ? -1 : 0
-        gate = haskey(m.gates, i) ? m.blocks[m.gates[i]].gate : always
-        ranges = [output_slots[(i, j)].range for j in eachindex(outports(b))]
+        gate = haskey(model.gates, i) ? model.blocks[model.gates[i]].gate : always
+        ranges = [outputSlots[(i, j)].range for j in eachindex(outports(block))]
         push!(runners,
-            BlockRunner(b, y, view(dx, range), view(x, range),
+            BlockRunner(block, y, view(dx, range), view(x, range),
                 z, copy(z), u, clock, every,
-                view(on, condition_ranges[i]), Ref(every <= 0), signals, SignalChange[], gate,
+                view(on, conditionRanges[i]), Ref(every <= 0), signals, SignalChange[], gate,
                 isempty(ranges) ? (1:0) : first(ranges[1]):last(ranges[end]), kept, Ref(true), Ref(false)))
         gate === always || push!(gate.members, runners[end])
-        foreach(j -> owner[output_slots[(i, j)].range] .= length(runners), eachindex(outports(b)))
-        isempty(condition_ranges[i]) || push!(watchers, (runners[end], condition_ranges[i]))
+        foreach(j -> owner[outputSlots[(i, j)].range] .= length(runners), eachindex(outports(block)))
+        isempty(conditionRanges[i]) || push!(watchers, (runners[end], conditionRanges[i]))
     end
 
     # An input is stored where its source is. If a block has an input and an
     # output of the same name, the output takes the name.
     slots = Dict{String, SignalSlot}()
-    for (i, b) in enumerate(m.blocks)
-        for (j, p) in enumerate(inports(b))
-            slots["$(m.names[i]).$(p.name)"] = output_slots[m.sources[(i, j)]]
+    for (i, block) in enumerate(model.blocks)
+        for (j, port) in enumerate(inports(block))
+            slots["$(model.names[i]).$(port.name)"] = outputSlots[model.sources[(i, j)]]
         end
-        for (j, p) in enumerate(outports(b))
-            slots["$(m.names[i]).$(p.name)"] = output_slots[(i, j)]
+        for (j, port) in enumerate(outports(block))
+            slots["$(model.names[i]).$(port.name)"] = outputSlots[(i, j)]
         end
     end
 
     for (name, source) in aliases
-        slots[name] = output_slots[source]
+        slots[name] = outputSlots[source]
     end
 
-    times = Float64[t for b in m.blocks for t in switch_times(b)]
+    times = Float64[t for block in model.blocks for t in switch_times(block)]
     return CompiledModel(
         runners, signals, x, dx, clock, slots, sort!(unique!(times)), base, multiples,
-        on, copy(on), watchers, minimum(largest_step, m.blocks; init = Inf),
-        m.names[order], owner, kept, filter(r -> r.block isa GateControl, runners),
+        on, copy(on), watchers, minimum(largest_step, model.blocks; init = Inf),
+        model.names[order], owner, kept, filter(runner -> runner.block isa GateControl, runners),
         form === identity ? :step : :follow)
 end
 
@@ -265,105 +275,107 @@ port_view(signals, range, ::Tuple{}) = view(signals, first(range))
 port_view(signals, range, ::Dims{1}) = view(signals, range)
 port_view(signals, range, size::Dims{2}) = reshape(view(signals, range), size)
 
-function evaluate_outputs!(c::CompiledModel, x, t, mode = c.usual_mode)
-    copyto!(c.x, x)
-    c.clock[] = t
-    for r in c.runners
-        run_outputs!(r, mode)
+function evaluate_outputs!(compiled::CompiledModel, x, t, mode = compiled.usualMode)
+    copyto!(compiled.x, x)
+    compiled.clock[] = t
+    for runner in compiled.runners
+        run_outputs!(runner, mode)
     end
     return nothing
 end
 
 # With `trying`, `x` is only a guess inside a step, made before any event is handled.
-function evaluate_derivatives!(dx, c::CompiledModel, x, t; trying = false)
-    evaluate_outputs!(c, x, t)
+function evaluate_derivatives!(dx, compiled::CompiledModel, x, t; trying = false)
+    evaluate_outputs!(compiled, x, t)
     if trying
-        for (r, range) in c.watchers
-            run_trial!(r, view(c.was_on, range))
+        for (runner, range) in compiled.watchers
+            run_trial!(runner, view(compiled.wasOn, range))
         end
     end
-    fill!(c.dx, 0)
-    foreach(run_derivatives!, c.runners)
-    copyto!(dx, c.dx)
+    fill!(compiled.dx, 0)
+    foreach(run_derivatives!, compiled.runners)
+    copyto!(dx, compiled.dx)
     return nothing
 end
 
 # Let blocks set their states from the first inputs. Needs all sampled blocks to be due.
-function start_states!(c::CompiledModel, t)
-    foreach(r -> r.block.gate.stopped = t, c.controls)
-    evaluate_outputs!(c, copy(c.x), t, :decide)
+function start_states!(compiled::CompiledModel, t)
+    foreach(runner -> runner.block.gate.stopped = t, compiled.controls)
+    evaluate_outputs!(compiled, copy(compiled.x), t, :decide)
 end
 
 # Remember the signals, so that a subsystem that stops can keep the last ones.
-function keep_signals!(c::CompiledModel)
-    (isempty(c.controls) || copyto!(c.kept, c.signals); nothing)
+function keep_signals!(compiled::CompiledModel)
+    (isempty(compiled.controls) || copyto!(compiled.kept, compiled.signals); nothing)
 end
 
 # Called when all is done at a moment when a gate may have changed. A triggered subsystem
 # ran just for this moment, so its blocks now get their next state, and it stops.
-function finish_moment!(c::CompiledModel)
-    any(r -> is_triggered(r.block.gate), c.controls) || return
-    foreach(r -> r.every < 0 && run_update!(r), c.runners)
-    for r in c.controls
-        g = r.block.gate
-        r.gate.active && ((g.before, g.first) = (r.u[1][] > 0, false))
+function finish_moment!(compiled::CompiledModel)
+    any(runner -> is_triggered(runner.block.gate), compiled.controls) || return
+    foreach(runner -> runner.every < 0 && run_update!(runner), compiled.runners)
+    for runner in compiled.controls
+        gate = runner.block.gate
+        runner.gate.active && ((gate.before, gate.first) = (runner.u[1][] > 0, false))
     end
-    for r in c.controls
-        g = r.block.gate
-        is_triggered(g) && (g.on = false)
-        was_active, g.active = g.active, r.gate.active && g.on
-        was_active && !g.active && (g.stopped = c.clock[])
+    for runner in compiled.controls
+        gate = runner.block.gate
+        is_triggered(gate) && (gate.on = false)
+        wasActive, gate.active = gate.active, runner.gate.active && gate.on
+        wasActive && !gate.active && (gate.stopped = compiled.clock[])
     end
 end
 
 # Change the elements of a signal from the next evaluation on. Returns the changes.
-function change_signal!(c::CompiledModel, slot::SignalSlot, values; replace)
+function change_signal!(compiled::CompiledModel, slot::SignalSlot, values; replace)
     return map(slot.range, values) do i, value
         change = SignalChange(i, value, replace, 0.0)
-        push!(c.runners[c.owner[i]].changes, change)
+        push!(compiled.runners[compiled.owner[i]].changes, change)
         change
     end
 end
 
-function find_signal(c::CompiledModel, name)
-    key = signal_key(c.slots, name)
+function find_signal(compiled::CompiledModel, name)
+    key = signal_key(compiled.slots, name)
     key === nothing && throw(ArgumentError(
-        "no signal named `$name`; the model has $(quoted_list(sort!(collect(keys(c.slots)))))"))
-    return c.slots[key]
+        "no signal named `$name`; the model has $(quoted_list(sort!(collect(keys(compiled.slots)))))"))
+    return compiled.slots[key]
 end
 
 # Evaluate the model and all conditions. Returns whether any has changed.
-function conditions_changed!(c::CompiledModel, x, t, mode = c.usual_mode)
-    evaluate_outputs!(c, x, t, mode)
-    return current_conditions(c, mode) != c.was_on
+function conditions_changed!(compiled::CompiledModel, x, t, mode = compiled.usualMode)
+    evaluate_outputs!(compiled, x, t, mode)
+    return current_conditions(compiled, mode) != compiled.wasOn
 end
 
 # All conditions, now. The model must have been evaluated.
-function current_conditions(c::CompiledModel, mode = c.usual_mode)
-    for (r, range) in c.watchers
-        run_conditions!(r, view(c.was_on, range), mode)
+function current_conditions(compiled::CompiledModel, mode = compiled.usualMode)
+    for (runner, range) in compiled.watchers
+        run_conditions!(runner, view(compiled.wasOn, range), mode)
     end
-    return c.on
+    return compiled.on
 end
 
 # Tell blocks about conditions that changed. Returns whether any did.
-function run_events!(c::CompiledModel)
-    for (r, range) in c.watchers, (k, i) in enumerate(range)
+function run_events!(compiled::CompiledModel)
+    for (runner, range) in compiled.watchers, (k, i) in enumerate(range)
 
-        c.on[i] == c.was_on[i] || run_event!(r, k)
+        compiled.on[i] == compiled.wasOn[i] || run_event!(runner, k)
     end
-    changed = c.on != c.was_on
-    copyto!(c.was_on, c.on)
+    changed = compiled.on != compiled.wasOn
+    copyto!(compiled.wasOn, compiled.on)
     return changed
 end
 
 # Choose which sampled blocks run at this tick, or none of them for `nothing`.
-function set_due!(c::CompiledModel, tick)
-    for r in c.runners
-        r.every > 0 && (r.due[] = tick !== nothing && tick % r.every == 0)
+function set_due!(compiled::CompiledModel, tick)
+    for runner in compiled.runners
+        runner.every > 0 && (runner.due[] = tick !== nothing && tick % runner.every == 0)
     end
 end
 
 # Give all due blocks their next state. They read only signals and their own state,
 # neither of which changes here, so the order of blocks does not matter.
-update_states!(c::CompiledModel) = foreach(r -> r.every > 0 && run_update!(r), c.runners)
+function update_states!(compiled::CompiledModel)
+    foreach(runner -> runner.every > 0 && run_update!(runner), compiled.runners)
+end

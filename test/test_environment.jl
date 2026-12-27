@@ -3,12 +3,13 @@ module EnvironmentTests
 using SimulationLink, Test
 
 function air(altitude; options...)
-    m = Model("t")
-    add!(m, "h", Constant(altitude))
-    add!(m, "a", Atmosphere(; options...))
-    connect!(m, "h.out" => "a.altitude")
-    r = simulate(m; stop = 1)
-    return [r["a.$n"][1] for n in ("density", "pressure", "temperature", "speed_of_sound")]
+    model = Model("t")
+    add!(model, "h", Constant(altitude))
+    add!(model, "a", Atmosphere(; options...))
+    connect!(model, "h.out" => "a.altitude")
+    result = simulate(model; stop = 1)
+    return [result["a.$name"][1]
+            for name in ("density", "pressure", "temperature", "speed_of_sound")]
 end
 
 @testset "atmosphere" begin

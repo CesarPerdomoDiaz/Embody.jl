@@ -1,7 +1,7 @@
 # Parameters are stored as floating point, and arrays are copied so that later
 # changes to the caller's array cannot alter the block.
-parameter(v::Real) = float(v)
-parameter(v::AbstractArray{<:Real}) = float.(v)
+parameter(value::Real) = float(value)
+parameter(value::AbstractArray{<:Real}) = float.(value)
 
 """
     Constant(value)
@@ -14,14 +14,14 @@ struct Constant{V} <: AbstractBlock
     value::V
 
     function Constant(value::Union{Real, AbstractArray{<:Real}})
-        v = parameter(value)
-        return new{typeof(v)}(v)
+        first = parameter(value)
+        return new{typeof(first)}(first)
     end
 end
 
-outports(b::Constant) = (Port(:out; size = size(b.value)),)
+outports(block::Constant) = (Port(:out; size = size(block.value)),)
 
-outputs!(y, b::Constant, x, z, u, t) = (y[1] .= b.value; nothing)
+outputs!(y, block::Constant, x, z, u, t) = (y[1] .= block.value; nothing)
 
 """
     Gain(k; size = ())
@@ -44,8 +44,8 @@ struct Gain{K, N} <: AbstractBlock
     outsize::Dims{N}
 
     function Gain(k::Real; size::Dims{N} = ()) where {N}
-        v = parameter(k)
-        return new{typeof(v), N}(v, size, size)
+        first = parameter(k)
+        return new{typeof(first), N}(first, size, size)
     end
 
     function Gain(k::AbstractMatrix{<:Real}; size::Dims{N} = (Base.size(k, 2),)) where {N}
@@ -53,21 +53,23 @@ struct Gain{K, N} <: AbstractBlock
         N in (1, 2) && size[1] == columns || throw(ArgumentError(
             "a $(describe_size((rows, columns))) gain cannot multiply a " *
             "$(describe_size(size)) input; the input needs $columns row(s)"))
-        v = parameter(k)
-        return new{typeof(v), N}(v, size, (rows, Base.tail(size)...))
+        first = parameter(k)
+        return new{typeof(first), N}(first, size, (rows, Base.tail(size)...))
     end
 end
 
-function Gain(::AbstractVector; kw...)
+function Gain(::AbstractVector; options...)
     throw(ArgumentError(
         "a gain must be a scalar or a matrix; to scale each element of a vector, use `Gain(Diagonal(k))`"))
 end
 
-inports(b::Gain) = (Port(:in; size = b.insize),)
-outports(b::Gain) = (Port(:out; size = b.outsize),)
+inports(block::Gain) = (Port(:in; size = block.insize),)
+outports(block::Gain) = (Port(:out; size = block.outsize),)
 
-outputs!(y, b::Gain{<:Real}, x, z, u, t) = (y[1] .= b.k .* u[1]; nothing)
-outputs!(y, b::Gain{<:AbstractMatrix}, x, z, u, t) = (mul!(y[1], b.k, u[1]); nothing)
+outputs!(y, block::Gain{<:Real}, x, z, u, t) = (y[1] .= block.k .* u[1]; nothing)
+function outputs!(y, block::Gain{<:AbstractMatrix}, x, z, u, t)
+    (mul!(y[1], block.k, u[1]); nothing)
+end
 
 """
     Integrator(x0 = 0.0; lower = -Inf, upper = Inf, reset = "none")
@@ -91,16 +93,16 @@ struct Integrator{V} <: AbstractBlock
 
     function Integrator(x0::Union{Real, AbstractArray{<:Real}} = 0.0; lower::Real = -Inf,
             upper::Real = Inf, reset::Union{Symbol, AbstractString} = "none")
-        v = parameter(x0)
-        check_limits(v, lower, upper)
-        return new{typeof(v)}(v, lower, upper, check_reset(reset))
+        first = parameter(x0)
+        check_limits(first, lower, upper)
+        return new{typeof(first)}(first, lower, upper, check_reset(reset))
     end
 end
 
 function check_limits(x0, lower, upper)
     lower < upper ||
         throw(ArgumentError("the lower limit must be below the upper limit; got $lower and $upper"))
-    all(v -> lower <= v <= upper, x0) || throw(ArgumentError(
+    all(value -> lower <= value <= upper, x0) || throw(ArgumentError(
         "the starting value must be within the limits, $lower to $upper"))
 end
 
@@ -110,28 +112,34 @@ function check_reset(reset)
     throw(ArgumentError("`reset` must be one of $(quoted_list(RESETS)); got `$reset`"))
 end
 
-limit_state!(x, b::Integrator) = (has_limits(b) && clamp!(x, b.lower, b.upper); nothing)
-has_limits(b::Integrator) = isfinite(b.lower) || isfinite(b.upper)
-has_reset(b) = b.reset !== :none
+function limit_state!(x, block::Integrator)
+    (has_limits(block) && clamp!(x, block.lower, block.upper); nothing)
+end
+has_limits(block::Integrator) = isfinite(block.lower) || isfinite(block.upper)
+has_reset(block) = block.reset !== :none
 # Whether a reset signal that has just become positive, or stopped, causes a reset.
-resets(b, positive) = b.reset === :either || b.reset === (positive ? :rising : :falling)
+function resets(block, positive)
+    block.reset === :either || block.reset === (positive ? :rising : :falling)
+end
 
-reset_ports(b) = has_reset(b) ? (Port(:reset),) : ()
-inports(b::Integrator) = (Port(:in; size = size(b.x0)), reset_ports(b)...)
-outports(b::Integrator) = (Port(:out; size = size(b.x0)),)
-feedthrough(b::Integrator) = map(_ -> false, inports(b))
-initial_continuous(b::Integrator) = [v for v in vec(collect(b.x0))]
+reset_ports(block) = has_reset(block) ? (Port(:reset),) : ()
+inports(block::Integrator) = (Port(:in; size = size(block.x0)), reset_ports(block)...)
+outports(block::Integrator) = (Port(:out; size = size(block.x0)),)
+feedthrough(block::Integrator) = map(_ -> false, inports(block))
+initial_continuous(block::Integrator) = [value for value in vec(collect(block.x0))]
 
-function outputs!(y, b::Integrator, x, z, u, t)
-    (has_limits(b) ? map!(v -> clamp(v, b.lower, b.upper), y[1], x) : copyto!(y[1], x);
+function outputs!(y, block::Integrator, x, z, u, t)
+    (
+        has_limits(block) ? map!(value -> clamp(value, block.lower, block.upper), y[1], x) :
+        copyto!(y[1], x);
         nothing)
 end
 
-function derivatives!(dx, b::Integrator, x, z, u, t)
+function derivatives!(dx, block::Integrator, x, z, u, t)
     copyto!(dx, u[1])
-    has_limits(b) || return nothing
+    has_limits(block) || return nothing
     for k in eachindex(x)
-        held(b, x[k], dx[k]) && (dx[k] = 0)
+        held(block, x[k], dx[k]) && (dx[k] = 0)
     end
     return nothing
 end
@@ -139,40 +147,42 @@ end
 # Whether the input pushes against a limit. `event!` puts the state exactly on the
 # limit. Beyond it, the solver is only trying a step, and must see the smooth motion to
 # find when the limit was reached.
-held(b::Integrator, x, rate) = x == b.upper && rate > 0 || x == b.lower && rate < 0
+function held(block::Integrator, x, rate)
+    x == block.upper && rate > 0 || x == block.lower && rate < 0
+end
 
 # So a step that is being tried and happens to land exactly on a limit must go just past it.
 # Otherwise the motion would seem to stop suddenly, and the solver would creep up to the limit.
-function trial_state!(x, b::Integrator, was_on)
-    has_limits(b) || return nothing
+function trial_state!(x, block::Integrator, wasOn)
+    has_limits(block) || return nothing
     for k in eachindex(x)
-        x[k] == b.lower && !was_on[3k - 2] && (x[k] = prevfloat(b.lower))
-        x[k] == b.upper && !was_on[3k - 1] && (x[k] = nextfloat(b.upper))
+        x[k] == block.lower && !wasOn[3k - 2] && (x[k] = prevfloat(block.lower))
+        x[k] == block.upper && !wasOn[3k - 1] && (x[k] = nextfloat(block.upper))
     end
     return nothing
 end
 
 # Conditions for each element: at its lower limit, at its upper limit, and held there.
 # Then the reset signal.
-limit_conditions(b::Integrator) = has_limits(b) ? 3 * length(b.x0) : 0
-condition_count(b::Integrator) = limit_conditions(b) + has_reset(b)
+limit_conditions(block::Integrator) = has_limits(block) ? 3 * length(block.x0) : 0
+condition_count(block::Integrator) = limit_conditions(block) + has_reset(block)
 
-function conditions!(on, b::Integrator, x, z, u, t)
-    if has_limits(b)
+function conditions!(on, block::Integrator, x, z, u, t)
+    if has_limits(block)
         for k in eachindex(x)
-            on[3k - 2], on[3k - 1], on[3k] = x[k] <= b.lower, x[k] >= b.upper,
-            held(b, x[k], u[1][k])
+            on[3k - 2], on[3k - 1], on[3k] = x[k] <= block.lower, x[k] >= block.upper,
+            held(block, x[k], u[1][k])
         end
     end
-    has_reset(b) && (on[end] = u[end][] > 0)
+    has_reset(block) && (on[end] = u[end][] > 0)
     return nothing
 end
 
-function event!(x, b::Integrator, k, on, z, u, t)
-    if k > limit_conditions(b)
-        resets(b, on) && copyto!(x, b.x0)
+function event!(x, block::Integrator, k, on, z, u, t)
+    if k > limit_conditions(block)
+        resets(block, on) && copyto!(x, block.x0)
     elseif on && k % 3 != 0      # land exactly on the limit
-        x[(k + 2) ÷ 3] = k % 3 == 1 ? b.lower : b.upper
+        x[(k + 2) ÷ 3] = k % 3 == 1 ? block.lower : block.upper
     end
     return nothing
 end
@@ -195,19 +205,19 @@ struct Step{V, W} <: AbstractBlock
         isfinite(time) || throw(ArgumentError("step time must be finite, got $time"))
         size(before) == size(after) || throw(ArgumentError(
             "`before` and `after` have different sizes, $(size(before)) and $(size(after))"))
-        v, w = parameter(before), parameter(after)
-        return new{typeof(v), typeof(w)}(time, v, w)
+        first, last = parameter(before), parameter(after)
+        return new{typeof(first), typeof(last)}(time, first, last)
     end
 end
 
-outports(b::Step) = (Port(:out; size = size(b.before)),)
-switch_times(b::Step) = (b.time,)
+outports(block::Step) = (Port(:out; size = size(block.before)),)
+switch_times(block::Step) = (block.time,)
 
-function outputs!(y, b::Step, x, z, u, t)
-    if t < b.time
-        y[1] .= b.before
+function outputs!(y, block::Step, x, z, u, t)
+    if t < block.time
+        y[1] .= block.before
     else
-        y[1] .= b.after
+        y[1] .= block.after
     end
     return nothing
 end
@@ -247,8 +257,8 @@ end
 
 outports(::Sine) = (Port(:out),)
 
-function outputs!(y, b::Sine, x, z, u, t)
-    y[1][] = b.amplitude * sin(b.frequency * t + b.phase) + b.bias
+function outputs!(y, block::Sine, x, z, u, t)
+    y[1][] = block.amplitude * sin(block.frequency * t + block.phase) + block.bias
     return nothing
 end
 
@@ -282,16 +292,17 @@ struct Scope{S <: Tuple} <: AbstractBlock
         return new{typeof(sizes)}(sizes, layout, names)
     end
 end
-function Scope(n::Integer; size::Dims = (), options...)
-    n >= 1 || throw(ArgumentError("a scope needs at least one input"))
-    return Scope(ntuple(_ -> size, n)...; options...)
+function Scope(count::Integer; size::Dims = (), options...)
+    count >= 1 || throw(ArgumentError("a scope needs at least one input"))
+    return Scope(ntuple(_ -> size, count)...; options...)
 end
 Scope(; size::Dims = (), options...) = Scope(size; options...)
 
 const LAYOUTS = ["overlay", "separate"]
 
-function inports(b::Scope)
-    length(b.sizes) == 1 ? (Port(:in; size = only(b.sizes)),) : numbered_ports(:in, b.sizes)
+function inports(block::Scope)
+    length(block.sizes) == 1 ? (Port(:in; size = only(block.sizes)),) :
+    numbered_ports(:in, block.sizes)
 end
 
 """
@@ -314,4 +325,4 @@ struct ToWorkspace{N} <: AbstractBlock
     end
 end
 
-inports(b::ToWorkspace) = (Port(:in; size = b.size),)
+inports(block::ToWorkspace) = (Port(:in; size = block.size),)

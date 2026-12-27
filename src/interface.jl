@@ -39,8 +39,8 @@ struct Port{N}
 end
 
 describe_size(::Tuple{}) = "scalar"
-describe_size(s::Dims{1}) = "$(s[1])-element vector"
-describe_size(s::Dims) = "$(join(s, '×')) matrix"
+describe_size(dims::Dims{1}) = "$(dims[1])-element vector"
+describe_size(dims::Dims) = "$(join(dims, '×')) matrix"
 
 abstract type SampleTime end
 
@@ -87,7 +87,7 @@ outports(::AbstractBlock) = ()
 For each input, whether any output depends on it immediately. `outputs!` must not
 read an input marked `false`. The default, `true` for all, is always safe.
 """
-feedthrough(b::AbstractBlock) = map(_ -> true, inports(b))
+feedthrough(block::AbstractBlock) = map(_ -> true, inports(block))
 
 "When a block runs: [`Continuous`](@ref), [`Periodic`](@ref) or [`Triggered`](@ref)."
 sample_time(::AbstractBlock) = Continuous()
@@ -175,7 +175,7 @@ accept!(z, ::AbstractBlock, x, u, t) = nothing
 Called when the enabled [`Subsystem`](@ref) around a block runs again, after `time_off` seconds. A
 block that remembers times must move them on by that much, as if no time had passed.
 """
-resume!(z, ::AbstractBlock, time_off) = nothing
+resume!(z, ::AbstractBlock, timeOff) = nothing
 
 """
     linear_form(block)
@@ -183,7 +183,7 @@ resume!(z, ::AbstractBlock, time_off) = nothing
 The block to use in place of this one when a model is trimmed or linearised. Blocks
 that depend on the past need one without that memory.
 """
-linear_form(b::AbstractBlock) = b
+linear_form(block::AbstractBlock) = block
 
 """
     keep_state(block, x, z, y, u)
@@ -198,23 +198,23 @@ keep_state(::AbstractBlock, x, z, y, u) = copy(x), copy(z)
 
 The opposite of `keep_state`, for a run that begins at time `t`.
 """
-function restore_state!(x, z, ::AbstractBlock, saved_x, saved_z, t)
-    copyto!(x, saved_x)
-    copyto!(z, saved_z)
+function restore_state!(x, z, ::AbstractBlock, savedX, savedZ, t)
+    copyto!(x, savedX)
+    copyto!(z, savedZ)
     return nothing
 end
 
 """
 How many of the discrete states mean something to a user. Any others come after them.
 """
-main_states(b::AbstractBlock) = length(initial_discrete(b))
+main_states(block::AbstractBlock) = length(initial_discrete(block))
 
 "Move states to the nearest ones allowed, such as within the limits of an integrator."
 limit_state!(x, ::AbstractBlock) = nothing
 
 # Change a state that the solver is only trying, where it would look like an event that
-# has not been handled yet. `was_on` has the block's conditions after the last event.
-trial_state!(x, ::AbstractBlock, was_on) = nothing
+# has not been handled yet. `wasOn` has the block's conditions after the last event.
+trial_state!(x, ::AbstractBlock, wasOn) = nothing
 
 # ---- The world outside the model ----
 

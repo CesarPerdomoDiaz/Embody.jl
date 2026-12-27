@@ -1,5 +1,4 @@
 // The "Trim and linearise" window. Its choices are part of the model, as `analysis`.
-import { call } from "./api.js";
 import { byId, html, toast } from "./dom.js";
 import { allBlocks, app, ask, edit, settled } from "./model.js";
 import { responsePlots } from "./responses.js";

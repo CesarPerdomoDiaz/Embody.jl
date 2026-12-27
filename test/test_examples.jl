@@ -8,59 +8,71 @@ const SCRIPTS = filter(endswith(".jl"), readdir(FOLDER))
 
 const CHECKS = Dict(
     "01_first_model.jl" =>
-        e -> isapprox(e.out["speed"][end], 24; rtol = 0.001) &&
-             e.again["speed"] == e.out["speed"],
+        example -> isapprox(example.out["speed"][end], 24; rtol = 0.001) &&
+                   example.again["speed"] == example.out["speed"],
     "02_plot_and_measure.jl" =>
-        e -> isapprox(e.strongest, 1 / pi; rtol = 0.1) &&
-             isapprox(e.info.overshoot, 100exp(-pi * 0.1 / sqrt(0.99)); rtol = 0.1),
+        example -> isapprox(example.strongest, 1 / pi; rtol = 0.1) &&
+                   isapprox(example.info.overshoot, 100exp(-pi * 0.1 / sqrt(0.99)); rtol = 0.1),
     "03_solvers.jl" =>
-        e -> length(e.stiff.time) < 500 &&
-             all(r -> isapprox(r["y"][end], e.exact; atol = 1e-4), (
-            e.usual, e.stiff, e.fixed)),
+        example -> length(example.stiff.time) < 500 &&
+                   all(result -> isapprox(result["y"][end], example.exact; atol = 1e-4),
+            (
+                example.usual, example.stiff, example.fixed)),
     "04_trim.jl" =>
-        e -> isapprox(e.op["thrust"], e.by_hand; rtol = 1e-6) &&
-             isapprox(e.out["speed"][end], 60; atol = 1e-4),
+        example -> isapprox(example.trimPoint["thrust"], example.byHand; rtol = 1e-6) &&
+                   isapprox(example.out["speed"][end], 60; atol = 1e-4),
     "05_linearise.jl" =>
-        e -> isapprox(prod(e.down.poles), 9.81; rtol = 1e-4) &&
-             isapprox(prod(e.up.poles), -9.81; rtol = 1e-4) &&
-             isapprox(e.to_rate.C, [1 0]; atol = 1e-6),
+        example -> isapprox(prod(example.hanging.poles), 9.81; rtol = 1e-4) &&
+                   isapprox(prod(example.upright.poles), -9.81; rtol = 1e-4) &&
+                   isapprox(example.toRate.C, [1 0]; atol = 1e-6),
     "06_bode.jl" =>
-        e -> isapprox(e.phase_margin, margin_by_hand(); atol = 0.1) && isnan(e.gain_margin),
+        example -> isapprox(example.phaseMargin, margin_by_hand(); atol = 0.1) &&
+                   isnan(example.gainMargin),
     "07_step_response.jl" =>
-        e -> isapprox(maximum(e.s.response), 1 + exp(-pi * 1 / sqrt(1.5)); atol = 1e-3),
+        example -> isapprox(
+            maximum(example.response.response), 1 +
+                                                exp(-pi * 1 / sqrt(1.5)); atol = 1e-3),
     "08_pid_control.jl" =>
-        e -> maximum(e.good["temperature"]) < 66 < 80 < maximum(e.bad["temperature"]) &&
-             isapprox(e.good["temperature"][end], 60; atol = 0.1),
+        example -> maximum(example.good["temperature"]) < 66 < 80 <
+                   maximum(example.bad["temperature"]) &&
+                   isapprox(example.good["temperature"][end], 60; atol = 0.1),
     "09_sampled_control.jl" =>
-        e -> isapprox(e.out["speed"][end], 100; atol = 0.1) &&
-             e.changes("smooth.out") <= 40 < 100 < e.changes("pid.out"),
+        example -> isapprox(example.out["speed"][end], 100; atol = 0.1) &&
+                   example.changes("smooth.out") <= 40 < 100 < example.changes("pid.out"),
     "10_own_calculations.jl" =>
-        e -> isapprox(e.out.time[e.k], 15; atol = 0.1) &&
-             isapprox(maximum(e.out["L"]), 0.5 * e.air_density(2000) * 60^2 * 16 * 1.5; rtol = 0.01),
-    "11_subsystems_and_tags.jl" => e -> isapprox(e.out["y"][end], 1; atol = 0.02),
+        example -> isapprox(example.out.time[example.k], 15; atol = 0.1) &&
+                   isapprox(
+            maximum(example.out["L"]), 0.5 * example.air_density(2000) * 60^2 * 16 *
+                                       1.5; rtol = 0.01),
+    "11_subsystems_and_tags.jl" =>
+        example -> isapprox(example.out["y"][end], 1; atol = 0.02),
     "12_enabled_and_triggered.jl" =>
-        e -> isapprox(e.out["total"][end], 2; atol = 1e-5) &&
-             isapprox(e.out["last_start"][end], 2.5; atol = 1e-5),
+        example -> isapprox(example.out["total"][end], 2; atol = 1e-5) &&
+                   isapprox(example.out["last_start"][end], 2.5; atol = 1e-5),
     "13_reusable_model.jl" =>
-        e -> isapprox(e.out["a"][end], 1 - exp(-4); atol = 1e-5) &&
-             isapprox(e.out["b"][end], 1 - exp(-1); atol = 1e-5),
+        example -> isapprox(example.out["a"][end], 1 - exp(-4); atol = 1e-5) &&
+                   isapprox(example.out["b"][end], 1 - exp(-1); atol = 1e-5),
     "14_input_data.jl" =>
-        e -> isapprox(e.calm["pitch_rate"][findlast(<=(4), e.calm.time)], 0.02 * 10 / 9; atol = 3e-3) &&
-             e.out["pitch_rate"] != e.calm["pitch_rate"],
-    "15_new_block.jl" => e -> isapprox(e.period, 2pi * sqrt(1 / 9.81); rtol = 0.002),
+        example -> isapprox(
+            example.calm["pitch_rate"][findlast(<=(4), example.calm.time)], 0.02 * 10 /
+                                                                            9; atol = 3e-3) &&
+                   example.out["pitch_rate"] != example.calm["pitch_rate"],
+    "15_new_block.jl" =>
+        example -> isapprox(example.period, 2pi * sqrt(1 / 9.81); rtol = 0.002),
     "16_parameter_study.jl" =>
-        e -> length(e.study) == 4 &&
-             all(((_, r),) -> isapprox(r["motor.out"][end], 10; rtol = 0.02), e.study),
+        example -> length(example.study) == 4 &&
+                   all(((_, result),) -> isapprox(result["motor.out"][end], 10; rtol = 0.02), example.study),
     "17_generate_c.jl" =>
-        e -> occursin("#include <math.h>", e.source) &&
-             occursin("use a DiscreteIntegrator", e.reason),
-    "18_sil_test.jl" => e -> e.r.passed,
+        example -> occursin("#include <math.h>", example.source) &&
+                   occursin("use a DiscreteIntegrator", example.reason),
+    "18_sil_test.jl" => example -> example.result.passed,
     "19_stop_and_continue.jl" =>
-        e -> isapprox(e.joined["level"][end], e.at_once["level"][end]; atol = 1e-6),
+        example -> isapprox(example.joined["level"][end], example.atOnce["level"][end]; atol = 1e-6),
     "20_expressions_and_air.jl" =>
-        e -> isapprox(e.out["speed"][end], fall_by_hand(e.out["altitude"][end]); rtol = 0.03) &&
-             e.fastest > 1.4 * e.out["speed"][end],
-    "21_real_time.jl" => e -> isapprox(e.out["level"][end], 1; atol = 0.1))
+        example -> isapprox(example.out["speed"][end],
+            fall_by_hand(example.out["altitude"][end]); rtol = 0.03) &&
+                   example.fastest > 1.4 * example.out["speed"][end],
+    "21_real_time.jl" => example -> isapprox(example.out["level"][end], 1; atol = 0.1))
 
 # The speed at which the drag equals the weight.
 fall_by_hand(altitude) = sqrt(2 * 80 * 9.80 / (1.225 * exp(-altitude / 9500) * 0.7))
@@ -81,8 +93,8 @@ has_compiler() =
     try
         SimulationLink.find_c_compiler()
         true
-    catch e
-        e isa ArgumentError || rethrow()
+    catch err
+        err isa ArgumentError || rethrow()
         false
     end
 
@@ -106,7 +118,7 @@ list = read(joinpath(FOLDER, "README.md"), String)
     @test Base.invokelatest(CHECKS[name], example)
     # The plot that it opens at the Julia prompt, but without a window.
     code = Meta.parseall(read(path, String)).args
-    for command in filter(e -> Meta.isexpr(e, :&&) && e.args[1] == :(isinteractive()), code)
+    for command in filter(err -> Meta.isexpr(err, :&&) && err.args[1] == :(isinteractive()), code)
         call = command.args[2]
         push!(call.args, Expr(:kw, :window, false))
         session = Core.eval(example, call)

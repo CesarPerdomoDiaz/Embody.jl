@@ -17,48 +17,50 @@ function SpecEntry(kind, name, size, value)
 end
 
 const VALUE_NAMES = Dict(:state => :x, :input => :u, :output => :y)
-function spec_field(e::SpecEntry, name)
-    kind = getfield(e, :kind)
+function spec_field(entry::SpecEntry, name)
+    kind = getfield(entry, :kind)
     fields = (; VALUE_NAMES[kind] => :value, known = :known, min = :lower,
         max = :upper, (kind === :state ? (; steady = :steady) : (;))...)
-    haskey(fields, name) && return getfield(e, fields[name])
+    haskey(fields, name) && return getfield(entry, fields[name])
     throw(ArgumentError("a$(kind === :state ? "" : "n") $kind has no `$name`; it has $(quoted_list(keys(fields)))"))
 end
-function Base.getproperty(e::SpecEntry, name::Symbol)
-    name === :name && return getfield(e, :name)
-    values, size = spec_field(e, name), getfield(e, :size)
+function Base.getproperty(entry::SpecEntry, name::Symbol)
+    name === :name && return getfield(entry, :name)
+    values, size = spec_field(entry, name), getfield(entry, :size)
     return size == () ? only(values) : reshape(values, size)
 end
-function Base.setproperty!(e::SpecEntry, name::Symbol, value)
-    values, title = spec_field(e, name), getfield(e, :name)
+function Base.setproperty!(entry::SpecEntry, name::Symbol, value)
+    values, title = spec_field(entry, name), getfield(entry, :name)
     kind = eltype(values) === Bool ? Bool : Real
-    all(v -> v isa kind, value) ||
+    all(item -> item isa kind, value) ||
         throw(ArgumentError("`$title`: `$name` must be $(kind === Bool ? "true or false" : "a number"); got $value"))
-    any(v -> isnan(v), value) && throw(ArgumentError("`$title`: `$name` cannot be NaN"))
+    any(item -> isnan(item), value) &&
+        throw(ArgumentError("`$title`: `$name` cannot be NaN"))
     value isa Union{Real, AbstractArray} &&
     (length(value) == 1 || length(value) == length(values)) || throw(ArgumentError(
         "`$title`: `$name` must be one value, or $(length(values)); got $(length(value))"))
     values .= value isa Real ? value : length(value) == 1 ? only(value) : vec(value)
     return value
 end
-function Base.propertynames(e::SpecEntry)
-    (:name, VALUE_NAMES[getfield(e, :kind)], :known, :min, :max,
-        (getfield(e, :kind) === :state ? (:steady,) : ())...)
+function Base.propertynames(entry::SpecEntry)
+    (:name, VALUE_NAMES[getfield(entry, :kind)], :known, :min, :max,
+        (getfield(entry, :kind) === :state ? (:steady,) : ())...)
 end
 
 # A list that takes numbers, or names as in `spec.inputs["elevator"]`.
 struct SpecList <: AbstractVector{SpecEntry}
     entries::Vector{SpecEntry}
 end
-Base.size(l::SpecList) = size(l.entries)
-Base.getindex(l::SpecList, k::Int) = l.entries[k]
-Base.keys(l::SpecList, ::Type{String}) = [e.name for e in l.entries]
-function Base.getindex(l::SpecList, name::AbstractString)
-    k = findfirst(e -> e.name == name, l.entries)
+Base.size(list::SpecList) = size(list.entries)
+Base.getindex(list::SpecList, k::Int) = list.entries[k]
+Base.keys(list::SpecList, ::Type{String}) = [entry.name for entry in list.entries]
+function Base.getindex(list::SpecList, name::AbstractString)
+    k = findfirst(entry -> entry.name == name, list.entries)
     k === nothing &&
-        throw(ArgumentError(isempty(l.entries) ? "there is no `$name`: this list is empty" :
-                            "there is no `$name` here; there is $(quoted_list([e.name for e in l.entries]))"))
-    return l.entries[k]
+        throw(ArgumentError(isempty(list.entries) ?
+                            "there is no `$name`: this list is empty" :
+                            "there is no `$name` here; there is $(quoted_list([entry.name for entry in list.entries]))"))
+    return list.entries[k]
 end
 
 # Made by `operspec`.
@@ -76,7 +78,7 @@ What [`findop`](@ref) must find: a specification to fill in, like `operspec` in 
 lists every state, `Inport` and `Outport`.
 
 ```julia
-spec = operspec(m)
+spec = operspec(model)
 spec.states["aircraft/altitude"].steady = false  # may change
 spec.states["aircraft/pitch_rate"].x = 0         # x: value, or first guess
 spec.states["aircraft/pitch_rate"].known = true  # must keep that value
@@ -84,7 +86,7 @@ spec.inputs["throttle"].min = 0                  # limits, also `max`
 spec.inputs["elevator"].u = -0.05                # u: value, or first guess
 spec.outputs["speed"].y = 60                     # y: value wanted
 spec.outputs["speed"].known = true
-op = findop(m, spec)
+op = findop(model, spec)
 ```
 
 At first, states must be steady, nothing is `known`, and there are no limits. An output
@@ -94,27 +96,30 @@ value for all elements, or a vector. Lists also take numbers: `spec.inputs[1]`.
 `guess` is an [`OperatingPoint`](@ref) to take first guesses from. `time` is when to read
 sources such as a `Step`. Use [`addoutputspec!`](@ref) to restrict other signals.
 """
-function operspec(m::Model; time::Real = 0.0, guess = nothing)
-    c = compile(m; form = linear_form)
-    guess === nothing || restore_point!(c, guess, time; saved = true)
-    set_due!(c, 0)
-    evaluate_outputs!(c, copy(c.x), Float64(time))
-    runners = Dict(zip(c.names, c.runners))
+function operspec(model::Model; time::Real = 0.0, guess = nothing)
+    compiled = compile(model; form = linear_form)
+    guess === nothing || restore_point!(compiled, guess, time; saved = true)
+    set_due!(compiled, 0)
+    evaluate_outputs!(compiled, copy(compiled.x), Float64(time))
+    runners = Dict(zip(compiled.names, compiled.runners))
     states = SpecEntry[]
-    for name in flatten(m)[1].names         # in the order of the model, not of execution
+    for name in flatten(model)[1].names         # in the order of the model, not of execution
         value = main_values(runners[name])
         isempty(value) || push!(states, SpecEntry(
             :state, name, length(value) == 1 ? () :
                           (length(value),), value))
     end
-    ports(kind, port, type) = SpecList([SpecEntry(kind, name, c.slots["$name.$port"].size,
-                                            c.signals[c.slots["$name.$port"].range])
-                                        for (name, b) in zip(m.names, m.blocks)
-                                        if b isa type])
+    ports(kind, port, type) = SpecList([SpecEntry(
+                                            kind, name, compiled.slots["$name.$port"].size,
+                                            compiled.signals[compiled.slots["$name.$port"].range])
+                                        for (name, block) in zip(model.names, model.blocks)
+                                        if block isa type])
     return OperSpec(time, SpecList(states), ports(:input, "out", Inport), ports(:output, "in", Outport))
 end
 
-main_values(r::BlockRunner) = [r.x; r.every > 0 ? r.z[1:main_states(r.block)] : Float64[]]
+function main_values(runner::BlockRunner)
+    [runner.x; runner.every > 0 ? runner.z[1:main_states(runner.block)] : Float64[]]
+end
 
 """
     addoutputspec!(spec, model, signal)
@@ -122,63 +127,63 @@ main_values(r::BlockRunner) = [r.x; r.every > 0 ? r.z[1:main_states(r.block)] : 
 Add any signal of the model, such as `"aircraft/lift.out"`, to `spec.outputs`, so that it can
 be given a value or limits. Returns the new entry.
 """
-function addoutputspec!(spec::OperSpec, m::Model, signal::AbstractString)
-    any(e -> e.name == signal, spec.outputs) &&
+function addoutputspec!(spec::OperSpec, model::Model, signal::AbstractString)
+    any(entry -> entry.name == signal, spec.outputs) &&
         throw(ArgumentError("`$signal` is already in the outputs"))
-    c = compile(m; form = linear_form)
-    slot = find_signal(c, signal)
-    set_due!(c, 0)
-    evaluate_outputs!(c, copy(c.x), spec.time)
-    push!(spec.outputs.entries, SpecEntry(:output, String(signal), slot.size, c.signals[slot.range]))
+    compiled = compile(model; form = linear_form)
+    slot = find_signal(compiled, signal)
+    set_due!(compiled, 0)
+    evaluate_outputs!(compiled, copy(compiled.x), spec.time)
+    push!(spec.outputs.entries, SpecEntry(:output, String(signal), slot.size, compiled.signals[slot.range]))
     return last(spec.outputs)
 end
 
-function limits_text(e::SpecEntry, k)
-    known, lower, upper = getfield(e, :known)[k], getfield(e, :lower)[k],
-    getfield(e, :upper)[k]
-    known && return "= " * neat(getfield(e, :value)[k])
+function limits_text(entry::SpecEntry, k)
+    known, lower, upper = getfield(entry, :known)[k], getfield(entry, :lower)[k],
+    getfield(entry, :upper)[k]
+    known && return "= " * neat(getfield(entry, :value)[k])
     return lower == -Inf && upper == Inf ? "" :
            lower == -Inf ? "at most $(neat(upper))" :
            upper == Inf ? "at least $(neat(lower))" : "$(neat(lower)) to $(neat(upper))"
 end
 
-function labels(e::SpecEntry)
-    getfield(e, :size) == () ? [e.name] :
-    ["$(e.name)[$(join(Tuple(k), ", "))]"
-     for k in vec(CartesianIndices(getfield(e, :size)))]
+function labels(entry::SpecEntry)
+    getfield(entry, :size) == () ? [entry.name] :
+    ["$(entry.name)[$(join(Tuple(k), ", "))]"
+     for k in vec(CartesianIndices(getfield(entry, :size)))]
 end
 
 # What an element must meet, such as `0 to 3000, steady`.
-function requirement(e::SpecEntry, k)
-    state = getfield(e, :kind) !== :state ? "" :
-            getfield(e, :steady)[k] ? "steady" : "may change"
-    return join(filter(!isempty, [limits_text(e, k), state]), ", ")
+function requirement(entry::SpecEntry, k)
+    state = getfield(entry, :kind) !== :state ? "" :
+            getfield(entry, :steady)[k] ? "steady" : "may change"
+    return join(filter(!isempty, [limits_text(entry, k), state]), ", ")
 end
 
-function Base.show(io::IO, ::MIME"text/plain", s::OperSpec)
-    lines = ["Requirements for an operating point at $(neat(s.time)) s"]
-    for (title, list, value) in (("State", s.states, "x"), ("Input", s.inputs, "u"),
-        ("Output", s.outputs, "y"))
-        rows = [[label, neat(getfield(e, :value)[k]), requirement(e, k)]
-                for e in list for (k, label) in enumerate(labels(e))]
+function Base.show(io::IO, ::MIME"text/plain", spec::OperSpec)
+    lines = ["Requirements for an operating point at $(neat(spec.time)) s"]
+    for (title, list, value) in (("State", spec.states, "x"), ("Input", spec.inputs, "u"),
+        ("Output", spec.outputs, "y"))
+        rows = [[label, neat(getfield(entry, :value)[k]), requirement(entry, k)]
+                for entry in list for (k, label) in enumerate(labels(entry))]
         isempty(rows) || append!(
             lines, ["", table_lines([title, value, "Required"], rows; right = 2:2)...])
     end
     print_lines(io, lines)
 end
-function Base.show(io::IO, s::OperSpec)
-    print(io, "OperSpec(", length(s.states), " states, ",
-        length(s.inputs), " inputs, ", length(s.outputs), " outputs)")
+function Base.show(io::IO, spec::OperSpec)
+    print(io, "OperSpec(", length(spec.states), " states, ",
+        length(spec.inputs), " inputs, ", length(spec.outputs), " outputs)")
 end
-function Base.show(io::IO, e::SpecEntry)
-    print(io, getfield(e, :kind), " ", e.name, "(",
-        join(("$k = $(getproperty(e, k))" for k in propertynames(e)[2:end]), ", "), ")")
+function Base.show(io::IO, entry::SpecEntry)
+    print(io, getfield(entry, :kind), " ", entry.name, "(",
+        join(("$k = $(getproperty(entry, k))" for k in propertynames(entry)[2:end]), ", "), ")")
 end
-Base.show(io::IO, ::MIME"text/plain", e::SpecEntry) = show(io, e)
-function Base.show(io::IO, ::MIME"text/plain", l::SpecList)
-    (print(io, length(l), " entries"); foreach(e -> print(io, "\n  ", e), l))
+Base.show(io::IO, ::MIME"text/plain", entry::SpecEntry) = show(io, entry)
+function Base.show(io::IO, ::MIME"text/plain", list::SpecList)
+    (print(io, length(list), " entries"); foreach(entry -> print(io, "\n  ", entry), list))
 end
-Base.copy(s::OperSpec) = deepcopy(s)
+Base.copy(spec::OperSpec) = deepcopy(spec)
 
 """
     findop(model, spec)
@@ -192,102 +197,108 @@ warning and the closest point, with `op.converged` false. The search looks near
 the first guesses, so better ones help.
 
 ```julia
-op = findop(m, spec)
+op = findop(model, spec)
 op["elevator"]                      # the value of an input, output or other signal
-sys = linearise(m, op)
-simulate(m; from = op, stop = 10)
+sys = linearise(model, op)
+simulate(model; from = op, stop = 10)
 ```
 """
-findop(m::Model, time::Real; options...) = operating_point(m; time, options...)
+findop(model::Model, time::Real; options...) = operating_point(model; time, options...)
 
-function findop(m::Model, spec::OperSpec)
-    c = compile(m; form = linear_form)
-    time, nx = spec.time, length(c.x)
-    set_due!(c, 0)
-    evaluate_outputs!(c, copy(c.x), time)
+function findop(model::Model, spec::OperSpec)
+    compiled = compile(model; form = linear_form)
+    time, stateCount = spec.time, length(compiled.x)
+    set_due!(compiled, 0)
+    evaluate_outputs!(compiled, copy(compiled.x), time)
 
     # Where each number of the specification goes in the list that the search works on.
-    start = [c.x; sampled_states(c)]
+    start = [compiled.x; sampled_states(compiled)]
     fixed, lower, upper = falses(length(start)), fill(-Inf, length(start)),
     fill(Inf, length(start))
     steady = trues(length(start))
-    places = state_places(c)
+    places = state_places(compiled)
     different(name) = throw(ArgumentError("the specification does not fit `$name`; make a new one with `operspec` after changing the model"))
-    issetequal([e.name for e in spec.states], keys(places)) ||
-        different(first(symdiff([e.name for e in spec.states], keys(places))))
-    for e in spec.states
-        at = places[e.name]
-        length(at) == length(getfield(e, :value)) || different(e.name)
-        start[at], fixed[at], steady[at] = getfield(e, :value), getfield(e, :known),
-        getfield(e, :steady)
-        lower[at], upper[at] = getfield(e, :lower), getfield(e, :upper)
+    issetequal([entry.name for entry in spec.states], keys(places)) ||
+        different(first(symdiff([entry.name for entry in spec.states], keys(places))))
+    for entry in spec.states
+        at = places[entry.name]
+        length(at) == length(getfield(entry, :value)) || different(entry.name)
+        start[at], fixed[at], steady[at] = getfield(entry, :value), getfield(entry, :known),
+        getfield(entry, :steady)
+        lower[at], upper[at] = getfield(entry, :lower), getfield(entry, :upper)
     end
     free = Tuple{String, SignalSlot}[]
-    for e in spec.inputs
-        slot = get(m.numbers, e.name, 0) > 0 && m.blocks[m.numbers[e.name]] isa Inport ?
-               c.slots["$(e.name).out"] : different(e.name)
-        slot.size == getfield(e, :size) || different(e.name)
-        push!(free, ("$(e.name).out", slot))
-        append!(start, getfield(e, :value))
-        append!(fixed, getfield(e, :known))
-        append!(lower, getfield(e, :lower))
-        append!(upper, getfield(e, :upper))
+    for entry in spec.inputs
+        slot = get(model.numbers, entry.name, 0) > 0 &&
+               model.blocks[model.numbers[entry.name]] isa Inport ?
+               compiled.slots["$(entry.name).out"] : different(entry.name)
+        slot.size == getfield(entry, :size) || different(entry.name)
+        push!(free, ("$(entry.name).out", slot))
+        append!(start, getfield(entry, :value))
+        append!(fixed, getfield(entry, :known))
+        append!(lower, getfield(entry, :lower))
+        append!(upper, getfield(entry, :upper))
     end
-    for e in [spec.states; spec.inputs; spec.outputs], k in eachindex(getfield(e, :value))
+    for entry in [spec.states; spec.inputs; spec.outputs],
+        k in eachindex(getfield(entry, :value))
 
-        getfield(e, :lower)[k] <= getfield(e, :upper)[k] ||
-            throw(ArgumentError("`$(e.name)`: `min` is above `max`"))
-        getfield(e, :known)[k] && !isfinite(getfield(e, :value)[k]) &&
-            throw(ArgumentError("`$(e.name)`: a known value must be finite"))
+        getfield(entry, :lower)[k] <= getfield(entry, :upper)[k] ||
+            throw(ArgumentError("`$(entry.name)`: `min` is above `max`"))
+        getfield(entry, :known)[k] && !isfinite(getfield(entry, :value)[k]) &&
+            throw(ArgumentError("`$(entry.name)`: a known value must be finite"))
     end
-    wanted = map(collect(spec.outputs)) do e
-        slot = find_signal(c, e.name)
-        slot.size == getfield(e, :size) || different(e.name)
-        value, known = getfield(e, :value), getfield(e, :known)
-        Wanted(e.name, slot, ifelse.(known, value, getfield(e, :lower)),
-            ifelse.(known, value, getfield(e, :upper)))
+    wanted = map(collect(spec.outputs)) do entry
+        slot = find_signal(compiled, entry.name)
+        slot.size == getfield(entry, :size) || different(entry.name)
+        value, known = getfield(entry, :value), getfield(entry, :known)
+        Wanted(entry.name, slot, ifelse.(known, value, getfield(entry, :lower)),
+            ifelse.(known, value, getfield(entry, :upper)))
     end
 
-    v, problems = solve_point(c, time, free, wanted, start; steady, fixed, lower, upper)
-    states, offsets = finish_point(c, time, free, v)
-    after = next_sampled_states(c) .- sampled_states(c)
+    trial, problems = solve_point(
+        compiled, time, free, wanted, start; steady, fixed, lower, upper)
+    states, offsets = finish_point(compiled, time, free, trial)
+    after = next_sampled_states(compiled) .- sampled_states(compiled)
     # Far smaller than what `solve_point` accepts, so only what rounding left.
     function rate(i, value)
-        change, unit = i <= nx ? (c.dx[i], "/s") : (after[i - nx], "/sample")
+        change, unit = i <= stateCount ? (compiled.dx[i], "/s") :
+                       (after[i - stateCount], "/sample")
         iszero(change) && return "0"
         return abs(change) < 1e-8 * max(1, abs(value)) ? "≈ 0" : "$(neat(change)) $unit"
     end
-    signal(e, port) = c.signals[find_signal(c, port === nothing ? e.name :
-                                               "$(e.name).$port").range]
+    signal(entry, port) = compiled.signals[find_signal(
+        compiled, port === nothing ? entry.name :
+                  "$(entry.name).$port").range]
     function rows(list, port)
-        [[label, found_value(signal(e, port)[k]), requirement(e, k)]
-         for e in list for (k, label) in enumerate(labels(e))]
+        [[label, found_value(signal(entry, port)[k]), requirement(entry, k)]
+         for entry in list for (k, label) in enumerate(labels(entry))]
     end
-    state_rows = [[label, found_value(v[place]), requirement(e, k), rate(place, v[place])]
-                  for e in spec.states
-                  for (k, (label, place)) in enumerate(zip(labels(e), places[e.name]))]
+    stateRows = [[label, found_value(trial[place]),
+                     requirement(entry, k), rate(place, trial[place])]
+                 for entry in spec.states
+                 for (k, (label, place)) in enumerate(zip(labels(entry), places[entry.name]))]
     lines = [isempty(problems) ? "Every requirement is met." :
              "NOT every requirement is met: $(join(problems, ", ")).";]
     for table in (
-        table_lines(["State", "x", "Required", "Change"], state_rows; right = [2, 4]),
+        table_lines(["State", "x", "Required", "Change"], stateRows; right = [2, 4]),
         table_lines(["Input", "u", "Required"], rows(spec.inputs, "out"); right = 2:2),
         table_lines(["Output", "y", "Required"], rows(spec.outputs, nothing); right = 2:2))
         isempty(table) || append!(lines, ["", table...])
     end
     isempty(problems) ||
         @warn "findop could not meet every requirement: $(join(problems, ", "))"
-    return make_point(c, time, states, first.(free), offsets;
+    return make_point(compiled, time, states, first.(free), offsets;
         converged = isempty(problems), report = join(lines, "\n"))
 end
 
 # Block => the places of its states in the list [continuous states; sampled states].
-function state_places(c)
-    places, from = Dict{String, Vector{Int}}(), length(c.x)
-    for (name, r) in zip(c.names, c.runners)
-        at = isempty(r.x) ? Int[] : collect(parentindices(r.x)[1])
-        if r.every > 0
-            append!(at, from .+ (1:main_states(r.block)))
-            from += length(r.z)
+function state_places(compiled)
+    places, from = Dict{String, Vector{Int}}(), length(compiled.x)
+    for (name, runner) in zip(compiled.names, compiled.runners)
+        at = isempty(runner.x) ? Int[] : collect(parentindices(runner.x)[1])
+        if runner.every > 0
+            append!(at, from .+ (1:main_states(runner.block)))
+            from += length(runner.z)
         end
         isempty(at) || (places[name] = at)
     end

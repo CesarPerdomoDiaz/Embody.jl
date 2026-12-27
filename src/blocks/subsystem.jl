@@ -27,8 +27,8 @@ struct Outport{N} <: AbstractBlock
     Outport(; size::Dims{N} = ()) where {N} = new{N}(size)
 end
 
-outports(b::Inport) = (Port(:out; size = b.size),)
-inports(b::Outport) = (Port(:in; size = b.size),)
+outports(block::Inport) = (Port(:out; size = block.size),)
+inports(block::Outport) = (Port(:in; size = block.size),)
 outputs!(y, ::Inport, x, z, u, t) = (fill!(y[1], 0); nothing)     # only in the top diagram
 
 """
@@ -46,7 +46,7 @@ add!(inner, "command", Outport())
 connect!(inner, "error.out" => "gain.in")
 connect!(inner, "gain.out" => "command.in")
 
-add!(m, "controller", inner)           # with ports controller.error and controller.command
+add!(model, "controller", inner)           # with ports controller.error and controller.command
 ```
 
 The model is copied, so later changes to it have no effect. To use a model in several
@@ -66,8 +66,8 @@ run only some of the time:
 Until a subsystem first runs, its outputs are 0.
 
 ```julia
-add!(m, "hold", inner; runs = "enabled", states = "reset")
-connect!(m, "engaged.out" => "hold.enable")
+add!(model, "hold", inner; runs = "enabled", states = "reset")
+connect!(model, "engaged.out" => "hold.enable")
 ```
 """
 struct Subsystem{M} <: AbstractBlock      # M is always Model, which is defined later
@@ -85,33 +85,33 @@ struct Subsystem{M} <: AbstractBlock      # M is always Model, which is defined 
             string(value) in options ||
                 throw(ArgumentError("`$what` must be one of $(quoted_list(options)); got `$value`"))
         end
-        b = new{typeof(model)}(
+        block = new{typeof(model)}(
             model, string(runs), string(states), string(outputs), file, variables)
-        port = control_port(b)
+        port = control_port(block)
         isempty(port) ||
-            !any(i -> model.names[i] == string(only(port).name), inner_ports(b, Inport)) ||
+            !any(i -> model.names[i] == string(only(port).name), inner_ports(block, Inport)) ||
             throw(ArgumentError(
                 "the subsystem has an Inport named `$(only(port).name)`, which is the name of the port that makes it run; rename the Inport"))
-        return b
+        return block
     end
 end
 
 const RUNS = ["always", "enabled", "rising", "falling", "either"]
 const HELD = ["held", "reset"]
 
-function control_port(b::Subsystem)
-    b.runs == "always" ? () : (Port(b.runs == "enabled" ? :enable : :trigger),)
+function control_port(block::Subsystem)
+    block.runs == "always" ? () : (Port(block.runs == "enabled" ? :enable : :trigger),)
 end
-function inner_ports(b::Subsystem, kind)
-    [i for (i, inner) in enumerate(b.model.blocks) if inner isa kind]
+function inner_ports(block::Subsystem, kind)
+    [i for (i, inner) in enumerate(block.model.blocks) if inner isa kind]
 end
-function inports(b::Subsystem)
+function inports(block::Subsystem)
     (
-        Tuple(Port(Symbol(b.model.names[i]); size = b.model.blocks[i].size)
-        for i in inner_ports(b, Inport))...,
-        control_port(b)...)
+        Tuple(Port(Symbol(block.model.names[i]); size = block.model.blocks[i].size)
+        for i in inner_ports(block, Inport))...,
+        control_port(block)...)
 end
-function outports(b::Subsystem)
-    Tuple(Port(Symbol(b.model.names[i]); size = b.model.blocks[i].size)
-    for i in inner_ports(b, Outport))
+function outports(block::Subsystem)
+    Tuple(Port(Symbol(block.model.names[i]); size = block.model.blocks[i].size)
+    for i in inner_ports(block, Outport))
 end

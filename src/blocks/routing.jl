@@ -1,5 +1,5 @@
 function check_part_sizes(what, sizes)
-    !isempty(sizes) && all(s -> length(s) <= 1, sizes) || throw(ArgumentError(
+    !isempty(sizes) && all(size -> length(size) <= 1, sizes) || throw(ArgumentError(
         "$what needs at least one part, and each must be a scalar or a vector"))
     return sizes
 end
@@ -19,10 +19,10 @@ struct Mux{S <: Tuple} <: AbstractBlock
     Mux(sizes::Dims...) = new{typeof(sizes)}(check_part_sizes("Mux", sizes))
 end
 
-Mux(n::Integer) = Mux(ntuple(_ -> (), n)...)
+Mux(count::Integer) = Mux(ntuple(_ -> (), count)...)
 
-inports(b::Mux) = numbered_ports(:in, b.sizes)
-outports(b::Mux) = (Port(:out; size = (sum(prod, b.sizes),)),)
+inports(block::Mux) = numbered_ports(:in, block.sizes)
+outports(block::Mux) = (Port(:out; size = (sum(prod, block.sizes),)),)
 
 outputs!(y, ::Mux, x, z, u, t) = join_parts!(y[1], 1, u)
 
@@ -49,10 +49,10 @@ struct Demux{S <: Tuple} <: AbstractBlock
     Demux(sizes::Dims...) = new{typeof(sizes)}(check_part_sizes("Demux", sizes))
 end
 
-Demux(n::Integer) = Demux(ntuple(_ -> (), n)...)
+Demux(count::Integer) = Demux(ntuple(_ -> (), count)...)
 
-inports(b::Demux) = (Port(:in; size = (sum(prod, b.sizes),)),)
-outports(b::Demux) = numbered_ports(:out, b.sizes)
+inports(block::Demux) = (Port(:in; size = (sum(prod, block.sizes),)),)
+outports(block::Demux) = numbered_ports(:out, block.sizes)
 
 outputs!(y, ::Demux, x, z, u, t) = split_parts!(y, 1, u[1])
 

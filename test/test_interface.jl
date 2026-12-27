@@ -19,7 +19,7 @@ struct Reader <: AbstractBlock
 end
 SimulationLink.inports(::Reader) = (Port(:in),)
 SimulationLink.outports(::Reader) = (Port(:out),)
-SimulationLink.feedthrough(b::Reader) = b.ft
+SimulationLink.feedthrough(block::Reader) = block.ft
 SimulationLink.outputs!(y, ::Reader, x, z, u, t) = (y[1][] = u[1][]; nothing)
 
 struct PeriodicWithState <: AbstractBlock end
@@ -40,8 +40,8 @@ SimulationLink.outputs!(y, ::Delay, x, z, u, t) = (y[1][] = z[1]; nothing)
 SimulationLink.update!(znext, ::Delay, x, z, u, t) = (znext[1] = u[1][]; nothing)
 
 @testset "Port" begin
-    p = Port(:omega; size = (3,), unit = "rad/s", frame = "body")
-    @test (p.name, p.size, p.unit, p.frame) == (:omega, (3,), "rad/s", "body")
+    port = Port(:omega; size = (3,), unit = "rad/s", frame = "body")
+    @test (port.name, port.size, port.unit, port.frame) == (:omega, (3,), "rad/s", "body")
     @test Port(:a).size == ()
     @test_throws ArgumentError Port(:a; size = (0,))
     @test_throws ArgumentError Port(:a; size = (2, 2, 2))
@@ -57,12 +57,12 @@ end
 end
 
 @testset "defaults" begin
-    b = Empty()
-    @test inports(b) == outports(b) == feedthrough(b) == ()
-    @test sample_time(b) === Continuous()
-    @test isempty(initial_continuous(b)) && isempty(initial_discrete(b))
+    block = Empty()
+    @test inports(block) == outports(block) == feedthrough(block) == ()
+    @test sample_time(block) === Continuous()
+    @test isempty(initial_continuous(block)) && isempty(initial_discrete(block))
     znext = [0.0]
-    update!(znext, b, Float64[], [5.0], (), 0.0)
+    update!(znext, block, Float64[], [5.0], (), 0.0)
     @test znext == [5.0]
 end
 

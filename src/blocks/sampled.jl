@@ -15,9 +15,9 @@ struct ZeroOrderHold{N} <: AbstractBlock
     end
 end
 
-inports(b::ZeroOrderHold) = (Port(:in; size = b.size),)
-outports(b::ZeroOrderHold) = (Port(:out; size = b.size),)
-sample_time(b::ZeroOrderHold) = b.rate
+inports(block::ZeroOrderHold) = (Port(:in; size = block.size),)
+outports(block::ZeroOrderHold) = (Port(:out; size = block.size),)
+sample_time(block::ZeroOrderHold) = block.rate
 outputs!(y, ::ZeroOrderHold, x, z, u, t) = (copyto!(y[1], u[1]); nothing)
 
 """
@@ -37,16 +37,16 @@ struct UnitDelay{R <: SampleTime, V} <: AbstractBlock
     x0::V
 
     function UnitDelay(period::Real; x0::Union{Real, AbstractArray{<:Real}} = 0.0)
-        rate, v = periodic_or_triggered(period), parameter(x0)
-        return new{typeof(rate), typeof(v)}(rate, v)
+        rate, value = periodic_or_triggered(period), parameter(x0)
+        return new{typeof(rate), typeof(value)}(rate, value)
     end
 end
 
-inports(b::UnitDelay) = (Port(:in; size = size(b.x0)),)
-outports(b::UnitDelay) = (Port(:out; size = size(b.x0)),)
+inports(block::UnitDelay) = (Port(:in; size = size(block.x0)),)
+outports(block::UnitDelay) = (Port(:out; size = size(block.x0)),)
 feedthrough(::UnitDelay) = (false,)
-sample_time(b::UnitDelay) = b.rate
-initial_discrete(b::UnitDelay) = [v for v in vec(collect(b.x0))]
+sample_time(block::UnitDelay) = block.rate
+initial_discrete(block::UnitDelay) = [value for value in vec(collect(block.x0))]
 
 outputs!(y, ::UnitDelay, x, z, u, t) = (copyto!(y[1], z); nothing)
 update!(znext, ::UnitDelay, x, z, u, t) = (copyto!(znext, u[1]); nothing)
@@ -78,49 +78,53 @@ struct DiscreteIntegrator{V} <: AbstractBlock
             reset::Union{Symbol, AbstractString} = "none")
         method in METHODS ||
             throw(ArgumentError("unknown method `$method`; use one of $(quoted_list(METHODS))"))
-        rate, v = Periodic(period), parameter(x0)
-        check_limits(v, lower, upper)
+        rate, value = Periodic(period), parameter(x0)
+        check_limits(value, lower, upper)
         T = Float64(rate.period)
         before, now = method == "forward" ? (T, 0.0) :
                       method == "backward" ? (0.0, T) : (T / 2, T / 2)
-        return new{typeof(v)}(
-            rate, v, before, now, method, lower, upper, check_reset(reset))
+        return new{typeof(value)}(
+            rate, value, before, now, method, lower, upper, check_reset(reset))
     end
 end
 
 const METHODS = ["forward", "backward", "trapezoidal"]
 
-inports(b::DiscreteIntegrator) = (Port(:in; size = size(b.x0)), reset_ports(b)...)
-outports(b::DiscreteIntegrator) = (Port(:out; size = size(b.x0)),)
-feedthrough(b::DiscreteIntegrator) = (b.now != 0, map(_ -> true, reset_ports(b))...)
-sample_time(b::DiscreteIntegrator) = b.rate
+function inports(block::DiscreteIntegrator)
+    (Port(:in; size = size(block.x0)), reset_ports(block)...)
+end
+outports(block::DiscreteIntegrator) = (Port(:out; size = size(block.x0)),)
+function feedthrough(block::DiscreteIntegrator)
+    (block.now != 0, map(_ -> true, reset_ports(block))...)
+end
+sample_time(block::DiscreteIntegrator) = block.rate
 # State: the total so far, then whether the reset signal was positive (-1 if unknown).
-main_states(b::DiscreteIntegrator) = length(b.x0)       # the last one is for the reset
-function initial_discrete(b::DiscreteIntegrator)
-    [vec(collect(Float64, b.x0 isa Real ? [b.x0] : b.x0)); -1.0]
+main_states(block::DiscreteIntegrator) = length(block.x0)       # the last one is for the reset
+function initial_discrete(block::DiscreteIntegrator)
+    [vec(collect(Float64, block.x0 isa Real ? [block.x0] : block.x0)); -1.0]
 end
 
-function output_element(b::DiscreteIntegrator, z, u, k)
-    positive = has_reset(b) && u[2][] > 0
-    restarting = has_reset(b) && z[end] >= 0 && positive != (z[end] > 0) &&
-                 resets(b, positive)
-    restarting && return float(b.x0[k])
-    total = b.now == 0 ? z[k] : z[k] + b.now * u[1][k]
-    return clamp(total, b.lower, b.upper)
+function output_element(block::DiscreteIntegrator, z, u, k)
+    positive = has_reset(block) && u[2][] > 0
+    restarting = has_reset(block) && z[end] >= 0 && positive != (z[end] > 0) &&
+                 resets(block, positive)
+    restarting && return float(block.x0[k])
+    total = block.now == 0 ? z[k] : z[k] + block.now * u[1][k]
+    return clamp(total, block.lower, block.upper)
 end
 
-function outputs!(y, b::DiscreteIntegrator, x, z, u, t)
-    for k in 1:length(b.x0)
-        y[1][k] = output_element(b, z, u, k)
+function outputs!(y, block::DiscreteIntegrator, x, z, u, t)
+    for k in 1:length(block.x0)
+        y[1][k] = output_element(block, z, u, k)
     end
     return nothing
 end
 
-function update!(znext, b::DiscreteIntegrator, x, z, u, t)
-    for k in 1:length(b.x0)
-        znext[k] = clamp(output_element(b, z, u, k) + b.before * u[1][k], b.lower, b.upper)
+function update!(znext, block::DiscreteIntegrator, x, z, u, t)
+    for k in 1:length(block.x0)
+        znext[k] = clamp(output_element(block, z, u, k) + block.before * u[1][k], block.lower, block.upper)
     end
-    znext[end] = has_reset(b) && u[2][] > 0
+    znext[end] = has_reset(block) && u[2][] > 0
     return nothing
 end
 
@@ -166,13 +170,15 @@ end
 # The continuous blocks compute "rate of change = A x + B u". Here the same sum is the
 # next state.
 const DiscreteSystem = Union{DiscreteTransferFunction, DiscreteStateSpace}
-inports(b::DiscreteSystem) = inports(b.system)
-outports(b::DiscreteSystem) = outports(b.system)
-feedthrough(b::DiscreteSystem) = feedthrough(b.system)
-sample_time(b::DiscreteSystem) = b.rate
-initial_discrete(b::DiscreteSystem) = initial_continuous(b.system)
-outputs!(y, b::DiscreteSystem, x, z, u, t) = outputs!(y, b.system, z, x, u, t)
-update!(znext, b::DiscreteSystem, x, z, u, t) = derivatives!(znext, b.system, z, x, u, t)
+inports(block::DiscreteSystem) = inports(block.system)
+outports(block::DiscreteSystem) = outports(block.system)
+feedthrough(block::DiscreteSystem) = feedthrough(block.system)
+sample_time(block::DiscreteSystem) = block.rate
+initial_discrete(block::DiscreteSystem) = initial_continuous(block.system)
+outputs!(y, block::DiscreteSystem, x, z, u, t) = outputs!(y, block.system, z, x, u, t)
+function update!(znext, block::DiscreteSystem, x, z, u, t)
+    derivatives!(znext, block.system, z, x, u, t)
+end
 
 """
     LowPassFilter(cutoff; size = ())
@@ -198,22 +204,22 @@ struct LowPassFilter{R <: SampleTime, N} <: AbstractBlock
     end
 end
 
-inports(b::LowPassFilter) = (Port(:in; size = b.size),)
-outports(b::LowPassFilter) = (Port(:out; size = b.size),)
+inports(block::LowPassFilter) = (Port(:in; size = block.size),)
+outports(block::LowPassFilter) = (Port(:out; size = block.size),)
 feedthrough(::LowPassFilter) = (false,)
-sample_time(b::LowPassFilter) = b.rate
-initial_continuous(b::LowPassFilter{Continuous}) = zeros(prod(b.size))
-initial_discrete(b::LowPassFilter{Periodic}) = zeros(prod(b.size))
+sample_time(block::LowPassFilter) = block.rate
+initial_continuous(block::LowPassFilter{Continuous}) = zeros(prod(block.size))
+initial_discrete(block::LowPassFilter{Periodic}) = zeros(prod(block.size))
 outputs!(y, ::LowPassFilter{Continuous}, x, z, u, t) = (copyto!(y[1], x); nothing)
 outputs!(y, ::LowPassFilter{Periodic}, x, z, u, t) = (copyto!(y[1], z); nothing)
 
-function derivatives!(dx, b::LowPassFilter{Continuous}, x, z, u, t)
+function derivatives!(dx, block::LowPassFilter{Continuous}, x, z, u, t)
     for k in eachindex(x)
-        dx[k] = b.cutoff * (u[1][k] - x[k])
+        dx[k] = block.cutoff * (u[1][k] - x[k])
     end
 end
-function update!(znext, b::LowPassFilter{Periodic}, x, z, u, t)
-    share = -expm1(-b.cutoff * Float64(b.rate.period))
+function update!(znext, block::LowPassFilter{Periodic}, x, z, u, t)
+    share = -expm1(-block.cutoff * Float64(block.rate.period))
     for k in eachindex(z)
         znext[k] = z[k] + share * (u[1][k] - z[k])
     end

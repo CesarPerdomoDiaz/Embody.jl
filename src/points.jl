@@ -48,14 +48,14 @@ feedback with loop gain `L` they give `-L` and `-L / (1 + L)`.
 Points can also be marked in the editor by right-clicking a wire. See [`setlinio!`](@ref).
 """
 linio(signal::AbstractString, type::AbstractString = "input") = LinearPoint(signal, type)
-function Base.show(io::IO, p::LinearPoint)
-    print(io, "linio(", repr(p.signal), ", ", repr(p.type), ")")
+function Base.show(io::IO, point::LinearPoint)
+    print(io, "linio(", repr(point.signal), ", ", repr(point.type), ")")
 end
 function Base.show(io::IO, ::MIME"text/plain", points::Vector{LinearPoint})
     isempty(points) && return print(io, "No linear analysis points")
     print_lines(io,
         ["Linear analysis points"; "";
-         table_lines(["Signal", "Type"], [[p.signal, p.type] for p in points])])
+         table_lines(["Signal", "Type"], [[point.signal, point.type] for point in points])])
 end
 
 # The full name of a signal, when its port was left out: `out`, else `in`, else the only one.

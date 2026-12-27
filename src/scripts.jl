@@ -4,13 +4,14 @@
 function read_model(path, parameters, workspace)
     doc, place = read_document(path), place_of_file(path)
     variables = (; (Symbol(name) => value for (name, value) in pairs(parameters))...)
-    m, problems = build_model(doc; variables, workspace, place)
+    model, problems = build_model(doc; variables, workspace, place)
     isempty(problems) || throw(ArgumentError(
-        "cannot use $(repr(path)):" * join("\n  - " * describe(p) for p in problems)))
+        "cannot use $(repr(path)):" *
+        join("\n  - " * describe(problem) for problem in problems)))
     for (name, value) in pairs(variables)
         get!(doc, "variables", Dict{String, Any}())[string(name)] = plain(value)
     end
-    return m, doc
+    return model, doc
 end
 
 """
@@ -33,15 +34,15 @@ out["speed"]
 ```
 """
 function simulate(path::AbstractString; parameters = (;), workspace::Union{Nothing, Module} = Main, options...)
-    m, doc = read_model(path, parameters, workspace)
+    model, doc = read_model(path, parameters, workspace)
     settings = get(doc, "simulation", Dict{String, Any}())
     stop = get(options, :stop, get(settings, "stop", 10.0))
     solver = any(key -> haskey(options, key), (:step, :method, :maxstep)) ? (;) :
              solver_options(settings, stop -
                                       get(options, :start, start_of(get(options, :from, nothing))))
     from = !haskey(options, :from) && get(settings, "from", nothing) == "trim" ?
-           (; from = trim_document(m, doc, workspace)) : (;)
-    return simulate(m; stop, solver..., from..., options...)
+           (; from = trim_document(model, doc, workspace)) : (;)
+    return simulate(model; stop, solver..., from..., options...)
 end
 
 "The same as [`simulate`](@ref), by its Simulink name."

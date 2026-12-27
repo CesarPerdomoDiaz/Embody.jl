@@ -4,32 +4,32 @@
 
 using SimulationLink
 
-m = Model("pendulum")
-add!(m, "torque", Inport())
-add!(m, "acceleration", Formula("-9.81 * sin(a) - 0.5 * w + u"; inputs = "a, w, u"))
-add!(m, "rate", Integrator())
-add!(m, "angle", Integrator())
-add!(m, "y", Outport())
-connect!(m, "angle.out" => "acceleration.a")
-connect!(m, "rate.out" => "acceleration.w")
-connect!(m, "torque.out" => "acceleration.u")
-connect!(m, "acceleration.out" => "rate.in")
-connect!(m, "rate.out" => "angle.in")
-connect!(m, "angle.out" => "y.in")
+model = Model("pendulum")
+add!(model, "torque", Inport())
+add!(model, "acceleration", Formula("-9.81 * sin(a) - 0.5 * w + u"; inputs = "a, w, u"))
+add!(model, "rate", Integrator())
+add!(model, "angle", Integrator())
+add!(model, "y", Outport())
+connect!(model, "angle.out" => "acceleration.a")
+connect!(model, "rate.out" => "acceleration.w")
+connect!(model, "torque.out" => "acceleration.u")
+connect!(model, "acceleration.out" => "rate.in")
+connect!(model, "rate.out" => "angle.in")
+connect!(model, "angle.out" => "y.in")
 
 function at_angle(angle)
-    spec = operspec(m)
+    spec = operspec(model)
     spec.outputs["y"].y = angle
     spec.outputs["y"].known = true
-    return linearise(m, findop(m, spec))                # from every Inport to every Outport
+    return linearise(model, findop(model, spec))                # from every Inport to every Outport
 end
 
-down, up = at_angle(0), at_angle(pi)
+hanging, upright = at_angle(0), at_angle(pi)
 println("The pendulum hanging down\n")
-display(down)
+display(hanging)
 println("\nThe pendulum standing up\n")
-display(up)
+display(upright)
 
 # Choose other points with linear analysis points, here from the torque to the rate:
-to_rate = linearise(m, [linio("torque", "input"), linio("rate", "output")])
-println("\nFrom the torque to the rate, C = ", to_rate.C)
+toRate = linearise(model, [linio("torque", "input"), linio("rate", "output")])
+println("\nFrom the torque to the rate, C = ", toRate.C)

@@ -5,13 +5,13 @@ using SimulationLink: inports, outports, compile, evaluate_outputs!
 
 # The output of a block for constant inputs.
 function result(b, inputs...; out = String(outports(b)[1].name))
-    m = Model("t")
-    add!(m, "b", b)
-    for (p, v) in zip(inports(b), inputs)
-        add!(m, "c_$(p.name)", Constant(v))
-        connect!(m, "c_$(p.name).out" => "b.$(p.name)")
+    model = Model("t")
+    add!(model, "b", b)
+    for (port, v) in zip(inports(b), inputs)
+        add!(model, "c_$(port.name)", Constant(v))
+        connect!(model, "c_$(port.name).out" => "b.$(port.name)")
     end
-    r = simulate(m; stop = 1)["b.$out"]
+    r = simulate(model; stop = 1)["b.$out"]
     return ndims(r) == 1 ? r[end] : r[end, ntuple(_ -> :, ndims(r) - 1)...]
 end
 
@@ -49,7 +49,7 @@ end
 end
 
 @testset "tables" begin
-    line(v; kw...) = result(Lookup1D([0, 1, 3], [10, 20, 0]; kw...), float(v))
+    line(v; options...) = result(Lookup1D([0, 1, 3], [10, 20, 0]; options...), float(v))
     @test line.([0, 0.5, 1, 2, 3]) == [10, 15, 20, 10, 0]
     @test line.([-1, 4]) == [10, 0]
     @test line(-1; outside = "extrapolate") == 0 && line(4; outside = "extrapolate") == -10
@@ -75,22 +75,22 @@ end
     @test_throws "whole numbers from 1 to 3" Selector(4, 3)
 
     signals = "position[3], attitude[2, 2], mass"
-    m = Model("bus")
-    add!(m, "p", Constant([1, 2, 3]))
-    add!(m, "a", Constant([1 2; 3 4]))
-    add!(m, "m", Constant(9))
-    add!(m, "make", BusCreator(signals))
-    add!(m, "take", BusSelector(signals, "mass, attitude"))
-    foreach(c -> connect!(m, c),
+    model = Model("bus")
+    add!(model, "p", Constant([1, 2, 3]))
+    add!(model, "a", Constant([1 2; 3 4]))
+    add!(model, "m", Constant(9))
+    add!(model, "make", BusCreator(signals))
+    add!(model, "take", BusSelector(signals, "mass, attitude"))
+    foreach(connection -> connect!(model, connection),
         ("p.out" => "make.position", "a.out" => "make.attitude",
             "m.out" => "make.mass", "make.bus" => "take.bus"))
-    r = simulate(m; stop = 1)
+    r = simulate(model; stop = 1)
     @test r["take.mass"][end] == 9 && r["take.attitude"][end, :, :] == [1 2; 3 4]
     # Equal lengths are not enough: the names must match.
-    add!(m, "other", BusSelector("velocity[3], attitude[2,2], mass"))
-    @test_throws "bus signals" connect!(m, "make.bus" => "other.bus")
-    add!(m, "g", Gain(1; size = (8,)))        # but a bus is still a vector
-    @test connect!(m, "make.bus" => "g.in") === m
+    add!(model, "other", BusSelector("velocity[3], attitude[2,2], mass"))
+    @test_throws "bus signals" connect!(model, "make.bus" => "other.bus")
+    add!(model, "g", Gain(1; size = (8,)))        # but a bus is still a vector
+    @test connect!(model, "make.bus" => "g.in") === model
 
     @test_throws "has no signal `speed`" BusSelector("a, b", "speed")
     @test_throws "must be unique" BusCreator("a, a")
@@ -136,26 +136,26 @@ end
 end
 
 @testset "no allocation while running" begin
-    m = Model("m")
-    add!(m, "t", Clock())
-    add!(m, "v", Gain(reshape([1, 2, 3], 3, 1)))
-    add!(m, "one", Mux(1))
-    add!(m, "f", Formula("a * sin(w[2]) + (a > 1 ? 1 : 0); t"; inputs = "a, w[3]"))
-    add!(m, "x", CrossProduct())
-    add!(m, "d", DotProduct())
-    add!(m, "l", Lookup1D([0, 1], [1, 2]))
-    add!(m, "bus", BusCreator("a, w[3]"))
-    add!(m, "pick", BusSelector("a, w[3]", "w"))
-    add!(m, "tr", Trigonometry("cos"))
-    add!(m, "mm", MinMax())
-    add!(m, "sw", Switch())
-    add!(m, "lo", Logic())
-    add!(m, "sel", Selector([1, 3], 3))
-    add!(m, "j", JuliaFunction(double))
-    add!(m, "cmp", Compare())
-    add!(m, "dl", TimeDelay(0.3))
-    add!(m, "rl", RateLimiter(-1, 1))
-    for c in ("t.out" => "one.in1", "one.out" => "v.in", "t.out" => "f.a",
+    model = Model("m")
+    add!(model, "t", Clock())
+    add!(model, "v", Gain(reshape([1, 2, 3], 3, 1)))
+    add!(model, "one", Mux(1))
+    add!(model, "f", Formula("a * sin(w[2]) + (a > 1 ? 1 : 0); t"; inputs = "a, w[3]"))
+    add!(model, "x", CrossProduct())
+    add!(model, "d", DotProduct())
+    add!(model, "l", Lookup1D([0, 1], [1, 2]))
+    add!(model, "bus", BusCreator("a, w[3]"))
+    add!(model, "pick", BusSelector("a, w[3]", "w"))
+    add!(model, "tr", Trigonometry("cos"))
+    add!(model, "mm", MinMax())
+    add!(model, "sw", Switch())
+    add!(model, "lo", Logic())
+    add!(model, "sel", Selector([1, 3], 3))
+    add!(model, "j", JuliaFunction(double))
+    add!(model, "cmp", Compare())
+    add!(model, "dl", TimeDelay(0.3))
+    add!(model, "rl", RateLimiter(-1, 1))
+    for connection in ("t.out" => "one.in1", "one.out" => "v.in", "t.out" => "f.a",
         "v.out" => "f.w", "v.out" => "x.in1", "v.out" => "x.in2", "x.out" => "d.in1",
         "v.out" => "d.in2", "d.out" => "l.in", "t.out" => "bus.a", "v.out" => "bus.w",
         "bus.bus" => "pick.bus", "t.out" => "tr.in",
@@ -164,12 +164,12 @@ end
         "sw.out" => "lo.in1", "t.out" => "lo.in2", "pick.w" => "sel.in",
         "lo.out" => "j.u", "j.y" => "cmp.in1", "t.out" => "cmp.in2",
         "t.out" => "dl.in", "dl.out" => "rl.in")
-        connect!(m, c)
+        connect!(model, connection)
     end
-    c = compile(m)
-    bytes(c) = @allocated evaluate_outputs!(c, c.x, 0.5)
-    bytes(c)
-    @test bytes(c) == 0
+    connection = compile(model)
+    bytes(connection) = @allocated evaluate_outputs!(connection, connection.x, 0.5)
+    bytes(connection)
+    @test bytes(connection) == 0
 end
 
 end
