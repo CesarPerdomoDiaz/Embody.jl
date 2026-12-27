@@ -12,6 +12,8 @@ aerospace control systems and flight dynamics.
 at fixed rates, can be built in the graphical editor or in Julia code, simulated, trimmed and
 linearised. A six degree of freedom aircraft is included as an example.
 
+https://github.com/user-attachments/assets/3e8debde-e612-40c1-a052-c89047886f3e
+
 ![The editor, with a motor speed controller and a plot of its result](docs/images/editor.jpg)
 
 SimulationLink is an independent project, not connected with or endorsed by MathWorks.
