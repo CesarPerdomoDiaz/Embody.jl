@@ -104,18 +104,18 @@ struct SILResult
     code::SimulationResult
 end
 
-function Base.show(io::IO, ::MIME"text/plain", runner::SILResult)
-    lines = ["SIL test $(runner.passed ? "passed" : "FAILED"): " *
-             "the C code ran $(runner.steps) steps of $(neat(runner.period)) s"]
+function Base.show(io::IO, ::MIME"text/plain", result::SILResult)
+    lines = ["SIL test $(result.passed ? "passed" : "FAILED"): " *
+             "the C code ran $(result.steps) steps of $(neat(result.period)) s"]
     rows = [[signal.name, signal.largest <= signal.allowed ? "same" : "DIFFERS",
                 neat(signal.largest),
                 signal.largest > 0 ? "$(neat(signal.at)) s" : "", neat(signal.allowed)]
-            for signal in runner.signals]
+            for signal in result.signals]
     append!(lines,
         ["",
             table_lines(
                 ["Signal", "Result", "Largest difference", "At", "Allowed"], rows; right = 3:5)...])
-    coverage = runner.coverage
+    coverage = result.coverage
     if coverage === nothing
         push!(lines, "", "  Coverage was not measured")
     else
@@ -123,8 +123,8 @@ function Base.show(io::IO, ::MIME"text/plain", runner::SILResult)
             "",
             "  Coverage: $(coverage.lines_run) of $(coverage.lines) lines, " *
             "$(coverage.branches_taken) of $(coverage.branches) branches")
-        missed = [[string(value.line), value.reason, value.text]
-                  for value in coverage.missed]
+        missed = [[string(line.line), line.reason, line.text]
+                  for line in coverage.missed]
         isempty(missed) || append!(lines,
             ["",
                 table_lines(
@@ -133,8 +133,8 @@ function Base.show(io::IO, ::MIME"text/plain", runner::SILResult)
     end
     print_lines(io, lines)
 end
-function Base.show(io::IO, runner::SILResult)
-    print(io, "SILResult(", runner.passed ? "passed" : "failed", ")")
+function Base.show(io::IO, result::SILResult)
+    print(io, "SILResult(", result.passed ? "passed" : "failed", ")")
 end
 
 # The largest difference of a signal at the samples, just after the C code has run.

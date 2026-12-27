@@ -22,29 +22,29 @@ function part_of(time, values, from, to)
     firstInside = from === nothing ? 1 : searchsortedlast(time, begins) + 1
     lastInside = to === nothing ? length(time) : searchsortedfirst(time, ends) - 1
     inside = firstInside:lastInside
-    t, value = time[inside], values[inside]
+    times, kept = time[inside], values[inside]
     from === nothing ||
-        (pushfirst!(t, begins); pushfirst!(value, value_at(time, values, begins)))
+        (pushfirst!(times, begins); pushfirst!(kept, value_at(time, values, begins)))
     to === nothing ||
-        (push!(t, ends); push!(value, value_at(time, values, ends; after = false)))
-    return t, value
+        (push!(times, ends); push!(kept, value_at(time, values, ends; after = false)))
+    return times, kept
 end
 
-function result_key(runner::SimulationResult, name)
-    haskey(runner.names, name) ? runner.names[name] : signal_key(runner.slots, name)
+function result_key(result::SimulationResult, name)
+    haskey(result.names, name) ? result.names[name] : signal_key(result.slots, name)
 end
-function signal_slot(runner::SimulationResult, name)
-    key = result_key(runner, name)
+function signal_slot(result::SimulationResult, name)
+    key = result_key(result, name)
     key === nothing &&
-        throw(ArgumentError("no signal named `$name`; the result has $(quoted_list([sort!(collect(keys(runner.names))); keys(runner)]))"))
-    return runner.slots[key]
+        throw(ArgumentError("no signal named `$name`; the result has $(quoted_list([sort!(collect(keys(result.names))); keys(result)]))"))
+    return result.slots[key]
 end
 
 # Apply `f(time, values)` to each element of a signal. The named tuples it returns become one, of
 # numbers for a scalar signal and arrays for others.
-function each_element(action, runner::SimulationResult, name; from = nothing, to = nothing)
-    slot = signal_slot(runner, name)
-    found = [action(part_of(runner.time, view(runner.values, i, :), from, to)...)
+function each_element(action, result::SimulationResult, name; from = nothing, to = nothing)
+    slot = signal_slot(result, name)
+    found = [action(part_of(result.time, view(result.values, i, :), from, to)...)
              for i in slot.range]
     slot.size == () && return only(found)
     return map(key -> reshape([getfield(x, key) for x in found], slot.size),
@@ -57,15 +57,15 @@ end
 The value of a signal at a time between two steps too, on a straight line between them. `t` can be a list
 of times, which gives an array whose first dimension is time. At a jump it is the value after it.
 """
-function signal_at(runner::SimulationResult, name::AbstractString, t::Real)
-    first(runner.time) <= t <= last(runner.time) ||
-        throw(ArgumentError("the run is from $(first(runner.time)) to $(last(runner.time)) s, so it has no value at $t s"))
-    slot = signal_slot(runner, name)
-    found = [value_at(runner.time, view(runner.values, i, :), t) for i in slot.range]
+function signal_at(result::SimulationResult, name::AbstractString, t::Real)
+    first(result.time) <= t <= last(result.time) ||
+        throw(ArgumentError("the run is from $(first(result.time)) to $(last(result.time)) s, so it has no value at $t s"))
+    slot = signal_slot(result, name)
+    found = [value_at(result.time, view(result.values, i, :), t) for i in slot.range]
     return slot.size == () ? only(found) : reshape(found, slot.size)
 end
-function signal_at(runner::SimulationResult, name::AbstractString, times::AbstractVector{<:Real})
-    resample_signals(runner, times)[name]
+function signal_at(result::SimulationResult, name::AbstractString, times::AbstractVector{<:Real})
+    resample_signals(result, times)[name]
 end
 
 """
@@ -75,34 +75,34 @@ end
 The same [`SimulationResult`](@ref) at evenly spaced times, `step` seconds apart, or at the given
 `times`. Useful for tools that need even spacing. Jumps are no longer recorded on both sides.
 """
-function resample_signals(runner::SimulationResult, times::AbstractVector{<:Real})
+function resample_signals(result::SimulationResult, times::AbstractVector{<:Real})
     isempty(times) && throw(ArgumentError("give at least one time"))
-    issorted(times) && first(runner.time) <= first(times) &&
-    last(times) <= last(runner.time) ||
+    issorted(times) && first(result.time) <= first(times) &&
+    last(times) <= last(result.time) ||
         throw(ArgumentError(
-            "the times must be in order, and within the run, from $(first(runner.time)) to $(last(runner.time)) s"))
-    values = Matrix{Float64}(undef, size(runner.values, 1), length(times))
+            "the times must be in order, and within the run, from $(first(result.time)) to $(last(result.time)) s"))
+    values = Matrix{Float64}(undef, size(result.values, 1), length(times))
     for (j, t) in enumerate(times)
-        k = searchsortedlast(runner.time, t)
-        if k == length(runner.time) || runner.time[k] == t
-            values[:, j] = view(runner.values, :, k)
+        k = searchsortedlast(result.time, t)
+        if k == length(result.time) || result.time[k] == t
+            values[:, j] = view(result.values, :, k)
         else
-            share = (t - runner.time[k]) / (runner.time[k + 1] - runner.time[k])
+            share = (t - result.time[k]) / (result.time[k + 1] - result.time[k])
             for i in axes(values, 1)
-                values[i, j] = runner.values[i, k] +
-                               share * (runner.values[i, k + 1] - runner.values[i, k])
+                values[i, j] = result.values[i, k] +
+                               share * (result.values[i, k + 1] - result.values[i, k])
             end
         end
     end
-    return SimulationResult(collect(Float64, times), values, runner.slots, runner.names)
+    return SimulationResult(collect(Float64, times), values, result.slots, result.names)
 end
-function resample_signals(runner::SimulationResult, step::Real)
+function resample_signals(result::SimulationResult, step::Real)
     isfinite(step) && step > 0 ||
         throw(ArgumentError("the step must be a positive number of seconds, got $step"))
-    return resample_signals(runner,
-        first(runner.time) .+
+    return resample_signals(result,
+        first(result.time) .+
         step .*
-        (0:floor(Int, (last(runner.time) - first(runner.time)) / step * (1 + 1e-12))))
+        (0:floor(Int, (last(result.time) - first(result.time)) / step * (1 + 1e-12))))
 end
 
 """
@@ -114,8 +114,8 @@ The `minimum`, `maximum`, `mean`, `rms` (root mean square), `std` (standard devi
 They are over time, not over the recorded points: a solver takes many short steps where a signal
 changes fast, and a plain average of the points would count those parts too much.
 """
-function signal_statistics(runner::SimulationResult, name::AbstractString; from = nothing, to = nothing)
-    Measurements("Statistics of $name", each_element(statistics_of, runner, name; from, to))
+function signal_statistics(result::SimulationResult, name::AbstractString; from = nothing, to = nothing)
+    Measurements("Statistics of $name", each_element(statistics_of, result, name; from, to))
 end
 
 function statistics_of(time, values)
@@ -153,9 +153,9 @@ For a [`LinearModel`](@ref) it is about a step at each input, with a row for eac
 for each input if there are several. The final value is exact.
 """
 function step_info(
-        runner::SimulationResult, name::AbstractString; from = nothing, to = nothing, options...)
+        result::SimulationResult, name::AbstractString; from = nothing, to = nothing, options...)
     found = each_element(
-        (time, values) -> step_numbers(time, values; options...), runner, name; from, to)
+        (time, values) -> step_numbers(time, values; options...), result, name; from, to)
     return Measurements("Step response of $name", found; STEP_UNITS...)
 end
 function step_info(time::AbstractVector{<:Real}, values::AbstractVector{<:Real}; options...)
@@ -217,20 +217,20 @@ hertz, and `amplitude`, with one row per frequency: a sine wave of height 2 show
 The signal is first resampled evenly. `window` is `"hann"`, which suits most signals, or `"none"`,
 which is exact if the time holds whole periods. Choose `from` after any start-up.
 """
-function spectrum(runner::SimulationResult, name::AbstractString; from = nothing,
+function spectrum(result::SimulationResult, name::AbstractString; from = nothing,
         to = nothing, window::AbstractString = "hann")
     window in ("hann", "none") ||
         throw(ArgumentError("`window` must be \"hann\" or \"none\", got `$window`"))
-    slot = signal_slot(runner, name)
-    begins, ends = Float64(something(from, first(runner.time))),
-    Float64(something(to, last(runner.time)))
+    slot = signal_slot(result, name)
+    begins, ends = Float64(something(from, first(result.time))),
+    Float64(something(to, last(result.time)))
     begins < ends ||
         throw(ArgumentError("a spectrum needs some time, but `from` is not before `to`"))
     # At least as fine as the recorded points are on average.
-    points = count(t -> begins <= t <= ends, runner.time)
+    points = count(t -> begins <= t <= ends, result.time)
     pointCount = nextpow(2, clamp(4points, 1024, 2^17))
     even = resample_signals(
-        SimulationResult(runner.time, runner.values[slot.range, :], Dict{
+        SimulationResult(result.time, result.values[slot.range, :], Dict{
             String, SignalSlot}()),
         begins .+ (ends - begins) / pointCount .* (0:(pointCount - 1)))
     weights = window == "hann" ?
@@ -296,18 +296,18 @@ function element_labels(name, size)
     ["$name[$(join(Tuple(k), ", "))]" for k in vec(CartesianIndices(size))]
 end
 
-@recipe function plot_result(runner::SimulationResult, names...)
+@recipe function plot_result(result::SimulationResult, names...)
     chosen = String[name for entry in names
                     for name in (entry isa AbstractString ? (entry,) : entry)]
     isempty(chosen) &&
         throw(ArgumentError("name the signals to plot, such as plot(out, \"speed\"); keys(out) lists them"))
     xguide --> "Time (s)"
     for name in chosen
-        slot = signal_slot(runner, name)
+        slot = signal_slot(result, name)
         for (i, text) in zip(slot.range, element_labels(name, slot.size))
             @series begin
                 label --> text
-                runner.time, runner.values[i, :]
+                result.time, result.values[i, :]
             end
         end
     end

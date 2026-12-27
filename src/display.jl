@@ -118,29 +118,31 @@ function Measurements(title, values; units...)
     Measurements(title, Dict{Symbol, String}(units), values)
 end
 
-Core.NamedTuple(model::Measurements) = getfield(model, :values)
-Base.getproperty(model::Measurements, name::Symbol) = getproperty(NamedTuple(model), name)
-Base.propertynames(model::Measurements) = keys(model)
-Base.keys(model::Measurements) = keys(NamedTuple(model))
-Base.values(model::Measurements) = values(NamedTuple(model))
-Base.pairs(model::Measurements) = pairs(NamedTuple(model))
-Base.haskey(model::Measurements, name::Symbol) = haskey(NamedTuple(model), name)
-Base.length(model::Measurements) = length(NamedTuple(model))
-Base.getindex(model::Measurements, key) = NamedTuple(model)[key]
-Base.iterate(model::Measurements, state...) = iterate(NamedTuple(model), state...)
-Base.merge(a::NamedTuple, model::Measurements) = merge(a, NamedTuple(model))
+Core.NamedTuple(measured::Measurements) = getfield(measured, :values)
+function Base.getproperty(measured::Measurements, name::Symbol)
+    getproperty(NamedTuple(measured), name)
+end
+Base.propertynames(measured::Measurements) = keys(measured)
+Base.keys(measured::Measurements) = keys(NamedTuple(measured))
+Base.values(measured::Measurements) = values(NamedTuple(measured))
+Base.pairs(measured::Measurements) = pairs(NamedTuple(measured))
+Base.haskey(measured::Measurements, name::Symbol) = haskey(NamedTuple(measured), name)
+Base.length(measured::Measurements) = length(NamedTuple(measured))
+Base.getindex(measured::Measurements, key) = NamedTuple(measured)[key]
+Base.iterate(measured::Measurements, state...) = iterate(NamedTuple(measured), state...)
+Base.merge(a::NamedTuple, measured::Measurements) = merge(a, NamedTuple(measured))
 Base.:(==)(a::Measurements, b::Measurements) = NamedTuple(a) == NamedTuple(b)
 Base.isequal(a::Measurements, b::Measurements) = isequal(NamedTuple(a), NamedTuple(b))
-Base.hash(model::Measurements, seed::UInt) = hash(NamedTuple(model), seed)
-Base.show(io::IO, model::Measurements) = show(io, NamedTuple(model))
+Base.hash(measured::Measurements, seed::UInt) = hash(NamedTuple(measured), seed)
+Base.show(io::IO, measured::Measurements) = show(io, NamedTuple(measured))
 
-function Base.show(io::IO, ::MIME"text/plain", model::Measurements)
-    units = getfield(model, :units)
-    width = maximum(k -> length(string(k)), keys(model))
-    lines = map(collect(pairs(model))) do (name, value)
+function Base.show(io::IO, ::MIME"text/plain", measured::Measurements)
+    units = getfield(measured, :units)
+    width = maximum(k -> length(string(k)), keys(measured))
+    lines = map(collect(pairs(measured))) do (name, value)
         unit = haskey(units, name) && !(value isa Real && isnan(value)) ?
                " " * units[name] : ""
         "  $(lpad(name, width)):  $(neat(value))$unit"
     end
-    print_lines(io, [getfield(model, :title); ""; lines])
+    print_lines(io, [getfield(measured, :title); ""; lines])
 end

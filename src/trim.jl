@@ -411,18 +411,18 @@ end
 
 # The largest errors, in words.
 function describe_errors(errors, stateNames, zNames, wanted)
-    lines = [["`$name` still changes at $(short(err)) per second"
-              for (name, err) in zip(stateNames, errors)];
-             ["`$name` still changes by $(short(err)) at each sample"
-              for (name, err) in zip(zNames, errors[(length(stateNames) + 1):end])]]
+    lines = [["`$name` still changes at $(short(miss)) per second"
+              for (name, miss) in zip(stateNames, errors)];
+             ["`$name` still changes by $(short(miss)) at each sample"
+              for (name, miss) in zip(zNames, errors[(length(stateNames) + 1):end])]]
     from = length(lines)
     for target in wanted, k in eachindex(target.lower)
 
-        err = errors[from += 1]
+        miss = errors[from += 1]
         push!(lines,
             target.lower[k] == target.upper[k] ?
-            "`$(target.name)` misses its target by $(short(err))" :
-            "`$(target.name)` is outside its limits by $(short(err))")
+            "`$(target.name)` misses its target by $(short(miss))" :
+            "`$(target.name)` is outside its limits by $(short(miss))")
     end
     worst = sortperm(errors; by = abs, rev = true)
     worst = filter(k -> abs(errors[k]) > 1e-9, worst[1:min(3, end)])

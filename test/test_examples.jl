@@ -118,7 +118,9 @@ list = read(joinpath(FOLDER, "README.md"), String)
     @test Base.invokelatest(CHECKS[name], example)
     # The plot that it opens at the Julia prompt, but without a window.
     code = Meta.parseall(read(path, String)).args
-    for command in filter(err -> Meta.isexpr(err, :&&) && err.args[1] == :(isinteractive()), code)
+    for command in filter(
+        line -> Meta.isexpr(line, :&&) &&
+                line.args[1] == :(isinteractive()), code)
         call = command.args[2]
         push!(call.args, Expr(:kw, :window, false))
         session = Core.eval(example, call)

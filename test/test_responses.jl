@@ -2,7 +2,7 @@ module TestResponses
 
 using SimulationLink, Test
 
-function model(A, B, C, D = zeros(size(C, 1), size(B, 2)); period = 0.0)
+function state_space(A, B, C, D = zeros(size(C, 1), size(B, 2)); period = 0.0)
     LinearModel(A, B, C, D, period,
         ["x$k" for k in axes(A, 1)], ["u$k" for k in axes(B, 2)], ["y$k"
                                                                    for k in axes(C, 1)], String[])
@@ -105,14 +105,14 @@ end
 
 @testset "several signals, and none" begin
     A, B, C, D = [-1.0 0; 0 -10], [1.0 0; 0 2], [1.0 0; 0 1; 1 1], [0.0 0; 0 0; 0 5]
-    system = model(A, B, C, D)
+    system = state_space(A, B, C, D)
     result, s = frequency_response(system, [2.0]), step_response(system; stop = 3)
     @test result.response[1, :, :] ≈ [1/(2im+1) 0; 0 2/(2im+10); 1/(2im+1) 5+2/(2im+10)]
     @test result.magnitude[1, 1, 2] == -Inf && isnan(result.phase[1, 1, 2])
     @test s.response[1, :, :] == D &&
           s.response[end, :, :] ≈ [1-exp(-3) 0; 0 0.2; 1-exp(-3) 5.2]
 
-    system = model(zeros(0, 0), zeros(0, 1), zeros(1, 0), [-2.0;;])
+    system = state_space(zeros(0, 0), zeros(0, 1), zeros(1, 0), [-2.0;;])
     @test frequency_response(system).response ==
           fill(-2, length(frequency_response(system).frequency), 1, 1)
     @test all(≈(180), frequency_response(system).phase) &&

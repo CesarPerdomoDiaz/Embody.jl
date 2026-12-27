@@ -98,7 +98,7 @@ end
 # Takes the part of ArduPilot, with its two sizes of packet.
 function autopilot(port, frames, channels)
     link = listen_on("127.0.0.1", free_port())
-    model = (; host = ip"127.0.0.1", port)
+    target = (; host = ip"127.0.0.1", port)
     givesUp = time() + 60
     lastTime, answer = -1.0, nothing
     # Whether an answer has come that is not a repeated one.
@@ -116,8 +116,8 @@ function autopilot(port, frames, channels)
         # As the real one, it repeats a frame that gets no answer. One is repeated without need.
         while true
             time() < givesUp || error("the model does not answer frame $k")
-            send_back(link, model, packet)
-            k == 50 && send_back(link, model, packet)
+            send_back(link, target, packet)
+            k == 50 && send_back(link, target, packet)
             timedwait(answered, 1; pollint = 0.001) == :ok && break
         end
         k == 50 && sleep(0.1)

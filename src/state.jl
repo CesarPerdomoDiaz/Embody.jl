@@ -35,10 +35,10 @@ end
 The [`SimulationState`](@ref) at the end of a run. Go on from there with `simulate(model; from = state, stop = 20)`, or
 keep it for another day with [`save_state`](@ref).
 """
-function final_state(runner::SimulationResult)
-    runner.final === nothing &&
+function final_state(result::SimulationResult)
+    result.final === nothing &&
         throw(ArgumentError("this result has no final state; only one from `simulate` does"))
-    return runner.final
+    return result.final
 end
 
 function capture_state(compiled::CompiledModel, time, origin)
@@ -121,8 +121,8 @@ function save_state(path::AbstractString, state::SimulationState)
     end
     return nothing
 end
-function save_state(path::AbstractString, runner::SimulationResult)
-    save_state(path, final_state(runner))
+function save_state(path::AbstractString, result::SimulationResult)
+    save_state(path, final_state(result))
 end
 
 """

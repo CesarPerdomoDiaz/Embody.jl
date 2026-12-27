@@ -23,26 +23,26 @@ function SimulationResult(time, values, slots)
     SimulationResult(time, values, slots, Dict{String, String}())
 end
 
-Base.keys(runner::SimulationResult) = sort!(collect(keys(runner.slots)))
-function Base.show(io::IO, runner::SimulationResult)
+Base.keys(result::SimulationResult) = sort!(collect(keys(result.slots)))
+function Base.show(io::IO, result::SimulationResult)
     print(io, "SimulationResult with ",
-        length(runner.time), " time points from ", first(runner.time), " to ", last(runner.time), " s")
+        length(result.time), " time points from ", first(result.time), " to ", last(result.time), " s")
 end
-function Base.show(io::IO, ::MIME"text/plain", runner::SimulationResult)
-    title = "Simulation result: $(counted(length(runner.time), "time point")) from " *
-            "$(neat(first(runner.time))) to $(neat(last(runner.time))) s"
+function Base.show(io::IO, ::MIME"text/plain", result::SimulationResult)
+    title = "Simulation result: $(counted(length(result.time), "time point")) from " *
+            "$(neat(first(result.time))) to $(neat(last(result.time))) s"
     # An input has the same values as the output it is connected to, so list them together.
     groups = Dict{UnitRange{Int}, Vector{String}}()
-    foreach(name -> push!(get!(groups, runner.slots[name].range, String[]), name), keys(runner))
-    for (name, key) in runner.names
+    foreach(name -> push!(get!(groups, result.slots[name].range, String[]), name), keys(result))
+    for (name, key) in result.names
         # With `save`, the signal it names may not have been kept.
-        haskey(runner.slots, key) && push!(groups[runner.slots[key].range], name)
+        haskey(result.slots, key) && push!(groups[result.slots[key].range], name)
     end
     function row(range, names)
         k = something(findfirst(endswith(".out"), names), 1)
-        size, values = runner.slots[names[k]].size, view(runner.values, range, :)
+        size, values = result.slots[names[k]].size, view(result.values, range, :)
         others = filter(!=(names[k]), unique(names))
-        sort!(others; by = name -> !haskey(runner.names, name))      # names given by the user first
+        sort!(others; by = name -> !haskey(result.names, name))      # names given by the user first
         return [
             names[k], join(first(others, 3), ", ") * (length(others) > 3 ? ", ..." : ""),
             size == () ? "" : describe_size(size), neat(minimum(values)),
@@ -56,9 +56,9 @@ function Base.show(io::IO, ::MIME"text/plain", runner::SimulationResult)
     print_lines(io, [title; ""; lines])
 end
 
-function Base.getindex(runner::SimulationResult, name::AbstractString)
-    slot = signal_slot(runner, name)
-    return reshape(permutedims(runner.values[slot.range, :]), length(runner.time), slot.size...)
+function Base.getindex(result::SimulationResult, name::AbstractString)
+    slot = signal_slot(result, name)
+    return reshape(permutedims(result.values[slot.range, :]), length(result.time), slot.size...)
 end
 
 """
@@ -67,11 +67,11 @@ end
 Write signals from a [`SimulationResult`](@ref) to a CSV file, replacing any file
 already there: one row per time, and one column per number, such as `x.out[2]`.
 """
-function save_csv(path::AbstractString, runner::SimulationResult, names = keys(runner))
+function save_csv(path::AbstractString, result::SimulationResult, names = keys(result))
     columns, headings = Vector{Float64}[], String[]
     for name in names
-        values = reshape(runner[name], length(runner.time), :)
-        shape = signal_slot(runner, name).size
+        values = reshape(result[name], length(result.time), :)
+        shape = signal_slot(result, name).size
         for (k, index) in enumerate(CartesianIndices(shape))
             push!(columns, values[:, k])
             push!(headings, isempty(shape) ? name : "$name[$(join(Tuple(index), ';'))]")
@@ -79,8 +79,8 @@ function save_csv(path::AbstractString, runner::SimulationResult, names = keys(r
     end
     open(path, "w") do io
         println(io, join(["time"; headings], ","))
-        for k in eachindex(runner.time)
-            println(io, join([runner.time[k]; [column[k] for column in columns]], ","))
+        for k in eachindex(result.time)
+            println(io, join([result.time[k]; [column[k] for column in columns]], ","))
         end
     end
     return nothing

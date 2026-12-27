@@ -43,16 +43,17 @@ end
         # The same controller written as differences between samples.
         integral, slope, before, expected = 0.0, 0.0, 0.0, Float64[]
         for k in 0:49
-            err = errors(k * T)
+            difference = errors(k * T)
             share = 1 / (1 + (isinf(filter) ? 0 : 1 / (filter * T)))
-            slope = (1 - share) * slope + share * (err - before) / T
-            wanted = Kp * err + integral + Kd * slope
+            slope = (1 - share) * slope + share * (difference - before) / T
+            wanted = Kp * difference + integral + Kd * slope
             out = clamp(wanted, -1.5, 2)
             push!(expected, out)
-            pushing = (wanted > 2 && err > 0) || (wanted < -1.5 && err < 0)
-            Ki == 0 || (integral += T * (method == "clamping" && pushing ? 0 : Ki * err) +
-                         (method == "back-calculation" ? 4T * (out - wanted) : 0))
-            before = err
+            pushing = (wanted > 2 && difference > 0) || (wanted < -1.5 && difference < 0)
+            Ki == 0 ||
+                (integral += T * (method == "clamping" && pushing ? 0 : Ki * difference) +
+                             (method == "back-calculation" ? 4T * (out - wanted) : 0))
+            before = difference
         end
         @test [result["c.out"][findlast(<=(k * T + 1e-9), result.time)] for k in 0:49] ≈
               expected atol = 1e-9

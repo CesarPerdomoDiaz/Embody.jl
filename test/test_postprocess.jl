@@ -44,8 +44,8 @@ end
     @test_throws "no value at 4" signal_at(result, "a", 4)
     @test_throws "no signal named `b`" signal_at(result, "b", 1)
 
-    err = resample_signals(result, 0.5)
-    @test err.time == 0:0.5:3 && err["a"] == [0, 1, 5, 6, 7, 8, 9]
+    even = resample_signals(result, 0.5)
+    @test even.time == 0:0.5:3 && even["a"] == [0, 1, 5, 6, 7, 8, 9]
     @test length(resample_signals(made([0, 0.3], [0, 1]), 0.1).time) == 4
     @test_throws "positive" resample_signals(result, 0)
     @test_throws "within the run" resample_signals(result, [2, 4])

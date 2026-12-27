@@ -22,7 +22,7 @@ end
     @test length(result.time) < 500 < 10_000 < length(simulate(model; stop = 20).time)
 
     # Robertson's chemical reaction, a standard test. Reference from Hairer and Wanner.
-    f(err) = Formula(err; inputs = "a, b, c")
+    f(expression) = Formula(expression; inputs = "a, b, c")
     model = build(
         ["a" => Integrator(1), "b" => Integrator(),
             "c" => Integrator(), "fa" => f("-0.04*a + 1e4*b*c"),

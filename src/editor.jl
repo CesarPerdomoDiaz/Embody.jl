@@ -433,9 +433,9 @@ end
 # ---- Checking and running ----
 
 # `level` is "error" for a mistake, or "incomplete" for something not done yet.
-function page_problem(port::Problem)
-    (; level = "error", port.message, port.connection, at = port.level,
-        blocks = port.block === nothing ? String[] : [port.block])
+function page_problem(problem::Problem)
+    (; level = "error", problem.message, problem.connection, at = problem.level,
+        blocks = problem.block === nothing ? String[] : [problem.block])
 end
 
 # The block that shows a name: for a block in another file, the one that uses that file.

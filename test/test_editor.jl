@@ -151,11 +151,11 @@ try
         @test [port["name"] for port in result["blocks"]["s"]["inputs"]] ==
               ["in1", "in2", "in3"]
         @test result["blocks"]["c"]["outputs"][1]["size"] == [2]
-        errors = filter(port -> port["level"] == "error", result["problems"])
+        errors = filter(problem -> problem["level"] == "error", result["problems"])
         @test only(errors)["connection"] == 1 &&
               occursin("sizes differ", only(errors)["message"])
         # The rejected connection to in1 is reported once, not also as unconnected.
-        @test count(port -> port["level"] == "incomplete", result["problems"]) == 2
+        @test count(problem -> problem["level"] == "incomplete", result["problems"]) == 2
 
         _, result = call(session,
             "check",
@@ -164,7 +164,7 @@ try
         @test only(result["problems"])["blocks"] == ["a", "b"]
 
         _, result = call(session, "check", doc([block("s", "Saturation"; lower = "-inf", upper = "inf")]))
-        @test all(port -> port["level"] == "incomplete", result["problems"])
+        @test all(problem -> problem["level"] == "incomplete", result["problems"])
     end
 
     @testset "simulate" begin
@@ -265,8 +265,8 @@ try
         for (wires, message) in ((named("a", "a"), "already the name"),
             (named("a.b"), "cannot contain"), (named(3), "must be text"))
             _, result = call(session, "check", model(wires))
-            port = only(filter(port -> port["level"] == "error", result["problems"]))
-            @test occursin(message, port["message"]) && port["connection"] !== nothing
+            problem = only(filter(problem -> problem["level"] == "error", result["problems"]))
+            @test occursin(message, problem["message"]) && problem["connection"] !== nothing
         end
     end
 
@@ -306,14 +306,14 @@ try
 
         # Problems say which diagram they are in.
         _, result = call(session, "check", whole([1 2]))
-        errors = filter(port -> port["level"] == "error", result["problems"])
-        @test all(port -> port["at"] == "s/", errors) && errors[1]["connection"] == 1
+        errors = filter(problem -> problem["level"] == "error", result["problems"])
+        @test all(problem -> problem["at"] == "s/", errors) && errors[1]["connection"] == 1
         _, result = call(session, "check", whole("text"))
-        @test only(filter(port -> port["level"] == "error", result["problems"]))["blocks"] ==
+        @test only(filter(problem -> problem["level"] == "error", result["problems"]))["blocks"] ==
               ["s/k"]
         _, result = call(session, "check", whole(3, [
             wire("s.y", "s.u"), wire("s.y", "view.in")]))
-        @test only(filter(port -> port["level"] == "error", result["problems"]))["blocks"] ==
+        @test only(filter(problem -> problem["level"] == "error", result["problems"]))["blocks"] ==
               ["s/k"]
         _, result = call(session, "check",
             doc([block("u", "Inport"), block("y", "Outport")], [wire("u.out", "y.in")]))

@@ -6,7 +6,7 @@ using SimulationLink: compile, evaluate_derivatives!
 function build(blocks, connections)
     model = Model("test")
     foreach(block -> add!(model, block...), blocks)
-    foreach(compiled -> connect!(model, compiled), connections)
+    foreach(connection -> connect!(model, connection), connections)
     return model
 end
 

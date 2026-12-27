@@ -287,9 +287,9 @@ function counting(period; inner = nothing, options...)
     inner === nothing && return connect!(model, "s.out" => "y.in")
     add!(model, "part", inner; options...)
     add!(model, "both", Sum("+-"))
-    port = get(options, :runs, "always")
-    port == "always" ||
-        connect!(model, "on.out" => "part.$(port == "enabled" ? "enable" : "trigger")")
+    runs = get(options, :runs, "always")
+    runs == "always" ||
+        connect!(model, "on.out" => "part.$(runs == "enabled" ? "enable" : "trigger")")
     return connect_all!(model, "s.out" => "part.u", "on.out" => "part.on",
         "part.y" => "both.in1", "part.w" => "both.in2", "both.out" => "y.in")
 end
