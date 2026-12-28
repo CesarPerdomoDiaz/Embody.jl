@@ -365,15 +365,15 @@ struct UndefinedPoint <: Exception end
 # itself a series of methods, chosen by NonlinearSolve.
 const SEARCH_METHODS = (FastShortcutBoundedPolyalg(), Dogbox())
 
-# Make every element of `evaluate(v)` zero, with each number within its limits. The search
+# Make every element of `evaluate(numbers)` zero, with each number within its limits. The search
 # is done by NonlinearSolve. Returns the numbers, the errors left, and whether they are
 # small enough.
-function search(evaluate, value, conditions, lower, upper)
-    errors = copy(evaluate(value))
-    isempty(errors) && return value, errors, true
-    isempty(value) && return value, errors, maximum(abs, errors) < 1e-9
+function search(evaluate, start, conditions, lower, upper)
+    errors = copy(evaluate(start))
+    isempty(errors) && return start, errors, true
+    isempty(start) && return start, errors, maximum(abs, errors) < 1e-9
     # Solve for numbers near 1, so that units do not matter.
-    scale = max.(1, abs.(value))
+    scale = max.(1, abs.(start))
     f(y, _) = copy(evaluate(y .* scale))
     function slopes(y, _)
         J = first(jacobian(evaluate, y .* scale, conditions))
@@ -381,7 +381,7 @@ function search(evaluate, value, conditions, lower, upper)
         return J .* scale'
     end
     problem = NonlinearLeastSquaresProblem(
-        NonlinearFunction{false}(f; jac = slopes), value ./ scale;
+        NonlinearFunction{false}(f; jac = slopes), start ./ scale;
         lb = lower ./ scale, ub = upper ./ scale)
     best, least = nothing, Inf
     for method in SEARCH_METHODS

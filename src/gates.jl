@@ -12,7 +12,7 @@ mutable struct Gate
     active::Bool                    # the same, but only if the subsystem around it is active too
     first::Bool                     # before its first decision
     before::Bool                    # whether the trigger signal was positive at the last moment
-    stopped::Float64                # when it last became inactive
+    stopped_s::Float64              # when it last became inactive
 end
 Gate(runs, resetsStates) = Gate(runs, resetsStates, [], false, false, true, false, 0.0)
 is_triggered(gate::Gate) = gate.runs in (:rising, :falling, :either)

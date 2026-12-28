@@ -1,10 +1,10 @@
 const OUTSIDE = ["hold", "extrapolate"]
 
-function check_breakpoints(name, value)
-    length(value) >= 2 || throw(ArgumentError("$name needs at least 2 values"))
-    all(isfinite, value) && issorted(value; lt = <=) ||
+function check_breakpoints(name, points)
+    length(points) >= 2 || throw(ArgumentError("$name needs at least 2 values"))
+    all(isfinite, points) && issorted(points; lt = <=) ||
         throw(ArgumentError("$name must increase from each value to the next"))
-    return collect(Float64, vec(value))
+    return collect(Float64, vec(points))
 end
 
 function check_outside(outside)
@@ -12,7 +12,7 @@ function check_outside(outside)
     throw(ArgumentError("outside the table, choose `hold` or `extrapolate`; got `$outside`"))
 end
 
-# The interval of `points` to use for `v`, and how far along it `v` is, from 0 to 1.
+# The interval of `points` to use for `value`, and how far along it `value` is, from 0 to 1.
 function locate(points, value, extrapolate)
     k = clamp(searchsortedlast(points, value), 1, length(points) - 1)
     fraction = (value - points[k]) / (points[k + 1] - points[k])

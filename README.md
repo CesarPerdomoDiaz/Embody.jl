@@ -40,7 +40,7 @@ open_editor()
 
 This opens the editor in its own window, using Edge or Chrome if installed and
 your default browser otherwise. Pick **Examples → motor speed** and press **Run**.
-Use `open_editor("motor.toml")` to work on a particular file, or `open_editor(model)` on a model
+Use `open_editor("my_model.toml")` to work on a file of your own, or `open_editor(model)` on a model
 made in code.
 The [user guide](docs/guide.md#your-first-model) builds a first model step by step.
 
@@ -61,7 +61,12 @@ A variable stored in the model wins over one of the same name in the workspace. 
 the values a model needs in the model if others should be able to run it.
 
 Everything stays on your computer. Models are saved as readable TOML files, which
-also work from Julia: `simulate(load_model("motor.toml"); stop = 5)`.
+also work from Julia. This runs an example that comes with the package:
+
+```julia
+examples = joinpath(pkgdir(SimulationLink), "examples")
+result = simulate(load_model(joinpath(examples, "motor_speed.toml")); stop = 5)
+```
 
 ## Example in code
 
@@ -120,7 +125,7 @@ The [block reference](docs/blocks.md) lists the ports and settings of each.
 3. **Aircraft model:** aerodynamics, propulsion, actuators, sensors, wind
 4. **Control design:** trim, linearisation, Bode and step plots are done; autopilots and Monte Carlo to come
 5. **C code:** done for sampled controllers, with several rates, switched subsystems and software-in-the-loop (SIL) tests; an example on a board to come
-6. **Graphical editor:** first version done, with plots, measurements and comparison of runs; plots that move during a run to come
+6. **Graphical editor:** first version done, with plots, measurements and comparison of runs, and scopes that move during a run
 
 ## Development
 
@@ -142,6 +147,11 @@ Names in the code: variables are in camelCase, such as `stateCount`. Types are i
 functions and their options in lower case with `_`, such as `save_csv` and `on_value`, as is usual in Julia. `x`, `z`, `u`, `y`
 and `t` always mean continuous states, sampled states, inputs, outputs and time.
 
+A variable that holds a physical quantity ends in `_` and its unit in lower case, such as `altitude_m`, `speed_mps`,
+`angle_rad` or `frequency_radps`. This is for names inside the code and the example scripts. Options, block settings, ports, the fields
+of results and the contents of model files have plain names, such as `stop` and `period`, with the unit in their help.
+`t`, `time` and lists of times are always in seconds.
+
 The code is formatted with JuliaFormatter, whose settings are in `.JuliaFormatter.toml`:
 `using JuliaFormatter; format(".")`. The documentation website is built by
 [docs/make.jl](docs/make.jl).
@@ -158,9 +168,10 @@ Made by **Aryan Patel**: [aryanptel.github.io](https://aryanptel.github.io/)
 ## Use of AI
 
 Much of the code, tests and documentation of this package was written with the help of an AI
-assistant, Claude by Anthropic. Aryan Patel decided what to build and directed the work. The
-results are checked by automatic tests, many of them against known solutions. If you find a mistake,
-please [open an issue](https://github.com/aryanptel/SimulationLink.jl/issues).
+assistant, Claude by Anthropic. Aryan Patel decided what to build and directed the work. **The code has
+not yet been reviewed by a person.** The results are checked by automatic tests, many of them against
+known solutions, but check them yourself before you rely on them. If you find a mistake, please
+[open an issue](https://github.com/aryanptel/SimulationLink.jl/issues).
 
 ## Licence
 

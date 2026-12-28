@@ -358,14 +358,15 @@ function send!(block::FlightGear, (socket, place), u, t)
         block, u[1][], u[2][], u[3][], u[4]))
 end
 
-function flightgear_packet(block::FlightGear, north, east, altitude, (bank, pitch, heading))
+function flightgear_packet(block::FlightGear, north_m, east_m, altitude_m,
+        (bank_rad, pitch_rad, heading_rad))
     start = Geodesy.LLA(block.latitude, block.longitude, 0.0)
-    here = Geodesy.LLA(Geodesy.ENU(east, north, 0.0), start, Geodesy.wgs84)
+    here = Geodesy.LLA(Geodesy.ENU(east_m, north_m, 0.0), start, Geodesy.wgs84)
     io = IOBuffer()
     put(values...) = foreach(value -> write(io, hton(value)), values)
     put(UInt32(FLIGHTGEAR_FDM), UInt32(0), deg2rad(here.lon),
-        deg2rad(here.lat), Float64(altitude))
-    put(Float32(altitude), Float32(bank), Float32(pitch), Float32(heading))
+        deg2rad(here.lat), Float64(altitude_m))
+    put(Float32(altitude_m), Float32(bank_rad), Float32(pitch_rad), Float32(heading_rad))
     write(io, zeros(UInt8, 408 - position(io)))     # speeds, engines, wheels and more, which it does not need
     return take!(io)
 end
@@ -423,7 +424,8 @@ sends motion and position, and receives what ArduPilot sends to the servos and m
 
     sim_vehicle.py -v ArduPlane --model JSON:127.0.0.1 --console --map
 
-where the address is that of the computer that runs your model. At each sample the model waits for ArduPilot, so both stay in
+where the address is that of the computer that runs your model. The block accepts connections from other computers too, unless
+`address` is `"127.0.0.1"`. At each sample the model waits for ArduPilot, so both stay in
 step. The run begins when ArduPilot connects, and stops with an error if nothing is heard for `wait` seconds. The period must
 not exceed that of ArduPilot's own loop: 0.0025 s for a copter, 0.02 s for a plane.
 
@@ -483,7 +485,7 @@ end
 close_link(::ArduPilot, link) = close_udp(link.udp)
 
 function receive!(z, block::ArduPilot, link, t)
-    began = now_seconds()
+    began_s = now_seconds()
     while !(@atomic link.live.stopping)
         packet, sender, count = latest(link.udp)
         if count > link.seen
@@ -500,7 +502,7 @@ function receive!(z, block::ArduPilot, link, t)
                 return nothing
             end
         end
-        now_seconds() - began > block.wait && throw(ArgumentError(
+        now_seconds() - began_s > block.wait && throw(ArgumentError(
             link.frame < 0 ?
             "ArduPilot has not connected to UDP port $(block.port) within $(neat(block.wait)) s" :
             "nothing was heard from ArduPilot for $(neat(block.wait)) s"))

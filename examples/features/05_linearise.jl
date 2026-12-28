@@ -17,9 +17,9 @@ connect!(model, "acceleration.out" => "rate.in")
 connect!(model, "rate.out" => "angle.in")
 connect!(model, "angle.out" => "y.in")
 
-function at_angle(angle)
+function at_angle(angle_rad)
     spec = operspec(model)
-    spec.outputs["y"].y = angle
+    spec.outputs["y"].y = angle_rad
     spec.outputs["y"].known = true
     return linearise(model, findop(model, spec))                # from every Inport to every Outport
 end

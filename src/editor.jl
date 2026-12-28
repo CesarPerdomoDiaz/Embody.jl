@@ -362,10 +362,10 @@ end
 
 # A page says goodbye both when it is closed and when it is reloaded. Only a
 # reloaded page sends another request.
-function close_unless_reopened(session::EditorSession; seconds = 4)
+function close_unless_reopened(session::EditorSession; delay_s = 4)
     goodbye = @atomic session.requests
     errormonitor(@async begin
-        sleep(seconds)
+        sleep(delay_s)
         (@atomic session.requests) == goodbye && close(session)
     end)
 end
@@ -650,10 +650,10 @@ function run_document(session::EditorSession, doc, place = Place(); go_on = fals
               if !set_variable(session.workspace, name, value)]
     return (; scopes, not_set = notSet, runs = describe_runs(session),
         stopped = (@atomic live.stopping),
-        time = last(result.time), behind = live.behind)
+        time = last(result.time), behind = live.behind_s)
 end
 
-const LIVE_WINDOW = 30      # seconds of the model shown while it runs
+const LIVE_WINDOW_s = 30    # how much of the model shown while it runs
 
 # What the page sends and asks for while a run goes on: the keys held down, whether to pause, and,
 # with `plots`, the latest signals, which it then reads like those of any other run.
@@ -665,9 +665,10 @@ function watch_run(session::EditorSession, body)
     paused = get(body, "paused", nothing)
     paused isa Bool && (@atomic live.paused = paused)
     answer = (;
-        running = true, paused = (@atomic live.paused), live.behind, session.liveModel.keys)
+        running = true, paused = (@atomic live.paused), behind = live.behind_s,
+        session.liveModel.keys)
     get(body, "plots", false) === true || return answer
-    result = recent_result(live, LIVE_WINDOW)
+    result = recent_result(live, LIVE_WINDOW_s)
     result === nothing && return answer
     number = session.liveModel.run
     if !isempty(session.runs) && last(session.runs).number == number[]

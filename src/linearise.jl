@@ -84,12 +84,12 @@ function pole_lines(system::LinearModel; most)
     rows = map(filter(pole -> imag(pole) >= 0, system.poles)) do pole
         exponent = system.period == 0 ? pole :
                    iszero(pole) ? complex(-Inf) : log(pole) / system.period
-        frequency = abs(exponent)
+        frequency_radps = abs(exponent)
         [
             iszero(imag(pole)) ? neat(real(pole)) :
             "$(neat(real(pole))) ± $(neat(imag(pole)))i",
-            frequency < 1e-9 ? "" :
-            isfinite(frequency) ? neat(-real(exponent) / frequency) : "1", neat(frequency)]
+            frequency_radps < 1e-9 ? "" :
+            isfinite(frequency_radps) ? neat(-real(exponent) / frequency_radps) : "1", neat(frequency_radps)]
     end
     return table_lines(["Poles", "Damping", "Frequency (rad/s)"], rows; right = 2:3, most)
 end
@@ -277,22 +277,22 @@ function linear_matrices(setup::LinearSetup)
     C, D = slopes[outputRows, state], slopes[outputRows, input]
 
     if isempty(sampled_runners(compiled))
-        A, B, period = slopes[rateRows, state], slopes[rateRows, input], 0.0
+        A, B, period_s = slopes[rateRows, state], slopes[rateRows, input], 0.0
     else
-        period = Float64(compiled.base * only(compiled.multiples))
-        E, G, K = motion_between_samples(setup, held, period, conditions)
+        period_s = Float64(compiled.base_s * only(compiled.multiples))
+        E, G, K = motion_between_samples(setup, held, period_s, conditions)
         moved = [E zeros(length(x0), length(z0)) K] + G * slopes[heldRows, :]
         A = [moved[:, state]; slopes[nextRows, state]]
         B = [moved[:, input]; slopes[nextRows, input]]
     end
     all(isfinite, slopes) && all(isfinite, A) ||
         throw(ArgumentError("a signal is infinite or undefined at this operating point"))
-    return A, B, C, D, period, switching
+    return A, B, C, D, period_s, switching
 end
 
 # Between samples, only the continuous states move, while the rest is constant. Returns how their values at
 # the next sample depend on those at this one, on the signals that are held, and on the inputs.
-function motion_between_samples(setup::LinearSetup, held, period, conditions)
+function motion_between_samples(setup::LinearSetup, held, period_s, conditions)
     (; compiled, time, x0, inputCount) = setup
     heldValues = compiled.signals[held]
     xPart, heldPart, uPart = split_ranges(length(x0), length(held), inputCount)
@@ -305,7 +305,7 @@ function motion_between_samples(setup::LinearSetup, held, period, conditions)
     end
     F, _ = jacobian(between, [x0; heldValues; zeros(inputCount)], conditions)
     # The matrix exponential gives the motion over one period exactly.
-    whole = exp([F * period; zeros(length(held) + inputCount, size(F, 2))])
+    whole = exp([F * period_s; zeros(length(held) + inputCount, size(F, 2))])
     return whole[xPart, xPart], whole[xPart, heldPart], whole[xPart, uPart]
 end
 
@@ -313,7 +313,7 @@ function linear_model(model::Model, points, at::Union{Nothing, Real, OperatingPo
     compiled = compile(model; form = linear_form)
     length(compiled.multiples) <= 1 ||
         throw(ArgumentError("the model has sampled blocks with different periods, " *
-                            "$(join(Float64.(compiled.base .* compiled.multiples), ", ")) s, so it has no single linear model; linearise a model of one part at a time"))
+                            "$(join(Float64.(compiled.base_s .* compiled.multiples), ", ")) s, so it has no single linear model; linearise a model of one part at a time"))
     point = at isa Real ? operating_point(model; time = at) : at
     time = point === nothing ? 0.0 : Float64(point.time)
     point === nothing || restore_point!(compiled, point, time; saved = true)
@@ -321,7 +321,7 @@ function linear_model(model::Model, points, at::Union{Nothing, Real, OperatingPo
     evaluate_outputs!(compiled, copy(compiled.x), time)
 
     setup = LinearSetup(model, compiled, points, time)
-    A, B, C, D, period, switching = linear_matrices(setup)
+    A, B, C, D, period_s, switching = linear_matrices(setup)
     states = [continuous_names(compiled); sampled_names(compiled)]
     inputs = signal_names(setup.inputs, setup.inputSlots)
     outputs = signal_names(setup.outputs, setup.outputSlots)
@@ -340,7 +340,7 @@ function linear_model(model::Model, points, at::Union{Nothing, Real, OperatingPo
     any(runner -> runner.block isa SmoothDelay, compiled.runners) &&
         push!(notes, "time delays are approximated, which is good only for slow changes")
     return LinearModel(A[keep, keep], B[keep, :], C[:, keep], D,
-        period, states[keep], inputs, outputs, notes)
+        period_s, states[keep], inputs, outputs, notes)
 end
 
 # Everything reached from the marked states, where A[i, k] ≠ 0 leads from k to i.

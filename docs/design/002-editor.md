@@ -117,10 +117,8 @@ Several windows can show the same model.
 
 ## Known limits
 
-- Live plots and hand-placed wire bends are missing, and a subsystem cannot be ungrouped
+- Hand-placed wire bends are missing, and a subsystem cannot be ungrouped
   except by undoing.
-- A value can be a number, vector, matrix or variable, but not a formula such as `2*pi`.
-  A `Formula` block can hold one.
 - A browser does not tell where a file it opened is. A model opened that way looks for the
   files it uses in Julia's current folder, and the panel on the right says so.
 - Opening and saving through file dialogs needs Edge or Chrome. Other browsers fall

@@ -22,8 +22,8 @@ display(signal_statistics(light, "position"; from = 1))
 println()
 
 frequencies = spectrum(light, "position"; from = 1)
-strongest = frequencies.frequency[argmax(frequencies.amplitude[2:end]) + 1]
-println("Swings at:           ", round(strongest; digits = 2), " Hz   (natural frequency: 2 rad/s = 0.32 Hz)")
+strongest_hz = frequencies.frequency[argmax(frequencies.amplitude[2:end]) + 1]
+println("Swings at:           ", round(strongest_hz; digits = 2), " Hz   (natural frequency: 2 rad/s = 0.32 Hz)")
 
 difference = compare_results(light, heavy, "position")
 println("Effect of damping:   ", round(difference.largest; digits = 2),

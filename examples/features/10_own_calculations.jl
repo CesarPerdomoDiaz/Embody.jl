@@ -5,7 +5,7 @@
 using SimulationLink
 
 # Any Julia code can be used, but it cannot be written as C. A Formula or a table can.
-air_density(altitude) = 1.225 * (1 - 2.25577e-5 * altitude)^4.2559
+air_density(altitude_m) = 1.225 * (1 - 2.25577e-5 * altitude_m)^4.2559
 
 model = Model("lift")
 add!(model, "alpha", Clock())                               # sweeps from 0 to 20 degrees in 20 s

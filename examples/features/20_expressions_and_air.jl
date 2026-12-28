@@ -66,8 +66,8 @@ connect!(model, "speed.out" => "square.in3")
 connect!(model, "square.out" => "drag.in")
 
 out = simulate(model; stop = 120)
-fastest = maximum(out["speed"])
-println("Fastest: ", round(fastest; digits = 1), " m/s, at ",
+fastest_mps = maximum(out["speed"])
+println("Fastest: ", round(fastest_mps; digits = 1), " m/s, at ",
     round(Int, out["altitude"][argmax(out["speed"])]), " m")
 println("After two minutes, in thicker air: ", round(out["speed"][end]; digits = 1), " m/s")
 

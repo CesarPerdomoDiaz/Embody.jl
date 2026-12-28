@@ -26,9 +26,9 @@ spec.inputs["thrust"].max = 3000
 trimPoint = findop(model, spec)
 display(trimPoint)
 
-byHand = 0.5 * 1.225 * 60^2 * 16 * 0.03
+thrustByHand_n = 0.5 * 1.225 * 60^2 * 16 * 0.03
 println("\nThrust found:       ", round(trimPoint["thrust"]; digits = 1), " N")
-println("Thrust by hand:     ", round(byHand; digits = 1), " N")
+println("Thrust by hand:     ", round(thrustByHand_n; digits = 1), " N")
 
 # Start a run there: the speed does not change.
 out = simulate(model; stop = 60, from = trimPoint)

@@ -77,7 +77,7 @@ mutable struct Simulation{F}
     const slots::Dict{String, SignalSlot}
     const given::Dict{String, String}               # names given to signals
     const ticks::Vector{Int}                        # when sampled blocks run, and at which times
-    const tickTimes::Vector{Float64}
+    const tickTimes_s::Vector{Float64}
     nextTick::Int
     const jumps::Vector{Float64}                    # the times at which a signal may jump
     const time::Vector{Float64}                     # as recorded so far
@@ -117,11 +117,12 @@ function run_linked(model::Model, live::LiveRun, links; stop::Real,
 
     t0, t1 = Float64(start), Float64(stop)
     origin = state === nothing ? t0 : state.origin
-    ticks, tickTimes = sample_ticks(compiled.base, compiled.multiples, origin, t1, t0)
+    ticks, tickTimes_s = sample_ticks(compiled.base_s, compiled.multiples, origin, t1, t0)
     # A signal may jump when a source switches, and when sampled blocks run.
-    jumps = sort!(union(filter(t -> t0 < t <= t1, compiled.switchTimes), filter(>(t0), tickTimes)))
+    jumps = sort!(union(filter(t -> t0 < t <= t1, compiled.switchTimes_s),
+        filter(>(t0), tickTimes_s)))
     simulation = Simulation(compiled, live, links, after_step, driven, t0, t1, origin,
-        saved, slots, given, ticks, tickTimes, 1, jumps, Float64[], Float64[])
+        saved, slots, given, ticks, tickTimes_s, 1, jumps, Float64[], Float64[])
 
     open_links!(simulation)
     lock(live.lock) do
@@ -235,8 +236,8 @@ end
 
 # Evaluate the model just after a jump, running the sampled blocks that are due.
 function record_jump!(simulation::Simulation, x, t)
-    (; compiled, links, ticks, tickTimes, nextTick) = simulation
-    due = nextTick <= length(ticks) && tickTimes[nextTick] == t
+    (; compiled, links, ticks, tickTimes_s, nextTick) = simulation
+    due = nextTick <= length(ticks) && tickTimes_s[nextTick] == t
     if due
         set_due!(compiled, ticks[nextTick])
         for (runner, link) in links

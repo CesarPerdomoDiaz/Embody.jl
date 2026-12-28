@@ -11,7 +11,7 @@ const CHECKS = Dict(
         example -> isapprox(example.out["speed"][end], 24; rtol = 0.001) &&
                    example.again["speed"] == example.out["speed"],
     "02_plot_and_measure.jl" =>
-        example -> isapprox(example.strongest, 1 / pi; rtol = 0.1) &&
+        example -> isapprox(example.strongest_hz, 1 / pi; rtol = 0.1) &&
                    isapprox(example.info.overshoot, 100exp(-pi * 0.1 / sqrt(0.99)); rtol = 0.1),
     "03_solvers.jl" =>
         example -> length(example.stiff.time) < 500 &&
@@ -19,15 +19,15 @@ const CHECKS = Dict(
             (
                 example.usual, example.stiff, example.fixed)),
     "04_trim.jl" =>
-        example -> isapprox(example.trimPoint["thrust"], example.byHand; rtol = 1e-6) &&
+        example -> isapprox(example.trimPoint["thrust"], example.thrustByHand_n; rtol = 1e-6) &&
                    isapprox(example.out["speed"][end], 60; atol = 1e-4),
     "05_linearise.jl" =>
         example -> isapprox(prod(example.hanging.poles), 9.81; rtol = 1e-4) &&
                    isapprox(prod(example.upright.poles), -9.81; rtol = 1e-4) &&
                    isapprox(example.toRate.C, [1 0]; atol = 1e-6),
     "06_bode.jl" =>
-        example -> isapprox(example.phaseMargin, margin_by_hand(); atol = 0.1) &&
-                   isnan(example.gainMargin),
+        example -> isapprox(example.phaseMargin_deg, margin_by_hand(); atol = 0.1) &&
+                   isnan(example.gainMargin_db),
     "07_step_response.jl" =>
         example -> isapprox(
             maximum(example.response.response), 1 +
@@ -58,7 +58,7 @@ const CHECKS = Dict(
                                                                             9; atol = 3e-3) &&
                    example.out["pitch_rate"] != example.calm["pitch_rate"],
     "15_new_block.jl" =>
-        example -> isapprox(example.period, 2pi * sqrt(1 / 9.81); rtol = 0.002),
+        example -> isapprox(example.period_s, 2pi * sqrt(1 / 9.81); rtol = 0.002),
     "16_parameter_study.jl" =>
         example -> length(example.study) == 4 &&
                    all(((_, result),) -> isapprox(result["motor.out"][end], 10; rtol = 0.02), example.study),
@@ -71,7 +71,7 @@ const CHECKS = Dict(
     "20_expressions_and_air.jl" =>
         example -> isapprox(example.out["speed"][end],
             fall_by_hand(example.out["altitude"][end]); rtol = 0.03) &&
-                   example.fastest > 1.4 * example.out["speed"][end],
+                   example.fastest_mps > 1.4 * example.out["speed"][end],
     "21_real_time.jl" => example -> isapprox(example.out["level"][end], 1; atol = 0.1))
 
 # The speed at which the drag equals the weight.
