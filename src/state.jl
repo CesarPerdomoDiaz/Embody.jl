@@ -51,7 +51,7 @@ function capture_state(compiled::CompiledModel, time, origin)
             get(conditions, objectid(runner.on), Bool[]), [
                 runner.starting[], runner.fresh[]],
             gate === nothing ? Float64[] :
-            Float64[gate.on, gate.active, gate.first, gate.before, gate.stopped],
+            Float64[gate.on, gate.active, gate.first, gate.before, gate.stopped_s],
             [[change.index - first(runner.range) + 1, change.value, change.replace]
              for change in runner.changes])
     end
@@ -89,7 +89,7 @@ function restore_run_state!(compiled::CompiledModel, state::SimulationState; exc
         if runner.block isa GateControl
             gate = runner.block.gate
             gate.on, gate.active, gate.first, gate.before = block.gate[1:4] .!= 0
-            gate.stopped = block.gate[5]
+            gate.stopped_s = block.gate[5]
         end
         for (element, value, replace) in block.changes
             push!(runner.changes,

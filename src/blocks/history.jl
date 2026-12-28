@@ -72,9 +72,9 @@ end
 
 # The range the output can reach by time t.
 function reach(block::RateLimiter, z, k, t)
-    passed = max(t - z[1], 0)
+    passed_s = max(t - z[1], 0)
     # An infinite rate means no limit, even when no time has passed.
-    limit(rate) = isinf(rate) ? rate : z[2k] + rate * passed
+    limit(rate) = isinf(rate) ? rate : z[2k] + rate * passed_s
     return limit(block.falling), limit(block.rising)
 end
 
@@ -85,7 +85,7 @@ function outputs!(y, block::RateLimiter, x, z, u, t)
     return nothing
 end
 
-resume!(z, ::RateLimiter, timeOff) = (z[1] += timeOff; nothing)
+resume!(z, ::RateLimiter, timeOff_s) = (z[1] += timeOff_s; nothing)
 
 condition_count(block::RateLimiter) = prod(block.size)
 function limited(block::RateLimiter, z, k, u, t)
@@ -155,9 +155,9 @@ function accept!(z, block::TimeDelay, x, u, t)
     return nothing
 end
 
-function resume!(z, block::TimeDelay, timeOff)
+function resume!(z, block::TimeDelay, timeOff_s)
     for k in 1:entry_length(block):length(z)
-        z[k] += timeOff
+        z[k] += timeOff_s
     end
 end
 

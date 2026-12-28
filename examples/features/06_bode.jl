@@ -17,37 +17,37 @@ connect!(model, "actuator.out" => "aircraft.in")
 connect!(model, "aircraft.out" => "pitch_rate.in")
 
 response = frequency_response(linearise(model))                    # it chooses the frequencies by itself
-frequency, magnitude, phase = response.frequency, response.magnitude[:, 1, 1],
-response.phase[:, 1, 1]
+frequency_radps, magnitude_db, phase_deg = response.frequency,
+response.magnitude[:, 1, 1], response.phase[:, 1, 1]
 
 # Where a falling curve crosses a level, on a straight line between the points.
 function crossing(values, level, other)
     k = findfirst(i -> values[i] >= level > values[i + 1], 1:(length(values) - 1))
     k === nothing && return (NaN, NaN)
     share = (values[k] - level) / (values[k] - values[k + 1])
-    return frequency[k] + share * (frequency[k + 1] - frequency[k]),
+    return frequency_radps[k] + share * (frequency_radps[k + 1] - frequency_radps[k]),
     other[k] + share * (other[k + 1] - other[k])
 end
-gainCrossover, phaseThere = crossing(magnitude, 0, phase)
-phaseMargin = 180 + phaseThere
-phaseCrossover, magnitudeThere = crossing(phase, -180, magnitude)
-gainMargin = -magnitudeThere
+gainCrossover_radps, phaseThere_deg = crossing(magnitude_db, 0, phase_deg)
+phaseMargin_deg = 180 + phaseThere_deg
+phaseCrossover_radps, magnitudeThere_db = crossing(phase_deg, -180, magnitude_db)
+gainMargin_db = -magnitudeThere_db
 
 println("Frequency (rad/s)   Magnitude (dB)   Phase (degrees)")
 println("─────────────────   ──────────────   ───────────────")
-for k in round.(Int, range(1, length(frequency); length = 9))
+for k in round.(Int, range(1, length(frequency_radps); length = 9))
     println(
-        lpad(round(frequency[k]; sigdigits = 3), 17), lpad(round(magnitude[k]; digits = 1), 17),
-        lpad(round(phase[k]; digits = 1), 18))
+        lpad(round(frequency_radps[k]; sigdigits = 3), 17), lpad(round(magnitude_db[k]; digits = 1), 17),
+        lpad(round(phase_deg[k]; digits = 1), 18))
 end
-println("\nPhase margin:   ", round(phaseMargin; digits = 1),
-    " degrees at ", round(gainCrossover; digits = 2), " rad/s")
+println("\nPhase margin:   ", round(phaseMargin_deg; digits = 1),
+    " degrees at ", round(gainCrossover_radps; digits = 2), " rad/s")
 println("Gain margin:    ",
-    isnan(gainMargin) ? "without limit: the phase never reaches -180 degrees" :
-    "$(round(gainMargin; digits = 1)) dB")
+    isnan(gainMargin_db) ? "without limit: the phase never reaches -180 degrees" :
+    "$(round(gainMargin_db; digits = 1)) dB")
 
 # To see the curves:
 # - in the editor, press Trim / linearise, linearise, and choose the Bode plot
 # - or with the package Plots, which must be installed separately:
 #     using Plots
-#     plot(plot(w, magnitude; ylabel = "dB"), plot(w, phase; ylabel = "degrees"); layout = (2, 1), xscale = :log10, legend = false)
+#     plot(plot(frequency_radps, magnitude_db; ylabel = "dB"), plot(frequency_radps, phase_deg; ylabel = "degrees"); layout = (2, 1), xscale = :log10, legend = false)

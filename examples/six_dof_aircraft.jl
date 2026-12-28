@@ -20,14 +20,14 @@ using SimulationLink
 file = joinpath(@__DIR__, "six_dof_aircraft.toml")
 
 # What is common to both trims below: a speed, no sideslip, and a constant altitude.
-function steady_flight(speed)
+function steady_flight(speed_mps)
     spec = operspec(file)
     for name in ("north_state", "east_state")               # it may move over the ground
         spec.states["aircraft/navigation/$name"].steady = false
         spec.states["aircraft/navigation/$name"].known = true
     end
     spec.states["aircraft/navigation/altitude_state"].known = true
-    spec.outputs["speed"].y = speed
+    spec.outputs["speed"].y = speed_mps
     spec.outputs["speed"].known = true
     spec.outputs["beta"].y = 0
     spec.outputs["beta"].known = true
@@ -51,8 +51,8 @@ angles.x = [deg2rad(30), 0, 0]
 angles.known = [true, false, true]
 angles.steady = [true, true, false]                         # the heading keeps changing
 turn = findop(file, spec)
-turning = turn["body_rates"][3] / (cos(turn["bank"]) * cos(turn["pitch"]))
-println("\nIn the turn, the heading changes by ", round(rad2deg(turning); digits = 2), " degrees per second")
+turning_radps = turn["body_rates"][3] / (cos(turn["bank"]) * cos(turn["pitch"]))
+println("\nIn the turn, the heading changes by ", round(rad2deg(turning_radps); digits = 2), " degrees per second")
 
 # ---- Linearise, and look at the stability ----
 

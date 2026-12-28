@@ -11,9 +11,9 @@ mutable struct LiveRun
     @atomic stopping::Bool
     const lock::ReentrantLock       # held while anything below is read or changed from another task
     keys::Set{String}               # held down now, in lower case
-    since::Float64                  # the real time, and the time of the model, that belong together
-    sinceTime::Float64
-    behind::Float64                 # real seconds lost because the computer was too slow
+    since_s::Float64                # the real time, and the time of the model, that belong together
+    sinceTime_s::Float64
+    behind_s::Float64               # real seconds lost because the computer was too slow
     time::Vector{Float64}           # as recorded so far
     values::Vector{Float64}
     slots::Dict{String, SignalSlot}
@@ -39,7 +39,7 @@ live_step(live::LiveRun) = live.pace > 0 ? 0.02 * live.pace : Inf
 "Wait until it is time for `t`. Returns whether the run should go on."
 function keep_pace!(live::LiveRun, t)
     function restart_clock!()
-        live.since, live.sinceTime = now_seconds(), t
+        live.since_s, live.sinceTime_s = now_seconds(), t
     end
     if @atomic live.paused
         while (@atomic live.paused) && !(@atomic live.stopping)
@@ -49,25 +49,25 @@ function keep_pace!(live::LiveRun, t)
     end
     (@atomic live.stopping) && return false
     live.pace > 0 || return true
-    isnan(live.since) && restart_clock!()
+    isnan(live.since_s) && restart_clock!()
     while !(@atomic live.stopping)
-        ahead = live.since + (t - live.sinceTime) / live.pace - now_seconds()
-        if ahead < -0.25        # too slow; do not rush to catch up afterwards
-            live.behind -= ahead
+        ahead_s = live.since_s + (t - live.sinceTime_s) / live.pace - now_seconds()
+        if ahead_s < -0.25        # too slow; do not rush to catch up afterwards
+            live.behind_s -= ahead_s
             restart_clock!()
         end
-        ahead > 0.001 || break
-        sleep(min(ahead, 0.05))
+        ahead_s > 0.001 || break
+        sleep(min(ahead_s, 0.05))
     end
     yield()                     # the tasks that receive data and keys
     return !(@atomic live.stopping)
 end
 
-"The last `window` seconds of a run that is still going on, or `nothing` before it has begun."
-function recent_result(live::LiveRun, window)
+"The last `window_s` seconds of a run that is still going on, or `nothing` before it has begun."
+function recent_result(live::LiveRun, window_s)
     lock(live.lock) do
         (live.started && !isempty(live.time)) || return nothing
-        firstRow = searchsortedfirst(live.time, last(live.time) - window)
+        firstRow = searchsortedfirst(live.time, last(live.time) - window_s)
         width = length(live.values) ÷ length(live.time)
         return SimulationResult(live.time[firstRow:end],
             reshape(live.values[((firstRow - 1) * width + 1):end], width, :), live.slots, live.names)

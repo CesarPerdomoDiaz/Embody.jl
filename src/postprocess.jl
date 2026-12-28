@@ -14,19 +14,19 @@ end
 
 # The part of a signal between two times, or all of it.
 function part_of(time, values, from, to)
-    begins, ends = something(from, first(time)), something(to, last(time))
-    first(time) <= begins <= ends <= last(time) || throw(ArgumentError(
-        "the times must be in order and within the run, from $(first(time)) to $(last(time)) s; got $begins and $ends"))
-    begins == ends && return [begins], [value_at(time, values, begins)]
+    begins_s, ends_s = something(from, first(time)), something(to, last(time))
+    first(time) <= begins_s <= ends_s <= last(time) || throw(ArgumentError(
+        "the times must be in order and within the run, from $(first(time)) to $(last(time)) s; got $begins_s and $ends_s"))
+    begins_s == ends_s && return [begins_s], [value_at(time, values, begins_s)]
     # Without a limit, everything recorded counts, also a jump at the very start or end.
-    firstInside = from === nothing ? 1 : searchsortedlast(time, begins) + 1
-    lastInside = to === nothing ? length(time) : searchsortedfirst(time, ends) - 1
+    firstInside = from === nothing ? 1 : searchsortedlast(time, begins_s) + 1
+    lastInside = to === nothing ? length(time) : searchsortedfirst(time, ends_s) - 1
     inside = firstInside:lastInside
     times, kept = time[inside], values[inside]
     from === nothing ||
-        (pushfirst!(times, begins); pushfirst!(kept, value_at(time, values, begins)))
+        (pushfirst!(times, begins_s); pushfirst!(kept, value_at(time, values, begins_s)))
     to === nothing ||
-        (push!(times, ends); push!(kept, value_at(time, values, ends; after = false)))
+        (push!(times, ends_s); push!(kept, value_at(time, values, ends_s; after = false)))
     return times, kept
 end
 
@@ -120,12 +120,12 @@ end
 
 function statistics_of(time, values)
     low, high = extrema(values)
-    whole = last(time) - first(time)
-    whole > 0 || return (; minimum = low, maximum = high, mean = values[end],
+    duration_s = last(time) - first(time)
+    duration_s > 0 || return (; minimum = low, maximum = high, mean = values[end],
         rms = abs(values[end]), std = 0.0, peak_to_peak = high - low)
     pieces(combine) = sum(k -> (time[k + 1] - time[k]) * combine(values[k], values[k + 1]),
         1:(length(time) - 1)) /
-                      whole
+                      duration_s
     # Counted from the lowest value, so that a constant has a deviation of exactly 0.
     mean = low + pieces((a, b) -> (a - low + b - low) / 2)
     square(a, b) = (a^2 + a * b + b^2) / 3          # the average of a straight line squared
@@ -222,17 +222,17 @@ function spectrum(result::SimulationResult, name::AbstractString; from = nothing
     window in ("hann", "none") ||
         throw(ArgumentError("`window` must be \"hann\" or \"none\", got `$window`"))
     slot = signal_slot(result, name)
-    begins, ends = Float64(something(from, first(result.time))),
+    begins_s, ends_s = Float64(something(from, first(result.time))),
     Float64(something(to, last(result.time)))
-    begins < ends ||
+    begins_s < ends_s ||
         throw(ArgumentError("a spectrum needs some time, but `from` is not before `to`"))
     # At least as fine as the recorded points are on average.
-    points = count(t -> begins <= t <= ends, result.time)
+    points = count(t -> begins_s <= t <= ends_s, result.time)
     pointCount = nextpow(2, clamp(4points, 1024, 2^17))
     even = resample_signals(
         SimulationResult(result.time, result.values[slot.range, :], Dict{
             String, SignalSlot}()),
-        begins .+ (ends - begins) / pointCount .* (0:(pointCount - 1)))
+        begins_s .+ (ends_s - begins_s) / pointCount .* (0:(pointCount - 1)))
     weights = window == "hann" ?
               [(1 - cospi(2k / pointCount)) / 2 for k in 0:(pointCount - 1)] :
               ones(pointCount)
@@ -246,7 +246,7 @@ function spectrum(result::SimulationResult, name::AbstractString; from = nothing
         amplitude[:, i] = 2 .* abs.(view(found, 1:half)) ./ sum(weights)
         amplitude[1, i] = abs(average)
     end
-    values = (; frequency = collect((0:(half - 1)) ./ (ends - begins)),
+    values = (; frequency = collect((0:(half - 1)) ./ (ends_s - begins_s)),
         amplitude = reshape(amplitude, half, slot.size...))
     return Measurements("Spectrum of $name", values; frequency = "Hz")
 end

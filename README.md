@@ -147,6 +147,11 @@ Names in the code: variables are in camelCase, such as `stateCount`. Types are i
 functions and their options in lower case with `_`, such as `save_csv` and `on_value`, as is usual in Julia. `x`, `z`, `u`, `y`
 and `t` always mean continuous states, sampled states, inputs, outputs and time.
 
+A variable that holds a physical quantity ends in `_` and its unit in lower case, such as `altitude_m`, `speed_mps`,
+`angle_rad` or `frequency_radps`. This is for names inside the code and the example scripts. Options, block settings, ports, the fields
+of results and the contents of model files have plain names, such as `stop` and `period`, with the unit in their help.
+`t`, `time` and lists of times are always in seconds.
+
 The code is formatted with JuliaFormatter, whose settings are in `.JuliaFormatter.toml`:
 `using JuliaFormatter; format(".")`. The documentation website is built by
 [docs/make.jl](docs/make.jl).

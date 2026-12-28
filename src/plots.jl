@@ -85,10 +85,10 @@ function read_signals(session::EditorSession, action, body)
     action == "csv" && return (;
         text = signals_csv(results, [item_name(session, item, items) for item in items], from, to))
     # Runs can have different lengths, so give each only the times it has. `nothing` if it has none.
-    within(result) = (begins = from === nothing ? nothing : max(from, first(result.time));
-        ends = to === nothing ? nothing : min(to, last(result.time));
-        something(begins, first(result.time)) <= something(ends, last(result.time)) ?
-        (; from = begins, to = ends) :
+    within(result) = (begins_s = from === nothing ? nothing : max(from, first(result.time));
+        ends_s = to === nothing ? nothing : min(to, last(result.time));
+        something(begins_s, first(result.time)) <= something(ends_s, last(result.time)) ?
+        (; from = begins_s, to = ends_s) :
         nothing)
     finite(value) = isfinite(value) ? value : nothing       # a gap in a plot
     labels(result) = element_labels("", result.slots["signal"].size)

@@ -175,7 +175,7 @@ accept!(z, ::AbstractBlock, x, u, t) = nothing
 Called when the enabled [`Subsystem`](@ref) around a block runs again, after `time_off` seconds. A
 block that remembers times must move them on by that much, as if no time had passed.
 """
-resume!(z, ::AbstractBlock, timeOff) = nothing
+resume!(z, ::AbstractBlock, timeOff_s) = nothing
 
 """
     linear_form(block)

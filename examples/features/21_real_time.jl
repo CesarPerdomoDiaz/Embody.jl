@@ -20,12 +20,12 @@ connect!(controller, "level.out" => "error.in2")
 connect!(controller, "error.out" => "pi.in")
 connect!(controller, "pi.out" => "valve.in")
 
-began = time()
+began_s = time()
 other = @async simulate(controller; stop = 5, pace = 1)
 out = simulate(tank; stop = 5, pace = 1)
 wait(other)
 
-println("5 s of the model took ", round(time() - began; digits = 1), " s")
+println("5 s of the model took ", round(time() - began_s; digits = 1), " s")
 println("The controller brought the level to ", round(out["level"][end]; digits = 2))
 
 isinteractive() && plot_signals(out, "level", "valve")

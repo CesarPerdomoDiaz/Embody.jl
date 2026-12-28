@@ -40,10 +40,10 @@ shortPeriod = linearise(
 # ---- Fly it: a pulse on the elevator, starting from trim ----
 
 t = 0:0.02:20
-elevator = [trimPoint["elevator"] + (1 <= x < 2 ? -0.01 : 0.0) for x in t]
+elevator_rad = [trimPoint["elevator"] + (1 <= x < 2 ? -0.01 : 0.0) for x in t]
 throttle = fill(trimPoint["throttle"], length(t))
 out = simulate(
-    harness; inputs = [t elevator throttle], from = trimPoint, stop = 20, parameters)
+    harness; inputs = [t elevator_rad throttle], from = trimPoint, stop = 20, parameters)
 
 println("\nSpeed during the run:   ", round(minimum(out["speed"]); digits = 2),
     " to ", round(maximum(out["speed"]); digits = 2), " m/s")

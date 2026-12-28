@@ -15,14 +15,14 @@ connect!(model, "aircraft.out" => "pitch_rate.in")
 
 # By name: a table of times and values, a function of time, or a constant.
 t = 0:0.02:10
-elevator = [2 <= x < 4 ? -0.02 : 0.0 for x in t]
+elevator_rad = [2 <= x < 4 ? -0.02 : 0.0 for x in t]
 out = simulate(model; stop = 10, inputs = [
-    "elevator" => (t, elevator), "gust" => t -> 0.002 * sin(3t)])
+    "elevator" => (t, elevator_rad), "gust" => t -> 0.002 * sin(3t)])
 println("Pitch rate with the gust:   ", round(minimum(out["pitch_rate"]); digits = 4),
     " to ", round(maximum(out["pitch_rate"]); digits = 4), " rad/s")
 
 # Or one matrix, as read from a CSV file: time first, then the inputs in the order of their blocks.
-table = [t elevator zeros(length(t))]
+table = [t elevator_rad zeros(length(t))]
 calm = simulate(model; stop = 10, inputs = table, interpolate = false)          # held until the next time
 println("Highest without the gust:   ", round(maximum(calm["pitch_rate"]); digits = 4), " rad/s")
 

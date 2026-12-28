@@ -30,9 +30,9 @@ function connect_lorenz!(model, name, other)
     connect!(model, "coupling.out" => "x_rate_$name.k")
 end
 
-function two_lorenz(strength; switchOn = 20)
+function two_lorenz(strength; switchOn_s = 20)
     model = Model("two_lorenz")
-    add!(model, "coupling", Step(; time = switchOn, before = 0, after = strength))
+    add!(model, "coupling", Step(; time = switchOn_s, before = 0, after = strength))
     add_lorenz!(model, "a", (1.0, 1.0, 1.0))
     add_lorenz!(model, "b", (-5.0, 3.0, 20.0))
     connect_lorenz!(model, "a", "b")

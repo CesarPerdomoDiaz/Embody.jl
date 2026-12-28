@@ -5,19 +5,19 @@
 using SimulationLink
 
 struct Pendulum <: AbstractBlock
-    length::Float64
-    damping::Float64
-    start::Float64                  # first angle, in radians
+    length_m::Float64
+    damping::Float64                # in 1/s
+    start_rad::Float64              # first angle
 end
 
 SimulationLink.inports(::Pendulum) = (Port(:torque),)
 SimulationLink.outports(::Pendulum) = (Port(:angle),)
 SimulationLink.feedthrough(::Pendulum) = (false,)       # the angle does not depend on the torque at once
-SimulationLink.initial_continuous(block::Pendulum) = [block.start, 0.0]
+SimulationLink.initial_continuous(block::Pendulum) = [block.start_rad, 0.0]
 SimulationLink.outputs!(y, ::Pendulum, x, z, u, t) = (y[1][] = x[1]; nothing)
 function SimulationLink.derivatives!(dx, block::Pendulum, x, z, u, t)
     dx[1] = x[2]
-    dx[2] = -9.81 / block.length * sin(x[1]) - block.damping * x[2] + u[1][]
+    dx[2] = -9.81 / block.length_m * sin(x[1]) - block.damping * x[2] + u[1][]
     return nothing
 end
 
@@ -31,10 +31,11 @@ connect!(model, "none.out" => "pendulum.torque")
 connect!(model, "pendulum.angle" => "angle.in")
 
 out = simulate(model; stop = 10, maxstep = 0.02)
-angle = out["angle"]
-downward = [out.time[k] for k in 2:length(angle) if angle[k - 1] > 0 >= angle[k]]
-period = (downward[end] - downward[1]) / (length(downward) - 1)
-println("Time of one swing:   ", round(period; digits = 3), " s   (in theory: ",
+angle_rad = out["angle"]
+downward_s = [out.time[k] for k in 2:length(angle_rad)
+              if angle_rad[k - 1] > 0 >= angle_rad[k]]
+period_s = (downward_s[end] - downward_s[1]) / (length(downward_s) - 1)
+println("Time of one swing:   ", round(period_s; digits = 3), " s   (in theory: ",
     round(2pi * sqrt(1 / 9.81); digits = 3), " s)")
 
 # To use it in the editor and in model files too, see the help of register_block!

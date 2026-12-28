@@ -132,9 +132,9 @@ function describe_poles(system::LinearModel)
                    iszero(pole) ? complex(-Inf) : log(pole) / system.period
         value = iszero(imag(pole)) ? short(real(pole)) :
                 "$(short(real(pole))) $(imag(pole) < 0 ? "−" : "+") $(short(abs(imag(pole))))i"
-        frequency = abs(exponent)
-        (; value, frequency = isfinite(frequency) ? short(frequency) : "∞",
-            damping = frequency < 1e-9 ? "–" :
-                      isfinite(frequency) ? short(-real(exponent) / frequency) : "1.0")
+        frequency_radps = abs(exponent)
+        (; value, frequency = isfinite(frequency_radps) ? short(frequency_radps) : "∞",
+            damping = frequency_radps < 1e-9 ? "–" :
+                      isfinite(frequency_radps) ? short(-real(exponent) / frequency_radps) : "1.0")
     end
 end

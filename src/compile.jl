@@ -90,10 +90,10 @@ function run_outputs!(runner::BlockRunner{GateControl}, mode::Symbol)
     end
     gate.active = outer && gate.on
     if gate.active && !wasActive
-        timeOff = runner.clock[] - gate.stopped
-        timeOff > 0 && foreach(member -> resume_block!(member, timeOff), gate.members)
+        timeOff_s = runner.clock[] - gate.stopped_s
+        timeOff_s > 0 && foreach(member -> resume_block!(member, timeOff_s), gate.members)
     elseif wasActive && !gate.active
-        gate.stopped = runner.clock[]
+        gate.stopped_s = runner.clock[]
         # The solver may have tried values since the last time that counted.
         foreach(
             member -> copyto!(
@@ -103,7 +103,7 @@ function run_outputs!(runner::BlockRunner{GateControl}, mode::Symbol)
     return nothing
 end
 
-resume_block!(runner::BlockRunner, timeOff) = resume!(runner.z, runner.block, timeOff)
+resume_block!(runner::BlockRunner, timeOff_s) = resume!(runner.z, runner.block, timeOff_s)
 
 reset_members!(gate::Gate) = foreach(reset_block!, gate.members)
 function reset_block!(runner::BlockRunner)
@@ -172,13 +172,13 @@ struct CompiledModel
     dx::Vector{Float64}
     clock::Base.RefValue{Float64}
     slots::Dict{String, SignalSlot}    # "block.port" => storage
-    switchTimes::Vector{Float64}     # sorted
-    base::Rational{Int}               # seconds per tick
+    switchTimes_s::Vector{Float64}   # sorted
+    base_s::Rational{Int}             # seconds per tick
     multiples::Vector{Int}            # the different sample periods, in ticks
     on::Vector{Bool}                  # conditions of all blocks, as last evaluated
     wasOn::Vector{Bool}              # the same, after the last event
     watchers::Vector{Tuple{BlockRunner, UnitRange{Int}}}   # blocks with conditions
-    largestStep::Float64
+    largestStep_s::Float64
     names::Vector{String}             # of the block of each runner
     owner::Vector{Int}                # the runner that computes each signal
     kept::Vector{Float64}             # all signals as last recorded
@@ -196,7 +196,7 @@ function compile(model::Model; form = identity)
     end
     periods = unique(sample_time(block).period
     for block in model.blocks if sample_time(block) isa Periodic)
-    base, multiples = common_ticks(periods)
+    base_s, multiples = common_ticks(periods)
 
     # Assign storage for outputs and states, in the order blocks were added.
     outputSlots = Dict{PortIndex, SignalSlot}()
@@ -264,7 +264,7 @@ function compile(model::Model; form = identity)
 
     times = Float64[t for block in model.blocks for t in switch_times(block)]
     return CompiledModel(
-        runners, signals, x, dx, clock, slots, sort!(unique!(times)), base, multiples,
+        runners, signals, x, dx, clock, slots, sort!(unique!(times)), base_s, multiples,
         on, copy(on), watchers, minimum(largest_step, model.blocks; init = Inf),
         model.names[order], owner, kept, filter(runner -> runner.block isa GateControl, runners),
         form === identity ? :step : :follow)
@@ -300,7 +300,7 @@ end
 
 # Let blocks set their states from the first inputs. Needs all sampled blocks to be due.
 function start_states!(compiled::CompiledModel, t)
-    foreach(runner -> runner.block.gate.stopped = t, compiled.controls)
+    foreach(runner -> runner.block.gate.stopped_s = t, compiled.controls)
     evaluate_outputs!(compiled, copy(compiled.x), t, :decide)
 end
 
@@ -322,7 +322,7 @@ function finish_moment!(compiled::CompiledModel)
         gate = runner.block.gate
         is_triggered(gate) && (gate.on = false)
         wasActive, gate.active = gate.active, runner.gate.active && gate.on
-        wasActive && !gate.active && (gate.stopped = compiled.clock[])
+        wasActive && !gate.active && (gate.stopped_s = compiled.clock[])
     end
 end
 
