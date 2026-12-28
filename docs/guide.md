@@ -14,8 +14,11 @@ How to build, simulate and analyse models with SimulationLink. For installation,
 - [Keeping signals](#keeping-signals)
 - [Plotting and measuring](#plotting-and-measuring)
 - [Choosing a solver](#choosing-a-solver)
+- [Stopping, saving and going on](#stopping-saving-and-going-on)
+- [Flying the model in real time](#flying-the-model-in-real-time)
 - [Trim and linearise](#trim-and-linearise)
 - [Working from a script, as with Simulink](#working-from-a-script-as-with-simulink)
+- [C code for a flight computer](#c-code-for-a-flight-computer)
 - [Examples](#examples)
 - [When something goes wrong](#when-something-goes-wrong)
 
