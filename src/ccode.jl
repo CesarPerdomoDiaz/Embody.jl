@@ -584,10 +584,10 @@ function c_outputs(writer, block::PID, name, y, u, z)
 end
 function c_update(writer, block::PID, name, y, u, z)
     block.ki == 0 && block.kd == 0 && return
-    stateCount, T = prod(block.size), c_number(Float64(block.rate.period))
+    elementCount, T = prod(block.size), c_number(Float64(block.rate.period))
     several = block.size != ()
     slope, parts = c_pid(block, u, z, "k")
-    line(writer, several ? "for (int k = 0; k < $stateCount; k++) {" : "{")
+    line(writer, several ? "for (int k = 0; k < $elementCount; k++) {" : "{")
     block.kd == 0 || line(writer, "    double slope = $slope;")
     if block.ki != 0
         line(writer, "    double rate = ", c_sum([(block.ki, at(u[1]))]), ";")
@@ -624,7 +624,7 @@ used_inputs(_) = Int[]
 function c_outputs(writer, block::Formula, name, y, u, z)
     used = reduce(vcat, map(used_inputs, collect(block.nodes)))
     foreach(i -> i in used || ignore(writer, u[i]), eachindex(u))
-    text = [first(c_formula(writer, stateCount, u)) for stateCount in block.nodes]
+    text = [first(c_formula(writer, node, u)) for node in block.nodes]
     y[1].size == () && return define(writer, y[1], _ -> only(text))
     declare(writer, y[1])
     foreach(((k, value),) -> line(writer, "$(at(y[1], k - 1)) = $value;"), enumerate(text))

@@ -122,10 +122,10 @@ function read_signals(session::EditorSession, action, body)
             at = [inside(t) ? vec(collect(signal_at(result, "signal", t))) : nothing
                   for t in get_list(body, "at", Problem[])]
             return (;
-                lines = [(; label, statistics = tidy(begins), step = tidy(ends),
+                lines = [(; label, statistics = tidy(statistics), step = tidy(step),
                              at = [value === nothing ? nothing : finite(value[k])
                                    for value in at])
-                         for (k, (label, begins, ends)) in enumerate(zip(
+                         for (k, (label, statistics, step)) in enumerate(zip(
                 labels(result), each(statistics_of), each(step_numbers)))])
         end
         something(range.from, first(result.time)) <

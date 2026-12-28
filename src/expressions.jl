@@ -94,8 +94,8 @@ function expression_names(text::AbstractString)
     end
     try
         visit(parse_expression(text))
-    catch node
-        node isa ArgumentError || rethrow()
+    catch err
+        err isa ArgumentError || rethrow()
     end
     return names
 end

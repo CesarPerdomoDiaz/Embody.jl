@@ -74,7 +74,7 @@ initial_discrete(block::PID{Periodic}) = pid_states(block)
 filter_gain(block::PID{Continuous}) = block.filter
 filter_gain(block::PID{Periodic}) = 1 / (1 / block.filter + Float64(block.rate.period))
 
-# For element k: the output before limiting, and the derivative part of it. `s` holds the states.
+# For element k: the output before limiting, and the derivative part of it.
 function pid_parts(block::PID, states, error, k)
     integral = block.ki != 0 ? states[k] : zero(eltype(states))
     slope = block.kd != 0 ?

@@ -14,8 +14,8 @@ struct Constant{V} <: AbstractBlock
     value::V
 
     function Constant(value::Union{Real, AbstractArray{<:Real}})
-        first = parameter(value)
-        return new{typeof(first)}(first)
+        converted = parameter(value)
+        return new{typeof(converted)}(converted)
     end
 end
 
@@ -44,8 +44,8 @@ struct Gain{K, N} <: AbstractBlock
     outsize::Dims{N}
 
     function Gain(k::Real; size::Dims{N} = ()) where {N}
-        first = parameter(k)
-        return new{typeof(first), N}(first, size, size)
+        converted = parameter(k)
+        return new{typeof(converted), N}(converted, size, size)
     end
 
     function Gain(k::AbstractMatrix{<:Real}; size::Dims{N} = (Base.size(k, 2),)) where {N}
@@ -53,8 +53,8 @@ struct Gain{K, N} <: AbstractBlock
         N in (1, 2) && size[1] == columns || throw(ArgumentError(
             "a $(describe_size((rows, columns))) gain cannot multiply a " *
             "$(describe_size(size)) input; the input needs $columns row(s)"))
-        first = parameter(k)
-        return new{typeof(first), N}(first, size, (rows, Base.tail(size)...))
+        converted = parameter(k)
+        return new{typeof(converted), N}(converted, size, (rows, Base.tail(size)...))
     end
 end
 
@@ -93,9 +93,9 @@ struct Integrator{V} <: AbstractBlock
 
     function Integrator(x0::Union{Real, AbstractArray{<:Real}} = 0.0; lower::Real = -Inf,
             upper::Real = Inf, reset::Union{Symbol, AbstractString} = "none")
-        first = parameter(x0)
-        check_limits(first, lower, upper)
-        return new{typeof(first)}(first, lower, upper, check_reset(reset))
+        converted = parameter(x0)
+        check_limits(converted, lower, upper)
+        return new{typeof(converted)}(converted, lower, upper, check_reset(reset))
     end
 end
 
