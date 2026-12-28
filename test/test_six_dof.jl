@@ -75,11 +75,11 @@ end
     # The well-known rate of a level turn, which assumes no force to the side.
     @test turn.converged && turn["bank"] ≈ deg2rad(30) && abs(turn["climb"]) < 1e-6 &&
           turn["throttle"] > level["throttle"]
-    @test example.turning ≈ 9.80665 * tan(deg2rad(30)) / 53.64 rtol = 0.02
+    @test example.turning_radps ≈ 9.80665 * tan(deg2rad(30)) / 53.64 rtol = 0.02
     result = simulate(FILE; from = turn, stop = 20)
     @test all(isapprox(deg2rad(30); atol = 1e-4), result["bank"]) &&
           all(<(0.01), abs.(result["altitude"]))
-    @test result["heading"][end] ≈ 20 * example.turning rtol = 1e-3
+    @test result["heading"][end] ≈ 20 * example.turning_radps rtol = 1e-3
 end
 
 @testset "published modes" begin
