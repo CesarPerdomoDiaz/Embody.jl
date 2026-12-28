@@ -133,8 +133,11 @@ A block of [your own type](#your-own-calculations) must be registered with `regi
 A file can be loaded, or simulated directly with other values for its variables:
 
 ```julia
-model = load_model("motor.toml"; Kp = 3)
-out = simulate("motor.toml"; stop = 5, parameters = (Kp = 3,))
+examples = joinpath(pkgdir(SimulationLink), "examples")     # the models that come with the package
+file = joinpath(examples, "motor_speed.toml")
+
+model = load_model(file; Kp = 3)
+out = simulate(file; stop = 5, parameters = (Kp = 3,))
 ```
 
 A signal is named `block.port`, or just `block` if that is clear. You can also [give it a name](#signal-names). Where a signal jumps,
@@ -300,7 +303,8 @@ Numbers are shown with 5 digits. The values themselves, such as `s.rise_time` or
 These work on any result, whether from `simulate` or `out` from the editor:
 
 ```julia
-out = simulate(load_model("motor.toml"); stop = 5)
+file = joinpath(pkgdir(SimulationLink), "examples", "motor_speed.toml")
+out = simulate(load_model(file); stop = 5)
 
 plot_signals(out, "motor", "voltage_limit"; layout = "separate")       # the same window, from a script
 
@@ -312,7 +316,7 @@ signal_at(out, "motor", 1.234)                    # between two steps too
 even = resample_signals(out, 0.01)                # the same result, every 0.01 s
 f = spectrum(out, "motor"; from = 2)              # f.frequency in Hz, f.amplitude
 
-slower = simulate("motor.toml"; stop = 5, parameters = (Kp = 1,))
+slower = simulate(file; stop = 5, parameters = (Kp = 1,))
 compare_results(out, slower, "motor").largest     # the largest difference
 plot_signals(["Kp = 4" => out, "Kp = 1" => slower], "motor")
 ```
@@ -416,15 +420,18 @@ aircraft:
 2. Connect its output `servos` to the throttle and the control surfaces. Channels 1 to 4 are normally aileron, elevator,
    throttle and rudder for a plane.
 3. Press **Run**. The model waits for ArduPilot.
-4. Start ArduPilot: `sim_vehicle.py -v ArduPlane --model JSON:127.0.0.1 --console --map`. If it runs in WSL, use the address of Windows
-   as seen from WSL.
+4. Start ArduPilot: `sim_vehicle.py -v ArduPlane --model JSON:127.0.0.1 --console --map`. If it runs in WSL or on
+   another computer, use the address of the computer that runs your model, as seen from there.
+
+The **Address** setting of the block is where it listens. With the default, `0.0.0.0`, any device on your network can reach it while
+the model runs. If ArduPilot runs on this computer and outside WSL, set it to `127.0.0.1` to accept only programs on this computer.
 
 ArduPilot sets the speed of the run, so leave **Real time** off.
 
 ### Other programs and boards
 
 `UDPSend` and `UDPReceive` exchange numbers with any program or board on the network. A model that is only opened never sends or receives
-anything; that begins when it runs.
+anything; that begins when it runs. So before you run a model from someone else, look at the addresses in these blocks.
 
 ## Trim and linearise
 
@@ -532,7 +539,8 @@ subsystem, select it, and press **C code**. The window shows the two files, and 
 them in a folder. In code:
 
 ```julia
-generate_c(load_model("motor.toml"), "controller"; folder = "firmware")
+file = joinpath(pkgdir(SimulationLink), "examples", "digital_motor_control.toml")
+generate_c(load_model(file), "controller"; folder = mkpath("firmware"))
 ```
 
 This writes `controller.h` and `controller.c`. Call them from your own program:
@@ -580,7 +588,8 @@ the controller, press **C code**, then **Test C code (SIL)**. The model runs twi
 its C code. In code:
 
 ```julia
-result = sil_test(load_model("motor.toml"), "controller"; stop = 3)
+file = joinpath(pkgdir(SimulationLink), "examples", "digital_motor_control.toml")
+result = sil_test(load_model(file), "controller"; stop = 3)
 result.passed                                                       # true or false
 plot_signals(["model" => result.model, "C code" => result.code], "controller.voltage")
 ```

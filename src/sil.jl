@@ -11,7 +11,8 @@ controller `subsystem` as it is, and once with its compiled C code in its place,
 model. The test passes if the inputs and outputs of the controller are the same in both at every step.
 
 ```julia
-result = sil_test(load_model("motor.toml"), "controller"; stop = 3)
+file = joinpath(pkgdir(SimulationLink), "examples", "digital_motor_control.toml")
+result = sil_test(load_model(file), "controller"; stop = 3)
 result.passed
 plot_signals(["model" => result.model, "C code" => result.code], "controller.voltage")
 ```

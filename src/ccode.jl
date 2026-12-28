@@ -11,7 +11,8 @@ its name in `model`, or a path such as `"autopilot/pitch"`; without it, the whol
 Two files are written to `folder`, `name.h` and `name.c`, and their paths returned.
 
 ```julia
-generate_c(load_model("motor.toml"), "controller")
+file = joinpath(pkgdir(SimulationLink), "examples", "digital_motor_control.toml")
+generate_c(load_model(file), "controller")
 ```
 
 The code has a structure for the inputs, one for the outputs and one for the states, and two functions:

@@ -80,7 +80,7 @@ A linear system in state-space form, starting from the state `x0`:
     x' = A x + B u
     y  = C x + D u
 
-With `n` states, `model` inputs and `p` outputs, `A` is `n × n`, `B` is `n × m`, `C` is
+With `n` states, `m` inputs and `p` outputs, `A` is `n × n`, `B` is `n × m`, `C` is
 `p × n` and `D` is `p × m`. Where only one shape is possible, `B`, `C` and `D` can
 also be given as vectors or numbers. `D = 0` means no direct path, whatever its size.
 A single number for `x0` applies to every state.
