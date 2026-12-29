@@ -9,7 +9,7 @@ To write a block, extend the functions it needs: `inports`, `outports`,
 `feedthrough`, `sample_time`, `initial_continuous`, `initial_discrete`,
 `switch_times`, `outputs!`, `derivatives!` and `update!`. Blocks that switch or need
 the past can also use `condition_count`, `conditions!`, `event!`, `turn_count`,
-`turning_values!`, `start!`, `accept!`, `resume!` and `largest_step`. They are not exported, so extend them
+`turning_values!`, `start!`, `accept!`, `resume!`, `largest_step` and `usual_step`. They are not exported, so extend them
 as `SimulationLink.outputs!(...) = ...`. Use [`check_block`](@ref) to test the result.
 """
 abstract type AbstractBlock end
@@ -258,3 +258,9 @@ send!(::AbstractBlock, link, u, t) = nothing
 
 "The longest step, in seconds, the solver may take because of this block."
 largest_step(::AbstractBlock) = Inf
+
+"""
+The longest step, in seconds, that shows the signal of this block well. It limits the usual `maxstep`, but
+not one that the user gives, nor a fixed `step`.
+"""
+usual_step(::AbstractBlock) = Inf

@@ -189,6 +189,7 @@ struct CompiledModel
     turning::Vector{Float64}          # values whose turns matter, as last evaluated
     turners::Vector{Tuple{BlockRunner, UnitRange{Int}}}    # blocks with such values
     largestStep_s::Float64
+    usualStep_s::Float64              # the longest one if the user does not choose
     names::Vector{String}             # of the block of each runner
     owner::Vector{Int}                # the runner that computes each signal
     kept::Vector{Float64}             # all signals as last recorded
@@ -283,6 +284,7 @@ function compile(model::Model; form = identity)
         runners, signals, x, dx, clock, slots, sort!(unique!(times)), base_s, multiples,
         on, copy(on), watchers, turning, turners,
         minimum(largest_step, model.blocks; init = Inf),
+        minimum(usual_step, model.blocks; init = Inf),
         model.names[order], owner, kept, filter(runner -> runner.block isa GateControl, runners),
         form === identity ? :step : :follow)
 end

@@ -38,6 +38,7 @@ given by functions, and a block defines only the ones it needs.
 | `start!(x, z, b, u, t)` | Set states from the first inputs | does nothing |
 | `accept!(z, b, x, u, t)` | Remember a completed step (continuous blocks) | does nothing |
 | `largest_step(b)` | The longest step allowed | no limit |
+| `usual_step(b)` | The longest step if the user does not choose one | no limit |
 
 `u` and `y` are indexed by port: `u[1]` is the first input.
 
@@ -171,8 +172,9 @@ nothing changes.
 is called only for steps that are kept, so a step that is repeated leaves no trace.
 
 **Solvers.** DifferentialEquations.jl's component packages do the integration.
-Variable-step is the default, with steps no longer than 1/50 of the run unless
-`maxstep` says otherwise.
+Variable-step is the default, with steps no longer than 1/50 of the run, or a tenth of a
+cycle of the fastest `Sine`, unless `maxstep` says otherwise. The editor uses 1/500 of the run. Simulink®
+chooses its automatic maximum step in the same way, with a third of a cycle.
 
 `method = "stiff"` uses Rodas5P, chosen from six stiff methods on six models. Among them it was
 the most accurate on five, and on stiff ones took about 1/100 of Tsit5's time. It needs to
@@ -292,3 +294,5 @@ signals. Blocks need nothing extra.
   data point too, so it cannot step over a short pulse.
 - Scripts can use a file name in place of a model (`src/scripts.jl`). The file is read at each
   call and never written.
+
+MATLAB and Simulink are registered trademarks of The MathWorks, Inc.

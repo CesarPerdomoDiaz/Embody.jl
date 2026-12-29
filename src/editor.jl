@@ -709,7 +709,7 @@ end
 # The solver chosen in the model file, as options for `simulate`.
 function solver_options(settings, stop)
     solver, step = get(settings, "solver", "variable"), get(settings, "step", 0.001)
-    solver in VARIABLE_METHODS && return (; maxstep = stop / 500, method = solver)
+    solver in VARIABLE_METHODS && return (; usual_maxstep = stop / 500, method = solver)
     solver in FIXED_METHODS ||
         throw(ArgumentError("unknown solver `$solver`; use one of $(quoted_list([VARIABLE_METHODS; FIXED_METHODS]))"))
     step isa Real && isfinite(step) && step > 0 ||

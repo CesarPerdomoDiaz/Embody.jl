@@ -209,4 +209,40 @@ end
     end
 end
 
+@testset "a fast sine shortens the usual steps" begin
+    function fast(block; frequency = 300, sources = Sine(; amplitude = 2, frequency))
+        model = Model("t")
+        add!(model, "u", sources)
+        add!(model, "b", block)
+        connect!(model, "u.out" => "b.in")
+        return model
+    end
+    longest(result) = maximum(diff(result.time))
+    cycle = 2pi / 300
+    # Without the shorter steps, turns of the input would be missed.
+    signal(t) = 2sin(300t)
+    for (block, next) in (
+        Backlash(0.5) => (y, u, step) -> clamp(y, u - 0.25, u + 0.25),
+        RateLimiter(-100, Inf) => (y, u, step) -> max(u, y - 100step))
+        expected = in_short_steps(next, signal; step = 1e-7, stop = 1)
+        result = simulate(fast(block); stop = 1)
+        @test maximum(abs(y - expected(t))
+        for (t, y) in zip(result.time, result["b.out"])) < 1e-3
+        @test longest(result) <= cycle / 10 * (1 + 1e-9)
+    end
+    # What the user chooses stays, and so does a slow sine.
+    @test longest(simulate(fast(Gain(1)); stop = 1, maxstep = 0.02)) ≈ 0.02
+    @test longest(simulate(fast(Gain(1)); stop = 1, step = 0.05)) ≈ 0.05
+    @test longest(simulate(fast(Gain(1); frequency = 1); stop = 10)) ≈ 0.2
+    @test longest(simulate(fast(Gain(1); frequency = 0); stop = 10)) ≈ 0.2
+    # Also in a subsystem, and with the solver chosen in a file.
+    outer = Model("outer")
+    add!(outer, "inside", Subsystem(fast(Gain(1))))
+    @test longest(simulate(outer; stop = 1)) <= cycle / 10 * (1 + 1e-9)
+    path = joinpath(mktempdir(), "fast.toml")
+    save_model(path, fast(Gain(1)))
+    @test longest(simulate(path; stop = 10)) <= cycle / 10 * (1 + 1e-9)
+    @test longest(simulate(path; stop = 10, maxstep = 0.05)) ≈ 0.05
+end
+
 end
