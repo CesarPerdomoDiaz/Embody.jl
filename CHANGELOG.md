@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0 (not yet released)
+
+- `tune` finds the gains of a model file that meet goals: settling time, rise time, overshoot, signal limits and
+  disk margin. It needs BlackBoxOptim.jl, Optim.jl and RobustAndOptimalControl.jl, which are loaded only if you use it
+
 ## 0.1.0 (not yet released)
 
 The first public version. The interface may still change.

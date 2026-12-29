@@ -7,7 +7,7 @@ const FILES = ["interface", "basic_blocks", "model", "order",
     "linear", "sampled", "events", "functions", "subsystem", "tags", "conditional", "reference",
     "expressions", "nonlinear", "environment", "state", "live", "links",
     "pid", "motor_demo", "fixed_step", "stiff", "trim", "linearise", "responses",
-    "harness", "six_dof", "modelfile", "ccode", "sil", "editor", "live_model", "examples", "parallel",
+    "tune", "harness", "six_dof", "modelfile", "ccode", "sil", "editor", "live_model", "examples", "parallel",
     "quality"]
 
 @testset "SimulationLink" begin
