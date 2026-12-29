@@ -42,9 +42,6 @@ derivatives!(dx, block::Derivative, x, z, u, t) = (slope!(dx, block, x, u); noth
 Follows its input, but changes by no more than `rising` and no less than `falling`
 per second. `falling` is normally negative: `RateLimiter(-2, 2)`.
 
-If the input turns within a step of the solver, limiting can begin slightly late, so for exact results give
-`simulate` a small `maxstep`.
-
 Ports: input `in` and output `out`, both of the given `size`.
 """
 struct RateLimiter{N} <: AbstractBlock
@@ -102,6 +99,16 @@ function conditions!(on, block::RateLimiter, x, z, u, t)
     for k in 1:prod(block.size)
         direction = limited(block, z, k, u, t)
         on[2k - 1], on[2k] = direction > 0, direction < 0
+    end
+end
+
+# Limiting begins where the input starts to change faster than a rate. There, the distance between the
+# input and a line with that slope turns.
+turn_count(block::RateLimiter) = 2 * prod(block.size)
+function turning_values!(values, block::RateLimiter, z, u, t)
+    for k in 1:prod(block.size), (j, rate) in enumerate((block.falling, block.rising))
+
+        values[2k - 2 + j] = isinf(rate) ? 0.0 : u[1][k] - rate * (t - z[1])
     end
 end
 

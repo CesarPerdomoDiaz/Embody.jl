@@ -145,4 +145,68 @@ end
           half["n.out"][1] == signal_at(whole, "n.out", 1.0)
 end
 
+# What a block with a memory does to a signal, in very short steps.
+function in_short_steps(next, signal; step = 1e-5, stop = 10)
+    outputs = [signal(0.0)]
+    foreach(k -> push!(outputs, next(last(outputs), signal(k * step), step)), 1:round(Int, stop / step))
+    return t -> outputs[round(Int, t / step) + 1]
+end
+
+@testset "an input that turns within a step" begin
+    waves = (t -> 2sin(3t)) => ["u" => Sine(amplitude = 2, frequency = 3)],
+    (t -> 2sin(3t) + 0.5sin(11t)) => ["u" => Sine(amplitude = 2, frequency = 3),
+        "v" => Sine(amplitude = 0.5, frequency = 11)]
+    backlash(width) = Backlash(width) =>
+        (y, u, step) -> clamp(y, u - width / 2, u + width / 2)
+    limiter(low, high) = RateLimiter(low, high) =>
+        (y, u, step) -> clamp(u, y + low * step, y + high * step)
+    for (signal, sources) in waves,
+        (block, next) in (backlash(0.1), backlash(0.5), backlash(1.0), limiter(-1, Inf),
+            limiter(-Inf, 1), limiter(-1, 2), limiter(-5, 4))
+
+        model = Model("t")
+        foreach(((name, source),) -> add!(model, name, source), sources)
+        add!(model, "s", Sum("+" ^ length(sources)))
+        add!(model, "b", block)
+        foreach(((k, source),) -> connect!(model, "$(source.first).out" => "s.in$k"), enumerate(sources))
+        connect!(model, "s.out" => "b.in")
+        expected = in_short_steps(next, signal)
+        for options in ((;), (; method = "stiff"))
+            result = simulate(model; stop = 10, options...)
+            worst = maximum(abs(y - expected(t))
+            for (t, y) in zip(result.time, result["b.out"]))
+            @test worst < 5e-4
+            @test length(result.time) < 1500
+        end
+    end
+end
+
+@testset "backlash inside a loop" begin
+    # An oscillator held by a spring behind a gap, with an input of its own that turns.
+    model = Model("t")
+    add!(model, "r", Sine(amplitude = 1, frequency = 2))
+    add!(model, "e", Sum("+-"))
+    add!(model, "p", TransferFunction([5], [1, 0.4, 0]))
+    add!(model, "b", Backlash(0.3))
+    for connection in ("r.out" => "e.in1", "b.out" => "e.in2", "e.out" => "p.in", "p.out" => "b.in")
+        connect!(model, connection)
+    end
+    rough, fine = simulate(model; stop = 10), simulate(model; stop = 10, maxstep = 5e-4)
+    exact = [signal_at(fine, "b.out", t) for t in rough.time]
+    @test maximum(abs, rough["b.out"] - exact) < 1e-3
+end
+
+@testset "a constant or noisy input does not add steps" begin
+    for source in (Constant(0.1), Noise(1.0, 0.1), Step(time = 1))
+        times = map((Backlash(0.5), RateLimiter(-1, 1), Gain(1))) do block
+            model = Model("t")
+            add!(model, "u", source)
+            add!(model, "b", block)
+            connect!(model, "u.out" => "b.in")
+            length(simulate(model; stop = 10).time)
+        end
+        @test times[1] <= times[3] + 10 && times[2] <= times[3] + 250
+    end
+end
+
 end

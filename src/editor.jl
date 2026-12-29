@@ -329,10 +329,7 @@ function save_document(session::EditorSession, text, overwrite)
     if !overwrite && current != session.savedText
         return reply_json((; error = "the file was changed by another program"); status = 409)
     end
-    # Write next to the file, then swap, so a failure cannot leave half a model.
-    temporary = tempname(dirname(session.path))
-    write(temporary, text)
-    mv(temporary, session.path; force = true)
+    replace_file(session.path, text)
     session.savedText = text
     session.model === nothing ||
         lock(() -> remember_file!(session.model, session.path, text), session.lock)
@@ -561,7 +558,8 @@ function sil_document(session::EditorSession, doc, subsystem, period, place = Pl
     keep_run!(session, result.model, "model")
     keep_run!(session, result.code, "C code")
     # The difference is infinite if only one of the two values is.
-    signals = [(; signal..., largest = to_json(signal.largest)) for signal in result.signals]
+    signals = [(; signal..., largest = to_json(signal.largest))
+               for signal in result.signals]
     return (; result.passed, signals, result.steps, result.period, result.coverage,
         scopes = describe_scopes(model), runs = describe_runs(session))
 end

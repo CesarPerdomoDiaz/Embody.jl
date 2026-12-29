@@ -13,6 +13,5 @@ The first public version. The interface may still change.
 
 ### Known limits
 
-- `RateLimiter` and `Backlash` can be inaccurate if their input turns within a step of the solver. A small `maxstep` avoids this.
 - The automatic tests run on Windows and Linux, not on macOS, and do not cover the editor's page in the browser.
 - The package is not certified or qualified for producing flight software.

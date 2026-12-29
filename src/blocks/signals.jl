@@ -202,7 +202,6 @@ event!(x, ::Relay, k, on, z, u, t) = (on && (x[(k + 1) ÷ 2] = isodd(k)); nothin
 
 The play in gears or a linkage. The output stays where it is until its input has moved through the gap,
 `width` in all, and is then pushed along at half of `width` behind it. It starts in the middle of the gap.
-Where the input turns matters, so for exact results give `simulate` a small `maxstep`.
 
 Ports: input `in` and output `out`, both of the given `size`.
 """
@@ -243,6 +242,11 @@ function conditions!(on, block::Backlash, x, z, u, t)
         direction = push_direction(block, z, k, u)
         on[2k - 1], on[2k] = direction > 0, direction < 0
     end
+end
+# The output stays at the furthest point that the input pushed it to.
+turn_count(block::Backlash) = prod(block.size)
+function turning_values!(values, ::Backlash, z, u, t)
+    (foreach(k -> values[k] = u[1][k], eachindex(values)); nothing)
 end
 function accept!(z, block::Backlash, x, u, t)
     for k in 1:prod(block.size)

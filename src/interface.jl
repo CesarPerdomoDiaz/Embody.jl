@@ -8,8 +8,8 @@ Supertype of all blocks. A block is an immutable struct holding its parameters.
 To write a block, extend the functions it needs: `inports`, `outports`,
 `feedthrough`, `sample_time`, `initial_continuous`, `initial_discrete`,
 `switch_times`, `outputs!`, `derivatives!` and `update!`. Blocks that switch or need
-the past can also use `condition_count`, `conditions!`, `event!`, `start!`, `accept!`,
-`resume!` and `largest_step`. They are not exported, so extend them
+the past can also use `condition_count`, `conditions!`, `event!`, `turn_count`,
+`turning_values!`, `start!`, `accept!`, `resume!` and `largest_step`. They are not exported, so extend them
 as `SimulationLink.outputs!(...) = ...`. Use [`check_block`](@ref) to test the result.
 """
 abstract type AbstractBlock end
@@ -149,6 +149,19 @@ conditions!(on, ::AbstractBlock, x, z, u, t) = nothing
 Called when condition `k` has changed to `on`. May change the continuous state `x`.
 """
 event!(x, ::AbstractBlock, k, on, z, u, t) = nothing
+
+"""
+Number of values a block watches for a turn. The solver also stops where one of them has a highest or lowest
+point within a step. For blocks that remember how far their input went.
+"""
+turn_count(::AbstractBlock) = 0
+
+"""
+    turning_values!(values, block, z, u, t)
+
+Write the values whose turns matter. They must change smoothly between events.
+"""
+turning_values!(values, ::AbstractBlock, z, u, t) = nothing
 
 # ---- The start, and the past ----
 
