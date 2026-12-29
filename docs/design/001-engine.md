@@ -1,7 +1,5 @@
 # Design note 001: the simulation engine
 
-**Status:** approved for Phase 1.
-
 This note covers the three things every block depends on: the block interface,
 signals and timing. They are expensive to change later.
 
@@ -13,7 +11,7 @@ signals and timing. They are expensive to change later.
 - Let users write their own blocks in a few lines of plain Julia.
 - Allow trimming and linearisation without redesigning blocks.
 
-**Not in Phase 1:** solving algebraic loops, variable-size signals, physical (acausal) components, C code generation.
+**Not supported:** solving algebraic loops, variable-size signals and physical (acausal) components.
 
 ## 1. Block interface
 
