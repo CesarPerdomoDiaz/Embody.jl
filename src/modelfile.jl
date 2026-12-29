@@ -436,7 +436,7 @@ function file_name_from(path, folder)
     return replace(sameDrive ? relpath(path, folder) : path, Base.Filesystem.path_separator => "/")
 end
 
-plain(value::AbstractFloat) = Float64(value)
+plain(value::Real) = Float64(value)         # also pi and fractions
 plain(value::Table) = Dict{String, Any}(name => plain(x) for (name, x) in value)
 plain(value::Union{Integer, AbstractString}) = value
 function plain(func::Function)

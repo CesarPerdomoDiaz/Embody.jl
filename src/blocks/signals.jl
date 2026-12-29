@@ -174,10 +174,17 @@ inports(block::Relay) = (Port(:in; size = block.size),)
 outports(block::Relay) = (Port(:out; size = block.size),)
 relay_value(block, on) = on ? block.on_value : block.off_value
 
-# Whether each element is on is a continuous state that only events change.
+# Whether each element is on is a continuous state that only events change. The discrete state says
+# whether that came from an operating point, and so holds when the block starts.
 initial_continuous(block::Relay) = zeros(prod(block.size))
+initial_discrete(::Relay) = [0.0]
+function starts_on(block::Relay, input, wasOn)
+    input >= block.on_point || (wasOn && input > block.off_point)
+end
 function start!(x, z, block::Relay, u, t)
-    (foreach(k -> x[k] = u[1][k] >= block.on_point, eachindex(x)); nothing)
+    foreach(k -> x[k] = starts_on(block, u[1][k], z[1] > 0 && x[k] > 0.5), eachindex(x))
+    z[1] = 0
+    return nothing
 end
 function outputs!(y, block::Relay, x, z, u, t)
     (foreach(k -> y[1][k] = relay_value(block, x[k] > 0.5), eachindex(x)); nothing)
@@ -212,7 +219,7 @@ end
 inports(block::Backlash) = (Port(:in; size = block.size),)
 outports(block::Backlash) = (Port(:out; size = block.size),)
 
-# Memory, for each element: its output, and whether it was being pushed.
+# Memory, for each element: its output, and how it was being pushed: 1 for up, -1 for down, or 0.
 initial_discrete(block::Backlash) = zeros(2 * prod(block.size))
 function start!(x, z, block::Backlash, u, t)
     foreach(k -> (z[2k - 1], z[2k]) = (u[1][k], 0), 1:prod(block.size))
@@ -223,18 +230,24 @@ end
 function outputs!(y, block::Backlash, x, z, u, t)
     (foreach(k -> y[1][k] = pushed_to(block, z, k, u), 1:prod(block.size)); nothing)
 end
-condition_count(block::Backlash) = prod(block.size)
-function is_pushed(block::Backlash, z, k, u)
+# Two conditions for each element, pushed up and pushed down, so that the solver also stops where
+# one follows the other within a step.
+condition_count(block::Backlash) = 2 * prod(block.size)
+function push_direction(block::Backlash, z, k, u)
     y, low, high = z[2k - 1], u[1][k] - block.width / 2, u[1][k] + block.width / 2
-    return low <= y <= high ? z[2k] > 0 && (y == low || y == high) : true
+    return y < low || (y == low && z[2k] > 0) ? 1 :
+           y > high || (y == high && z[2k] < 0) ? -1 : 0
 end
 function conditions!(on, block::Backlash, x, z, u, t)
-    (foreach(k -> on[k] = is_pushed(block, z, k, u), eachindex(on)); nothing)
+    for k in 1:prod(block.size)
+        direction = push_direction(block, z, k, u)
+        on[2k - 1], on[2k] = direction > 0, direction < 0
+    end
 end
 function accept!(z, block::Backlash, x, u, t)
     for k in 1:prod(block.size)
-        pushed = is_pushed(block, z, k, u)
-        z[2k - 1], z[2k] = pushed_to(block, z, k, u), pushed
+        direction = push_direction(block, z, k, u)
+        z[2k - 1], z[2k] = pushed_to(block, z, k, u), direction
     end
 end
 
@@ -242,16 +255,30 @@ end
 
 linear_form(block::Union{Quantiser, Backlash}) = Gain(1; block.size)
 
-# A relay as it would start.
+# A relay as it would start. Its discrete states, which nothing changes, say which elements were on.
 struct RelayStart{N} <: AbstractBlock
     relay::Relay{N}
 end
+initial_discrete(block::RelayStart) = zeros(prod(block.relay.size))
 linear_form(block::Relay) = RelayStart(block)
 inports(block::RelayStart) = inports(block.relay)
 outports(block::RelayStart) = outports(block.relay)
 function outputs!(y, block::RelayStart, x, z, u, t)
-    (y[1] .= relay_value.(Ref(block.relay), u[1] .>= block.relay.on_point); nothing)
+    for k in eachindex(z)
+        y[1][k] = relay_value(block.relay, starts_on(block.relay, u[1][k], z[k] > 0.5))
+    end
 end
+keep_state(::Relay, x, z, y, u) = Float64[], copy(x)
+restore_state!(x, z, ::Relay, savedX, savedZ, t) = (copyto!(x, savedZ); z[1] = 1; nothing)
 
-keep_state(::Union{Quantiser, Backlash, Relay}, x, z, y, u) = Float64[], Float64[]
-restore_state!(x, z, ::Union{Quantiser, Backlash, Relay}, savedX, savedZ, t) = nothing     # `start!` does this
+# Noise at its mean. It keeps the state of the random numbers, for a run from the operating point.
+struct NoiseMean{N} <: AbstractBlock
+    noise::Noise{N}
+end
+linear_form(block::Noise) = NoiseMean(block)
+outports(block::NoiseMean) = outports(block.noise)
+initial_discrete(block::NoiseMean) = initial_discrete(block.noise)
+outputs!(y, block::NoiseMean, x, z, u, t) = (y[1] .= block.noise.mean; nothing)
+
+keep_state(::Union{Quantiser, Backlash}, x, z, y, u) = Float64[], Float64[]
+restore_state!(x, z, ::Union{Quantiser, Backlash}, savedX, savedZ, t) = nothing     # `start!` does this

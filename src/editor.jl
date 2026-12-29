@@ -630,7 +630,7 @@ function run_document(session::EditorSession, doc, place = Place(); go_on = fals
         # a request to stop while the run continues.
         new = Base.invokelatest(
             simulate, model; stop, from, live, after_step = yield, options...)
-        earlier === nothing ? new : vcat(earlier, new)
+        earlier === nothing ? new : join_runs(earlier, new)
     catch err
         # What was shown while it ran is not a result.
         !isempty(session.runs) && last(session.runs).number > runs && pop!(session.runs)
@@ -653,6 +653,29 @@ function run_document(session::EditorSession, doc, place = Place(); go_on = fals
     return (; scopes, not_set = notSet, runs = describe_runs(session),
         stopped = (@atomic live.stopping),
         time = last(result.time), behind = live.behind_s)
+end
+
+# Like `vcat`, but wires may have been moved since the earlier run. The result has the signals that both
+# runs have, and an input shows what was connected to it at the time.
+function join_runs(earlier::SimulationResult, later::SimulationResult)
+    earlier.slots == later.slots && return vcat(earlier, later)
+    slots, rows = Dict{String, SignalSlot}(),
+    Dict{NTuple{2, UnitRange{Int}}, UnitRange{Int}}()
+    earlierRows, laterRows = Int[], Int[]
+    for name in keys(later)
+        before, after = get(earlier.slots, name, nothing), later.slots[name]
+        before !== nothing && before.size == after.size || continue
+        # Names of the same signal share its rows, as in any result.
+        range = get!(rows, (before.range, after.range)) do
+            append!(earlierRows, before.range)
+            append!(laterRows, after.range)
+            (length(laterRows) - length(after.range) + 1):length(laterRows)
+        end
+        slots[name] = SignalSlot(range, after.size)
+    end
+    pick(result, chosen) = SimulationResult(result.time, result.values[chosen, :], slots,
+        filter(((_, key),) -> haskey(slots, key), later.names), result.final)
+    return vcat(pick(earlier, earlierRows), pick(later, laterRows))
 end
 
 const LIVE_WINDOW_s = 30    # how much of the model shown while it runs

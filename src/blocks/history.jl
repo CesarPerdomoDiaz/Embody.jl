@@ -42,6 +42,9 @@ derivatives!(dx, block::Derivative, x, z, u, t) = (slope!(dx, block, x, u); noth
 Follows its input, but changes by no more than `rising` and no less than `falling`
 per second. `falling` is normally negative: `RateLimiter(-2, 2)`.
 
+If the input turns within a step of the solver, limiting can begin slightly late, so for exact results give
+`simulate` a small `maxstep`.
+
 Ports: input `in` and output `out`, both of the given `size`.
 """
 struct RateLimiter{N} <: AbstractBlock

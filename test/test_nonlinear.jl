@@ -70,4 +70,79 @@ end
     @test maximum(abs, result["b"] - result["u"]) <= 0.5 + 1e-6
 end
 
+@testset "backlash pushed one way and then the other within a step" begin
+    # Steps that end at every turn of the input leave only the change of side to find.
+    turns = [(2k - 1) * pi / 6 for k in 1:9]
+    model = Model("t")
+    add!(model, "u", Inport())
+    add!(model, "b", Backlash(0.5))
+    connect!(model, "u.out" => "b.in")
+    times = sort!([collect(0:0.05:10); turns])
+    result = simulate(model; stop = 10, inputs = ["u" => (times, 2 .* sin.(3 .* times))])
+    output = 0.0
+    for t in 0:1e-4:10
+        k = clamp(searchsortedlast(times, t), 1, length(times) - 1)
+        u = 2sin(3times[k]) +
+            (t - times[k]) / (times[k + 1] - times[k]) *
+            (2sin(3times[k + 1]) - 2sin(3times[k]))
+        output = clamp(output, u - 0.25, u + 0.25)
+        t % 0.5 < 1e-9 && @test signal_at(result, "b", t) ≈ output atol = 1e-3
+    end
+end
+
+@testset "a relay keeps its position in an operating point" begin
+    model = Model("t")
+    add!(model, "u", Sine(amplitude = 2.0))
+    add!(model, "r", Relay(1, -1; on_value = 5))
+    add!(model, "y", Outport())
+    connect!(model, "u.out" => "r.in")
+    connect!(model, "r.out" => "y.in")
+    point = operating_point(model; time = 3.0)              # between the two switching points
+    @test point["r.out"] == 5
+    result = simulate(model; from = point, start = 3.0, stop = 5)
+    @test result["r.out"][1] == 5 && result["r.out"][end] == 0
+    # The input decides if it is beyond a switching point: at 4.5 s it is below -1.
+    @test simulate(model; from = point, start = 4.5, stop = 4.6)["r.out"][1] == 0
+    @test simulate(model; start = 3.0, stop = 3.1)["r.out"][1] == 0
+
+    # Also in the form used for trimming and linearising.
+    model = Model("t")
+    add!(model, "u", Sine(amplitude = 2.0))
+    add!(model, "r", Relay(1, -1))
+    add!(model, "p", Product())
+    add!(model, "x", Inport())
+    add!(model, "y", Outport())
+    for connection in ("u.out" => "r.in", "r.out" => "p.in1", "x.out" => "p.in2", "p.out" => "y.in")
+        connect!(model, connection)
+    end
+    @test linearise(model, operating_point(model; time = 3.0)).D == [1;;]
+    @test linearise(model).D == [0;;]
+end
+
+@testset "noise counts as its mean when trimming and linearising" begin
+    model = Model("t")
+    add!(model, "u", Inport())
+    add!(model, "n", Noise(1.0, 0.1; mean = 2))
+    add!(model, "e", Sum())
+    add!(model, "x", TransferFunction([1], [1, 1]))
+    add!(model, "y", Outport())
+    for connection in ("u.out" => "e.in1", "n.out" => "e.in2", "e.out" => "x.in", "x.out" => "y.in")
+        connect!(model, connection)
+    end
+    system = linearise(model)
+    @test system.period == 0 && system.poles ≈ [-1]
+    @test trim(model)["y"] ≈ 2
+    @test trim(model; free = ["u.out"], targets = ["y" => 5])["u.out"] ≈ 3
+    spec = operspec(model)
+    spec.inputs["u"].known = true
+    point = findop(model, spec)
+    @test point.converged && point["y"] ≈ 2
+    # A run from a trimmed point has the usual noise, and one from a later point goes on with it.
+    whole = simulate(model; stop = 2, step = 0.01)
+    @test simulate(model; from = point, stop = 2, step = 0.01)["n.out"] == whole["n.out"]
+    half = simulate(model; from = operating_point(model; time = 0.95), start = 0.95, stop = 0.96)
+    @test half["n.out"][1] == signal_at(whole, "n.out", 0.99) ||
+          half["n.out"][1] == signal_at(whole, "n.out", 1.0)
+end
+
 end

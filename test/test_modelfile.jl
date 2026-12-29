@@ -288,6 +288,19 @@ end
     @test length(problems) == 1 && problems[1].block == "g"
 end
 
+@testset "variables that are not decimal numbers" begin
+    path = joinpath(mktempdir(), "m.toml")
+    write(path, gain("k = { param = \"k\" }\n") * "[variables]\nk = 1.0\n")
+    for value in (pi, 1 // 3)
+        model = load_model(path; k = value)
+        @test only(block for block in model.blocks if block isa Gain).k ≈ Float64(value)
+        copied = joinpath(dirname(path), "copy.toml")
+        save_model(copied, model)
+        @test only(block for block in load_model(copied).blocks if block isa Gain).k ≈
+              Float64(value)
+    end
+end
+
 struct Unregistered <: AbstractBlock end
 
 @testset "registering blocks" begin
