@@ -33,7 +33,7 @@ There, most also open a window with plots. From a terminal, `julia 04_trim.jl` o
 | [20_expressions_and_air.jl](20_expressions_and_air.jl) | Calculations in settings, the atmosphere and gravity |
 | [21_real_time.jl](21_real_time.jl) | Run in **real time** and exchange data with another program |
 | [22_external_simulator.jl](22_external_simulator.jl) | Use a simulator with its own solver as a block |
-| [23_tune.jl](23_tune.jl) | **Tune** the gains of a controller to meet goals. Needs three more packages |
+| [23_tune.jl](23_tune.jl) | **Tune** the gains of a controller to meet goals. Needs two more packages |
 
 Processor-in-the-loop (PIL) tests, on a real board, are not possible yet.
 

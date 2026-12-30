@@ -513,12 +513,12 @@ unless trim or your script gives it a value.
 `tune` finds the gains of a controller that meet your goals. It works on a model file, which is the test: it
 has the plant, the controller, its limits and the target. The gains are variables of the model.
 
-It needs three more packages. Install them once with
-`using Pkg; Pkg.add(["BlackBoxOptim", "Optim", "RobustAndOptimalControl"])`. Without them, the rest of
+It needs two more packages. Install them once with
+`using Pkg; Pkg.add(["NOMAD", "RobustAndOptimalControl"])`. Without them, the rest of
 SimulationLink works as usual.
 
 ```julia
-using SimulationLink, BlackBoxOptim, Optim, RobustAndOptimalControl
+using SimulationLink, NOMAD, RobustAndOptimalControl
 
 file = joinpath(pkgdir(SimulationLink), "examples", "digital_motor_control.toml")
 result = tune(file, ["Kp" => (0.01, 100), "Ki" => (0.01, 100)];       # lowest and highest value
@@ -536,14 +536,14 @@ Tuning of digital_motor_control.toml: all goals met
 
   Gain     Value   Range
   ────   ───────   ───────────
-  Kp     0.51917   0.01 to 100
-  Ki       2.763   0.01 to 100
+  Kp     0.51947   0.01 to 100
+  Ki      2.7626   0.01 to 100
 
   Goal           Signal               Limit           Value        Met   Kind
   ────────────   ──────────────────   ─────────────   ──────────   ───   ────
-  SettlingTime   motor.speed          at most 0.3 s   0.060034 s   yes
-  Overshoot      motor.speed          at most 5 %     0.99804 %    yes
-  DiskMargin     controller.voltage   at least 1      1.0003       yes   hard
+  SettlingTime   motor.speed          at most 0.3 s   0.060023 s   yes
+  Overshoot      motor.speed          at most 5 %     1.0004 %     yes
+  DiskMargin     controller.voltage   at least 1      1            yes   hard
 ```
 
 | Goal | Measured on |
@@ -564,8 +564,9 @@ Tuning of digital_motor_control.toml: all goals met
   or start the range of `Ki` higher.
 - **Before you rely on the gains,** try them at other operating points, with other loads and with noise. The goals say
   nothing about what they do not name.
-- **Several searches** start from different random places, so that a bad start does not decide the result. Raise
-  `searches` or `trials` for many gains. The same `seed` gives the same gains.
+- **Several searches** start from different places, so that a bad start does not decide the result: the first from the
+  values in the model file, the second from the middle of the ranges, and the third from a random place. Raise `searches`
+  or `trials` for many gains. The same `seed` gives the same gains.
 
 [23_tune.jl](../examples/features/23_tune.jl) is this as a script.
 

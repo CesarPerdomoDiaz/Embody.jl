@@ -1,9 +1,8 @@
-# What `tune` needs from other packages: two searches, and the disk margin of a loop.
+# What `tune` needs from other packages: the search, and the disk margin of a loop.
 module TuningExt
 
 using SimulationLink: SimulationLink, LinearModel
-using BlackBoxOptim: bboptimize, best_candidate
-using Optim: Optim, NelderMead, optimize
+using NOMAD: NomadProblem, solve
 using RobustAndOptimalControl: diskmargin, ss
 
 # The loop of a "looptransfer" point includes the minus sign of negative feedback, and
@@ -15,20 +14,31 @@ function SimulationLink.disk_margin(system::LinearModel)
     return Float64(diskmargin(loop; rtolinf = 1e-8).margin)
 end
 
-# Look over the whole cube from 0 to 1, then improve the best place found.
-function SimulationLink.search_cube(score, dimensions::Integer, trials::Integer)
-    wideTrials = max(1, 3 * trials ÷ 4)
-    wide = bboptimize(score; SearchRange = (0.0, 1.0), NumDimensions = dimensions,
-        PopulationSize = clamp(10 * dimensions, 20, 50), MaxFuncEvals = wideTrials,
-        TraceMode = :silent)
-    # Outside the cube, the nearest place in it counts, and a little more for the distance.
-    function anywhere(place)
-        inside = clamp.(place, 0, 1)
-        return score(inside) + sum(abs, place - inside)
+# Search the cube from 0 to 1 for the lowest score, beginning at `start`.
+function SimulationLink.search_cube(score, start::Vector{Float64}, trials::Integer, seed::Integer)
+    failure = nothing
+    # An error must not go through NOMAD, which is a C++ library. So keep it, let the rest of the
+    # search pass without trying anything more, and throw it at the end.
+    function evaluate(place)
+        failure === nothing || return false, true, [Inf]
+        try
+            return true, true, [score(copy(place))]
+        catch err
+            failure = err
+            return false, true, [Inf]
+        end
     end
-    optimize(anywhere, best_candidate(wide),
-        NelderMead(initial_simplex = Optim.AffineSimplexer(a = 0.05, b = 0.0)),
-        Optim.Options(f_calls_limit = trials - wideTrials, iterations = trials, g_abstol = 1e-5))
+    count = length(start)
+    problem = NomadProblem(count, 1, ["OBJ"], evaluate;
+        lower_bound = zeros(count), upper_bound = ones(count))
+    problem.options.display_degree = 0
+    problem.options.max_bb_eval = trials
+    problem.options.seed = mod(seed, 2^31)
+    # First a few places all over the cube. Where no run near `start` can finish, the scores there
+    # are all the same and don't show which way to go.
+    problem.options.lh_search = (min(10 * count, trials ÷ 4), 0)
+    solve(problem, start)
+    failure === nothing || throw(failure)
     return nothing
 end
 

@@ -67,11 +67,10 @@ const RANGE = ["Kp" => (0.1, 100)]
         end"""
     # Only this environment, without the packages of these tests.
     said = read(`$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) -e $code`, String)
-    @test occursin("using BlackBoxOptim, Optim, RobustAndOptimalControl", said)
+    @test occursin("using NOMAD, RobustAndOptimalControl", said)
 end
 
-using BlackBoxOptim: BlackBoxOptim
-using Optim: Optim
+using NOMAD: NOMAD
 using RobustAndOptimalControl: RobustAndOptimalControl
 
 # y' = Kp (1 - y): y = 1 - exp(-Kp t), and the plant's input is largest at the start, Kp.
@@ -102,6 +101,23 @@ const INTEGRATOR = loop_file("integrator", GAIN, "type = \"Integrator\"")
     text = sprint(show, MIME("text/plain"), result)
     @test occursin("all goals met", text) && occursin("at most 2 s", text)
     @test_throws "`Ki` was not tuned" result["Ki"]
+end
+
+@testset "the first search starts from the model file" begin
+    path = loop_file("start", GAIN, "type = \"Integrator\""; variables = "Kp = 10.0")
+    goals = [SignalLimit("controller.out"; max = 5)]
+    place(limits) = only(SimulationLink.place_in_file(SimulationLink.TuningProblem(
+        path, ["Kp" => limits], goals, [], nothing, (;), nothing, (;))))
+    @test place((1, 100)) ≈ 0.5                       # by ratios
+    @test place((-10, 30)) ≈ 0.5
+    @test place((20, 100)) == 0 && place((1, 5)) == 1  # outside the range
+    @test place((-20, -10)) == 1
+    # The best of several searches, each from its own place.
+    result = tune(path, RANGE; stop = 60, searches = 4, trials = 40,
+        goals = [SettlingTime("plant.out"; max = 2, final = 1),
+            SignalLimit("controller.out"; max = 8)])
+    @test result["Kp"] ≈ sqrt(8 * log(50) / 2) rtol = 0.01
+    @test 40 < result.trials <= 160
 end
 
 @testset "hard goals come first" begin

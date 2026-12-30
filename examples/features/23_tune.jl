@@ -1,9 +1,9 @@
 # Tune the gains of a sampled motor controller to meet goals. The model file is not changed.
 #
-# This needs three more packages, once:
-#   using Pkg; Pkg.add(["BlackBoxOptim", "Optim", "RobustAndOptimalControl"])
+# This needs two more packages, once:
+#   using Pkg; Pkg.add(["NOMAD", "RobustAndOptimalControl"])
 
-using SimulationLink, BlackBoxOptim, Optim, RobustAndOptimalControl
+using SimulationLink, NOMAD, RobustAndOptimalControl
 
 file = joinpath(@__DIR__, "..", "digital_motor_control.toml")     # has the variables Kp and Ki
 

@@ -182,6 +182,18 @@ function gains_at(problem::TuningProblem, place)
     end
 end
 
+# The place of the values in the model file. A value outside its range moves to the nearest end, and
+# without a number in the file, the middle of the range is taken.
+function place_in_file(problem::TuningProblem)
+    values = read_variables(read_document(problem.path), problem.parameters, Problem[])
+    return map(problem.names, problem.lower, problem.upper) do name, low, high
+        value = get(values, name, nothing)
+        value isa Real && isfinite(value) || return 0.5
+        value = clamp(value, low, high)
+        low * high > 0 ? log(value / low) / log(high / low) : (value - low) / (high - low)
+    end
+end
+
 function all_parameters(problem::TuningProblem, gains)
     merge(problem.parameters, NamedTuple{Tuple(Symbol.(problem.names))}(Tuple(gains)))
 end
@@ -305,10 +317,10 @@ end
     tune(path, ranges; goals = [], hard = [], stop, options...)
 
 Find values of variables in the model file `path`, such as the gains of a controller, that meet goals.
-It needs three more packages, which must be installed and loaded:
+It needs two more packages, which must be installed and loaded:
 
 ```julia
-using SimulationLink, BlackBoxOptim, Optim, RobustAndOptimalControl
+using SimulationLink, NOMAD, RobustAndOptimalControl
 
 path = joinpath(pkgdir(SimulationLink), "examples", "digital_motor_control.toml")
 result = tune(path, ["Kp" => (0.01, 100), "Ki" => (0.01, 100)];
@@ -335,7 +347,8 @@ ends with an error. This is checked at one operating point: `at` is a time in th
 Check the gains at other points, and with other loads, before you rely on them.
 
 - `parameters`, `workspace`, `stop`, `from`, `inputs` and other options are as in [`simulate`](@ref).
-- `searches = 3` is how often to search from the beginning. More finds the best gains more reliably.
+- `searches = 3` is how many searches to make. The first starts from the values in the model file, the second from the
+  middle of the ranges, and others from random places. More searches find the best gains more reliably.
 - `trials` is the most gains to try in each search, by default 150 for each variable.
 - `seed = 1` chooses the random numbers. The same seed gives the same gains, with the same versions of the packages.
 
@@ -346,9 +359,9 @@ function tune(path::AbstractString, ranges; goals = TuningGoal[], hard = TuningG
         workspace::Union{Nothing, Module} = Main, searches::Integer = 3,
         trials::Integer = 150 * length(ranges), seed::Integer = 1, options...)
     isempty(methods(search_cube)) && throw(ArgumentError(
-        "`tune` needs three more packages. Install them once with " *
-        "`using Pkg; Pkg.add([\"BlackBoxOptim\", \"Optim\", \"RobustAndOptimalControl\"])`, " *
-        "then load them with `using BlackBoxOptim, Optim, RobustAndOptimalControl`"))
+        "`tune` needs two more packages. Install them once with " *
+        "`using Pkg; Pkg.add([\"NOMAD\", \"RobustAndOptimalControl\"])`, " *
+        "then load them with `using NOMAD, RobustAndOptimalControl`"))
     problem = TuningProblem(
         path, ranges, goals, hard, at, parameters, workspace, (; options...))
     searches >= 1 && trials >= 10 ||
@@ -364,15 +377,11 @@ function tune(path::AbstractString, ranges; goals = TuningGoal[], hard = TuningG
         end
         return trial.score
     end
-    # The searches use the usual random numbers of Julia. Put those back afterwards.
-    before = copy(Random.default_rng())
-    try
-        for k in 1:searches
-            Random.seed!(seed + k - 1)
-            Base.invokelatest(search_cube, score, length(problem.names), trials)
-        end
-    finally
-        copy!(Random.default_rng(), before)
+    rng = StableRNG(mod(seed, 2^31))
+    for k in 1:searches
+        start = k == 1 ? place_in_file(problem) :
+                k == 2 ? fill(0.5, length(problem.names)) : rand(rng, length(problem.names))
+        Base.invokelatest(search_cube, score, start, trials, seed + k - 1)
     end
     isempty(best[].problem) || error(
         "none of the $count gains tried can be used. For the best of them, $(best[].problem). " *
