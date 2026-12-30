@@ -2,6 +2,7 @@ module ExampleTests
 
 # Every script in examples/features runs, gives the right answer, and can show its plot.
 using SimulationLink, Test
+include("quietly.jl")
 
 const FOLDER = joinpath(pkgdir(SimulationLink), "examples", "features")
 const SCRIPTS = filter(endswith(".jl"), readdir(FOLDER))
@@ -72,7 +73,10 @@ const CHECKS = Dict(
         example -> isapprox(example.out["speed"][end],
             fall_by_hand(example.out["altitude"][end]); rtol = 0.03) &&
                    example.fastest_mps > 1.4 * example.out["speed"][end],
-    "21_real_time.jl" => example -> isapprox(example.out["level"][end], 1; atol = 0.1))
+    "21_real_time.jl" => example -> isapprox(example.out["level"][end], 1; atol = 0.1),
+    "22_external_simulator.jl" =>
+        example -> isapprox(example.out["x"][end], example.cart.position_m; atol = 1e-12) &&
+                   isapprox(example.cart.position_m, 1; atol = 0.15))
 
 # The speed at which the drag equals the weight.
 fall_by_hand(altitude) = sqrt(2 * 80 * 9.80 / (1.225 * exp(-altitude / 9500) * 0.7))
@@ -108,12 +112,7 @@ list = read(joinpath(FOLDER, "README.md"), String)
         continue
     end
     path, example = joinpath(FOLDER, name), Module(:Example)
-    output = mktemp() do _, io
-        redirect_stdout(() -> Base.include(example, path), io)
-        flush(io)
-        seekstart(io)
-        read(io, String)
-    end
+    output = quietly(() -> Base.include(example, path))
     @test !isempty(output)
     @test Base.invokelatest(CHECKS[name], example)
     # The plot that it opens at the Julia prompt, but without a window.
