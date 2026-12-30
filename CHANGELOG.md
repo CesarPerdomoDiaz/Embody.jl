@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0 (not yet released)
+
+- In the editor, drag a part of a wire to move it. The model file keeps the path
+
 ## 0.1.0 (not yet released)
 
 The first public version. The interface may still change.
