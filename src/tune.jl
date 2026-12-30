@@ -379,7 +379,8 @@ function tune(path::AbstractString, ranges; goals = TuningGoal[], hard = TuningG
         "Try other ranges, or check the model and the sign of its feedback")
 
     gains = gains_at(problem, bestPlace)
-    final = try_gains(problem, gains; complete = true)
+    # Where a hard margin is missed, the search left out the run.
+    final = best[].score > HARD_SCORE ? try_gains(problem, gains; complete = true) : best[]
     rows = [(; goal, hard, value, met = score <= 1)
             for (goal, hard, value, score) in zip(problem.goals, problem.hard, final.values, final.scores)]
     return TuningResult(

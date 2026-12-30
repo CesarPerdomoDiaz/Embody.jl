@@ -8,9 +8,11 @@ using RobustAndOptimalControl: diskmargin, ss
 
 # The loop of a "looptransfer" point includes the minus sign of negative feedback, and
 # `diskmargin` expects it without.
-function SimulationLink.disk_margin(loop::LinearModel)
-    (; A, B, C, D, period) = loop
-    return Float64(diskmargin(-(period == 0 ? ss(A, B, C, D) : ss(A, B, C, D, period))).margin)
+function SimulationLink.disk_margin(system::LinearModel)
+    (; A, B, C, D, period) = system
+    loop = -(period == 0 ? ss(A, B, C, D) : ss(A, B, C, D, period))
+    # By default the margin is up to 0.1% too large, by an amount that differs from call to call.
+    return Float64(diskmargin(loop; rtolinf = 1e-8).margin)
 end
 
 # Look over the whole cube from 0 to 1, then improve the best place found.

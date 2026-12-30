@@ -536,14 +536,14 @@ Tuning of digital_motor_control.toml: all goals met
 
   Gain     Value   Range
   ────   ───────   ───────────
-  Kp     0.51978   0.01 to 100
-  Ki      2.7616   0.01 to 100
+  Kp     0.51917   0.01 to 100
+  Ki       2.763   0.01 to 100
 
   Goal           Signal               Limit           Value        Met   Kind
   ────────────   ──────────────────   ─────────────   ──────────   ───   ────
-  SettlingTime   motor.speed          at most 0.3 s   0.060017 s   yes
-  Overshoot      motor.speed          at most 5 %     0.9986 %     yes
-  DiskMargin     controller.voltage   at least 1      1.0001       yes   hard
+  SettlingTime   motor.speed          at most 0.3 s   0.060034 s   yes
+  Overshoot      motor.speed          at most 5 %     0.99804 %    yes
+  DiskMargin     controller.voltage   at least 1      1.0003       yes   hard
 ```
 
 | Goal | Measured on |

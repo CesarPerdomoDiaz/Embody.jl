@@ -157,7 +157,7 @@ end
     Kp = result["Kp"]
     grid = exp10.(range(-3, 3, 20_001))
     margin = disk_by_hand(w -> Kp / (complex(0, w) * complex(1, w)), grid)
-    @test result.goals[2].value ≈ margin rtol = 1e-3
+    @test result.goals[2].value ≈ margin rtol = 1e-6
     @test margin ≈ 0.8 rtol = 0.01                    # the most speed that the margin allows
 end
 
@@ -182,7 +182,7 @@ end
         hard = [DiskMargin("controller.out"; min = 1.5)])
     Kp = result["Kp"]
     margin = disk_by_hand(w -> 0.1Kp / (cis(0.1w) - 1), range(1e-3, pi / 0.1, 20_001))
-    @test result.goals[2].value ≈ margin rtol = 1e-3
+    @test result.goals[2].value ≈ margin rtol = 1e-6
     # At half the sampling rate, z = -1, so the margin is 2 (2 - 0.1 Kp) / (2 + 0.1 Kp).
     @test Kp ≈ 20 * (2 - 1.5) / (2 + 1.5) rtol = 0.01
 end
@@ -285,6 +285,11 @@ end
         hard = [DiskMargin("controller.voltage"; min = 1.0)])
     @test result.met
     @test keys(result) == ["Kp", "Ki"]
+    # The same margin at each call, also in an ill-conditioned case such as this one.
+    loop = linearise(path, linio("controller.voltage", "looptransfer");
+        parameters = (Kp = 0.52, Ki = 2.76))
+    margins = [SimulationLink.disk_margin(loop) for _ in 1:20]
+    @test maximum(margins) - minimum(margins) < 1e-7
 end
 
 @testset "mistakes" begin
