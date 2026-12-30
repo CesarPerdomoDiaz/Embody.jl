@@ -2,6 +2,8 @@
 
 ## 0.2.0 (not yet released)
 
+- `tune` finds the gains of a model file that meet goals: settling time, rise time, overshoot, signal limits and
+  disk margin. It needs NOMAD.jl and RobustAndOptimalControl.jl, which are loaded only if you use it
 - In the editor, drag a part of a wire to move it. The model file keeps the path
 
 ## 0.1.0 (not yet released)

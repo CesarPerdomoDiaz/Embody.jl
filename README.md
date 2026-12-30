@@ -18,6 +18,7 @@ https://github.com/user-attachments/assets/3e8debde-e612-40c1-a052-c89047886f3e
 - Continuous and sampled blocks in one model, with vector signals, subsystems and models that use other models
 - Variable-step, stiff and fixed-step solvers, which stop exactly where a signal switches
 - Trim, linearisation, Bode plots and step responses
+- Tuning of controller gains to meet goals such as settling time, overshoot and disk margin
 - C code from sampled controllers, and a software-in-the-loop (SIL) test that compares it with the model
 - Real-time runs with a keyboard or joystick, and links to FlightGear, ArduPilot and other programs over UDP
 - A six degree of freedom aircraft, built from basic blocks, as an example

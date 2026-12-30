@@ -11,6 +11,7 @@ module SimulationLink
 using LinearAlgebra: I, eigvals, issuccess, lu, mul!, norm
 import HTTP, ISAtmosphere, JSON, Random, TOML
 import Geodesy, GLFW
+using Base.CoreLogging: NullLogger, current_logger, with_logger
 using Sockets: UDPSocket, bind, getaddrinfo, recvfrom, send
 using StableRNGs: StableRNG
 using RecipesBase: @recipe, @series
@@ -31,6 +32,7 @@ export signal_at, resample_signals, signal_statistics, step_info, spectrum, comp
        plot_signals
 export trim, operating_point, OperatingPoint, linearise, linearize, LinearModel,
        frequency_response, step_response
+export tune, TuningResult, SettlingTime, RiseTime, Overshoot, SignalLimit, DiskMargin
 export operspec, addoutputspec!, findop, linio, setlinio!, getlinio, sim
 export generate_c, sil_test, SILResult
 export open_editor, load_model, save_model, register_block!, Setting
@@ -97,6 +99,7 @@ include("editor.jl")
 include("plots.jl")
 include("analysis.jl")
 include("scripts.jl")
+include("tune.jl")
 include("precompile.jl")
 
 end
