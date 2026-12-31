@@ -1,5 +1,5 @@
 # Small packages of blocks, in a Julia project of their own, to test loading them in the editor.
-import TOML
+import Embody: TOML
 using Embody
 
 const EMBODY = Base.PkgId(Embody)
