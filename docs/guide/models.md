@@ -71,7 +71,9 @@ block. The imported model is a new one, so save it as an Embody file.
 
 Simulink models often use variables of the MATLAB workspace. Give their values as keyword arguments, or define them at the Julia
 prompt first. If some are missing, the error message names
-all of them, and the editor asks for their values. The model keeps the values as its own variables.
+all of them, and the editor asks for their values. **Read a
+MATLAB file…** in that dialog takes them from a script such as `params.m`. Embody reads calculations and `if` in it, but never runs it, and
+says why a value is missing. If an `if` needs a variable, type its value first and read the file again. The model keeps the values as its own variables.
 
 Common blocks, their connections, positions and subsystems are converted. Always read the report, which lists two kinds of blocks:
 

@@ -270,6 +270,10 @@ function respond_api(session::EditorSession, action, body)
             true)
     elseif action == "import"
         return reply_json(import_for_page(session, body))
+    elseif action == "read_parameters"
+        found = read_parameters(get_text(body, "text", ""), look_up_typed(session, body))
+        return reply_json((; found.unclear, found.unused,
+            values = Dict(name => matlab_text(value) for (name, value) in found.values)))
     elseif action == "find_file"
         return reply_json((;
             path = find_model_file(session, get_text(body, "name", ""), get_text(body, "text", ""))))
@@ -360,6 +364,17 @@ function import_for_page(session::EditorSession, body)
         err isa ArgumentError || rethrow()
         throw(ArgumentError("the content of the file did not arrive"))
     end
+    given = typed_values(session, body)
+    result = convert_simulink(read_simulink(name, content), name, given, session.workspace)
+    isempty(result.absent) ||
+        return (; absent = [(; name = variable, block) for (variable, block) in result.absent])
+    notes = [(; note.block, note.type, missing = note.kind == :missing, note.message, note.name)
+             for note in result.report.notes]
+    return (; document = to_json(result.model.drawing.document), result.report.converted, notes)
+end
+
+# The values of variables that the user typed in the notation of MATLAB. Empty ones do not count.
+function typed_values(session::EditorSession, body)
     given, texts = Dict{String, Any}(), get(body, "variables", nothing)
     for (variable, text) in (texts isa Table ? texts : ())
         text isa AbstractString && !isempty(strip(text)) || continue
@@ -371,12 +386,11 @@ function import_for_page(session::EditorSession, body)
         end
         given[variable] = value
     end
-    result = convert_simulink(read_simulink(name, content), name, given, session.workspace)
-    isempty(result.absent) ||
-        return (; absent = [(; name = variable, block) for (variable, block) in result.absent])
-    notes = [(; note.block, note.type, missing = note.kind == :missing, note.message, note.name)
-             for note in result.report.notes]
-    return (; document = to_json(result.model.drawing.document), result.report.converted, notes)
+    return given
+end
+function look_up_typed(session::EditorSession, body)
+    given = typed_values(session, body)
+    return name -> haskey(given, name) ? given[name] : workspace_value(session.workspace, name)
 end
 
 # Where the model on the page finds the files it uses. An example has its own.

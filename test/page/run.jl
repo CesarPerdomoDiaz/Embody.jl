@@ -241,7 +241,7 @@ const SIMULINK_MODEL = """<ModelInformation><Model><System>
     <Line><P Name="Src">4#out:1</P><P Name="Dst">5#in:1</P></Line>
     <Line><P Name="Src">5#out:1</P><P Name="Dst">6#in:1</P></Line>
   </System></Block>
-  <Block BlockType="Gain" Name="last" SID="7"><P Name="Position">[420, 40, 450, 70]</P><P Name="Gain">K</P></Block>
+  <Block BlockType="Gain" Name="last" SID="7"><P Name="Position">[420, 40, 450, 70]</P><P Name="Gain">MODE*K</P></Block>
   <Line><P Name="Src">1#out:1</P><P Name="Dst">2#in:1</P></Line>
   <Line><P Name="Src">2#out:1</P><P Name="Dst">3#in:1</P></Line>
 </System></Model></ModelInformation>"""
@@ -250,9 +250,10 @@ mktempdir() do folder
     archive = Embody.ZipFile.Writer(file)
     write(Embody.ZipFile.addfile(archive, "simulink/blockdiagram.xml"), SIMULINK_MODEL)
     close(archive)
+    write(joinpath(folder, "params.m"), "K = 3 / 2;     % a gain\nif MODE == 1\n    DEN = [2 1];\nend\n")
     session = Embody.start_editor()
     try
-        run(`node $(joinpath(@__DIR__, "simulink.mjs")) $(Embody.editor_url(session)) $file`)
+        run(`node $(joinpath(@__DIR__, "simulink.mjs")) $(Embody.editor_url(session)) $file $(joinpath(folder, "params.m"))`)
     finally
         close(session)
     end

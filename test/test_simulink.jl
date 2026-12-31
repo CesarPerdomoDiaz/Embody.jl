@@ -108,7 +108,7 @@ end
         "1 % one" => "1", "a - (b - c)" => "a - (b - c)")
         @test translate_matlab(matlab) == here
     end
-    for text in ("", "1 +", "[1 2", "eye(3)", "'text'", "[]", "1:3", "a.b", "sin(1, 2)", "begin")
+    for text in ("", "1 +", "[1 2]'*[1 2]", "[1 2", "eye(3)", "'text'", "[]", "1:3", "a.b", "sin(1, 2)", "begin")
         @test_throws ArgumentError translate_matlab(text)
     end
     @test_throws "`zeros`" translate_matlab("zeros(2)")
@@ -203,9 +203,9 @@ hex(path) = bytes2hex(read(path))
 @testset "import in the editor" begin
     workspace = Module(:Workspace)
     session = Embody.start_editor(; workspace)
-    function call(name, content, variables = Dict())
-        body = Dict("token" => session.token, "name" => name, "content" => content, "variables" => variables)
-        answer = HTTP.post("http://127.0.0.1:$(HTTP.port(session.server))/api/import", [], JSON.json(body); status_exception = false)
+    function call(name, content, variables = Dict(); action = "import", more...)
+        body = Dict("token" => session.token, "name" => name, "content" => content, "variables" => variables, more...)
+        answer = HTTP.post("http://127.0.0.1:$(HTTP.port(session.server))/api/$action", [], JSON.json(body); status_exception = false)
         return answer.status, JSON.parse(String(answer.body); dicttype = Dict{String, Any})
     end
     try
@@ -232,11 +232,72 @@ hex(path) = bytes2hex(read(path))
 
         status, answer = call("a.slx", content, merge(values, Dict("K" => "ones(2)")))
         @test status == 400 && occursin("`K`", answer["error"]) && occursin("ones", answer["error"])
+        # Values from a script use those that were typed, and those of the Julia workspace.
+        status, answer = call("", "", Dict("K" => "2"); action = "read_parameters", :text => "a = K*G; b = [1 2; 3 4]; c = d;")
+        @test status == 200 && answer["values"] == Dict("a" => "8", "b" => "[1.0, 2.0; 3.0, 4.0]")
+        @test occursin("`d`", answer["unclear"]["c"]) && isempty(answer["unused"])
         @test call("a.mdl", content)[1] == 400
         @test call("a.slx", "zz")[1] == 400
         @test occursin("not a ZIP", call("a.slx", "00ff")[2]["error"])
     finally
         close(session)
+    end
+end
+
+@testset "values from a MATLAB script" begin
+    read_script(text; given...) = Embody.read_parameters(text, name -> get(given, Symbol(name), Embody.NotDefined()))
+    script = """
+    % The winch
+    clc; clear all
+    RATIO = 6.2; RADIUS = 0.323 / 2.0;     % 'a comment' with = signs
+    iff = 1, end1 = 2;
+    SPEED = 1500/60 * 2 ...  goes on
+        * pi;
+    %{
+    RATIO = 7;
+    %}
+    A = [0 1            % rows on lines
+        -4, -K];
+    b = [1; 2]; c = b' + [1 1];
+    name = 'x; y = 3 % no comment'; f = zeros(2);
+    if RATIO > 6 && ~(K == 1), gain = 10; elseif K, gain = 20; else, gain = 30; end
+    old = 1; old = unknown + 1; new = old * 2;
+    if MODE == 1
+        late = 1;
+        if K > 0, inner = 1; end
+    else
+        late = 2;
+    end
+    after = 5;
+    for k = 1:3, after = after * 2; end
+    part = 1; part(2) = 3; s.a = 4; [p, q] = size(A);
+    load('data.mat')
+    outer = b' * b;
+    last = SPEED;
+    """
+    found = read_script(script; K = 2)
+    @test found.values["RATIO"] == 6.2 && found.values["RADIUS"] == 0.1615 && found.values["SPEED"] ≈ 50π
+    @test (found.values["iff"], found.values["end1"], found.values["gain"]) == (1, 2, 10)
+    @test found.values["A"] == [0 1; -4 -2] && found.values["b"] == [1, 2] && found.values["last"] ≈ 50π
+    # Nothing is given that is not certain.
+    for (name, why) in ("name" => "text", "f" => "zeros", "old" => "`unknown`", "new" => "`old`", "late" => "`MODE`",
+        "inner" => "`MODE`", "after" => "`for`", "part" => "only a part", "s" => "only a part", "p" => "several",
+        "q" => "several", "outer" => "transposed")
+        @test !haskey(found.values, name) && occursin(why, found.unclear[name])
+    end
+    @test found.unused == [findfirst(contains("load"), split(script, '\n'))]
+    found = read_script(script; K = 2, MODE = 3)
+    @test found.values["late"] == 2 && !haskey(found.values, "inner")
+
+    @test read_script("a = 1;\r\nif a, return, end\r\na = 2;").values["a"] == 1
+    @test isempty(read_script("a = 1; if b, return, end, a = 2;").values)
+    @test read_script("").values == Dict()
+    @test_throws "function" read_script("function y = f(x)\ny = x;\nend")
+    @test_throws "no `end`" read_script("if 1, a = 2;")
+    @test_throws "not closed" read_script("a = [1 2")
+    for value in (3, -0.1, 1e-7, [1, -2.5], [1.5 2; -3 4])
+        text = Embody.matlab_text(value)
+        @test read_script("x = $text").values["x"] == value
     end
 end
 

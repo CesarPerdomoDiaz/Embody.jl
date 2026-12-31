@@ -196,6 +196,8 @@ kbd { font: inherit; font-size: 12px; background: var(--ground); border: 1px sol
 #import-report ul { margin: 0; padding-left: 18px; }
 #import-report .link { color: var(--text); text-align: left; text-decoration: underline; text-underline-offset: 2px; }
 .import .field { margin: 12px 0 0; }
+.import .from-file, .import .summary:not(:empty) { margin-top: 12px; }
+.import .field .remark:not(:empty) { color: var(--error); }
 .import .complaint { margin-top: 12px; }
 #problems { max-height: 120px; overflow-y: auto; background: var(--error-soft); border-top: 1px solid #e9b8b3; padding: 7px 14px; flex: none; }
 .problem { display: flex; gap: 8px; align-items: baseline; }
