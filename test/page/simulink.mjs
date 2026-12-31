@@ -1,0 +1,67 @@
+// Importing a Simulink® model with the file window of the browser. Started by run.jl.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const load = name => { try { return require(name); } catch { return null; } };
+const { chromium } = load("playwright-core") ?? require("playwright");
+const [url, file] = process.argv.slice(2);
+const executablePath = process.env.BROWSER_PATH;
+const browser = await chromium.launch(executablePath ? { executablePath } : process.env.CI ? { channel: "chrome" } : {});
+const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+const errors = [];
+page.on("pageerror", error => errors.push(error.message));
+// A test cannot use the file window of the system, so take the way for browsers without it.
+await page.addInitScript(() => { delete window.showOpenFilePicker; delete Window.prototype.showOpenFilePicker; });
+await page.goto(url);
+await page.waitForSelector(".library-item");
+await page.waitForTimeout(500);
+
+const state = () => page.evaluate(async () => {
+  const { app, isDirty } = await import("./model.js");
+  return { name: app.root.name, blocks: app.root.blocks.length, variables: app.root.variables, path: app.path, selection: [...app.selection], dirty: isDirty() };
+});
+
+// Cancel leaves the model as it is.
+await page.setInputFiles("#file-input", file);
+await page.waitForSelector("#dialog .import", { timeout: 60000 });
+await page.click("text=Cancel");
+assert.equal((await state()).name, "untitled");
+
+await page.setInputFiles("#file-input", file);
+await page.waitForSelector("#dialog .import");
+if (process.env.PICTURE_IMPORT) await page.screenshot({ path: process.env.PICTURE_IMPORT + "-values.png" });
+assert.deepEqual(await page.$$eval("#dialog label", labels => labels.map(label => label.textContent)), ["DEN", "K"]);
+await page.fill("#value-K", "3/2");
+await page.click("#dialog .primary");
+await page.waitForFunction(() => /Still without a value: DEN/.test(document.querySelector("#dialog .complaint").textContent));
+await page.fill("#value-DEN", "eye(2)");
+await page.click("#dialog .primary");
+await page.waitForFunction(() => /`DEN`.*`eye`/.test(document.querySelector("#dialog .complaint").textContent));
+await page.fill("#value-DEN", "[2 1]");
+await page.click("#dialog .primary");
+await page.waitForSelector("#import-report:not([hidden])");
+assert.equal(await page.evaluate(() => document.querySelector("#dialog").open), false);
+const imported = await state();
+assert.equal(imported.name, "winch");
+assert.ok(imported.dirty);
+assert.deepEqual(imported.variables, { DEN: [2, 1], K: 1.5 });
+console.log("  ✓ a Simulink model opens once its variables have values");
+
+const report = await page.textContent("#import-report");
+assert.match(report, /6 blocks converted/);
+assert.match(report, /wind field.*not supported/);
+assert.match(report, /last.*not connected/);
+await page.click("#import-report >> text=the air/wind field");
+const chosen = await state();
+assert.deepEqual([chosen.path, chosen.selection], [["the_air"], ["wind_field"]]);
+await page.click("#import-report >> text=last");
+assert.deepEqual((await state()).selection, ["last"]);
+await page.waitForTimeout(1500);
+if (process.env.PICTURE_IMPORT) await page.screenshot({ path: process.env.PICTURE_IMPORT + "-report.png" });
+await page.click("#import-report .close");
+assert.ok(await page.isHidden("#import-report"));
+console.log("  ✓ and the report leads to the blocks that were not converted");
+
+assert.deepEqual(errors, []);
+await browser.close();

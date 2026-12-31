@@ -8,6 +8,7 @@ import { arrangeDiagram } from "./arrange.js";
 import { openCode, openTest } from "./code.js";
 import { openDialog } from "./dialog.js";
 import { openShortcuts } from "./help.js";
+import { hideReport, importSimulink, isSimulink, showReport } from "./simulink.js";
 import { drawInspector, onOpenReference } from "./inspector.js";
 import { closeMenu, menuItem, openMenu } from "./points.js";
 import { anyOpen, followResults, keepScopes, openPlots, openScope, setResults, setStale } from "./scopes.js";
@@ -279,6 +280,7 @@ function group() {
 
 const pickers = "showOpenFilePicker" in window;     // Edge and Chrome
 const fileTypes = { types: [{ description: "Embody model", accept: { "application/toml": [".toml"] } }] };
+const readable = { types: [{ description: "Embody and Simulink® models", accept: { "application/toml": [".toml"], "application/octet-stream": [".slx"] } }] };
 const mayDiscard = () => !wouldLose() || confirm("Discard the unsaved changes to this model?");
 
 function show(doc, newFile, place = newFile?.path ? "file" : "unknown", linked = false, modelPath = null) {
@@ -292,9 +294,31 @@ function show(doc, newFile, place = newFile?.path ? "file" : "unknown", linked =
   canContinue = false;
   setResults([]);
   keepScopes(new Set());
+  hideReport();
   const lost = replaceDocument(doc);
   fit();
   if (lost) toast(`${lost} entries could not be shown and will be left out when you save.`, 8);
+}
+
+// An imported model is new, so it has to be saved as a file of its own.
+async function openFile(chosen, handle) {
+  if (!isSimulink(chosen.name)) return openText(await chosen.text(), { ...(handle && { handle }), name: chosen.name });
+  await importSimulink(chosen, answer => {
+    show(answer.document, null);
+    markSaved("");
+    showReport(chosen.name, answer, goToBlock);
+    fit();
+  });
+}
+
+// Select a block anywhere in the model, by its full name.
+function goToBlock(name) {
+  if (![...allBlocks()].some(block => block.name === name)) return toast(`There is no longer a block named ${name}.`);
+  const path = name.split("/");
+  goTo(path.slice(0, -1));
+  app.selection = new Set(path.slice(-1));
+  app.wire = null;
+  app.onChange();
 }
 
 async function openText(text, newFile) {
@@ -308,14 +332,14 @@ const findFile = async (name, text) => (await call("find_file", { name, text }))
 async function open() {
   if (!mayDiscard()) return;
   if (!pickers) { byId("file-input").click(); return; }
-  const [handle] = await window.showOpenFilePicker(fileTypes);
-  await openText(await (await handle.getFile()).text(), { handle, name: handle.name });
+  const [handle] = await window.showOpenFilePicker(readable);
+  await openFile(await handle.getFile(), handle);
 }
 
 byId("file-input").addEventListener("change", guard(async event => {
   const [chosen] = event.target.files;
   event.target.value = "";
-  if (chosen) await openText(await chosen.text(), { name: chosen.name });
+  if (chosen) await openFile(chosen);
 }));
 
 // Apply a value still being typed.

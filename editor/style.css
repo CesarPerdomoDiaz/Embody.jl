@@ -185,6 +185,13 @@ dialog:has(.help) { width: 820px; max-width: 96vw; }
 .shortcuts td:first-child { width: 190px; padding-right: 10px; white-space: nowrap; }
 kbd { font: inherit; font-size: 12px; background: var(--ground); border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; }
 
+#import-report { max-height: 190px; overflow-y: auto; border-top: 1px solid var(--line); background: var(--panel); padding: 0 14px 8px; flex: none; }
+#import-report header { position: sticky; top: 0; display: flex; align-items: center; background: var(--panel); padding: 4px 0; }
+#import-report h2 { margin: 4px 0; font-size: 13px; }
+#import-report ul { margin: 0; padding-left: 18px; }
+#import-report .link { color: var(--text); text-align: left; text-decoration: underline; text-underline-offset: 2px; }
+.import .field { margin: 12px 0 0; }
+.import .complaint { margin-top: 12px; }
 #problems { max-height: 120px; overflow-y: auto; background: var(--error-soft); border-top: 1px solid #e9b8b3; padding: 7px 14px; flex: none; }
 .problem { display: flex; gap: 8px; align-items: baseline; }
 .problem > span:first-child { color: var(--error); }
@@ -236,7 +243,7 @@ kbd { font: inherit; font-size: 12px; background: var(--ground); border: 1px sol
 .signal-list input { vertical-align: middle; }
 .signal-list small, .signal-list p { color: var(--muted); }
 /* A window from plot_signals: only the signals */
-.plots-only :is(#top-bar, #toolbar, #library, #inspector, #diagram-bar, #canvas, #hint, #view-tools, #problems, #status, .scope-window header) { display: none; }
+.plots-only :is(#top-bar, #toolbar, #library, #inspector, #diagram-bar, #canvas, #hint, #view-tools, #import-report, #problems, #status, .scope-window header) { display: none; }
 .plots-only .scope-window { inset: 0 !important; width: auto; height: auto; resize: none; border: none; border-radius: 0; }
 .legend { display: flex; flex-wrap: wrap; gap: 2px 16px; padding: 7px 14px 1px; min-height: 26px; font-variant-numeric: tabular-nums; }
 .legend .key { display: inline-block; width: 18px; border-top: 3px solid; vertical-align: middle; margin-right: 6px; }

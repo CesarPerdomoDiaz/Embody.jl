@@ -6,6 +6,7 @@ mutable struct Conversion
     importer::Any
     block::SimulinkBlock
     path::String                                # full name in the Simulink model
+    own_path::String                            # and in the model made here
     sizes::Vector{Dims}                         # of the signals at its inputs
     remarks::Vector{String}                     # what is not quite the same
 end

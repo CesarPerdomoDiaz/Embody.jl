@@ -10,6 +10,7 @@ struct ImportNote
     type::String        # of the block in Simulink
     kind::Symbol
     message::String
+    name::String        # of the block in the model made here, with those of the subsystems around it
 end
 
 """
@@ -77,14 +78,28 @@ function import_simulink(path::AbstractString, workspace::Union{Nothing, Module}
         number === nothing && throw(ArgumentError("the variable `$name` must be a number, vector or matrix"))
         given[string(name)] = number
     end
-    im = SimulinkImporter(read_simulink(path), given, workspace, Dict(), Dict())
-    level = convert_top(im)
-    isempty(im.absent) || throw(ArgumentError(
+    result = convert_simulink(read_simulink(path), basename(path), given, workspace)
+    isempty(result.absent) || throw(ArgumentError(
         "the model uses variables that have no value. Give them as keyword arguments, such as " *
-        "`import_simulink(path; $(first(sort!(collect(keys(im.absent))))) = 1)`, or define them at the Julia prompt:" *
-        join("\n  - `$name`, used by block `$block`" for (name, block) in sort!(collect(im.absent)))))
+        "`import_simulink(path; $(first(first(result.absent))) = 1)`, or define them at the Julia prompt:" *
+        join("\n  - `$name`, used by block `$block`" for (name, block) in result.absent)))
+    return result.model, result.report
+end
 
-    title = first(splitext(basename(path)))
+# The model and the report, or only the variables in `absent` that have no value, each with a block that uses it.
+function convert_simulink(file::SimulinkFile, file_name, given, workspace)
+    im = SimulinkImporter(file, copy(given), workspace, Dict(), Dict())
+    level, absent = convert_top(im), Dict{String, String}()
+    # A block stops at its first variable without a value. So give those any value, to find the others.
+    while !isempty(im.absent)
+        merge!(absent, im.absent)
+        foreach(name -> im.variables[name] = 1.0, keys(im.absent))
+        empty!(im.absent)
+        level = convert_top(im)
+    end
+    isempty(absent) || return (; absent = sort!(collect(absent)))
+
+    title = first(splitext(file_name))
     document = Dict{String, Any}("format_version" => FORMAT_VERSION, "name" => title, level.entry...)
     settings = simulation_settings(im, level.notes)
     isempty(settings) || (document["simulation"] = settings)
@@ -94,17 +109,18 @@ function import_simulink(path::AbstractString, workspace::Union{Nothing, Module}
 
     model, problems = build_model(document; workspace)
     for problem in problems
-        push!(level.notes, ImportNote(something(problem.block, chopsuffix(problem.level, "/")), "", :different, problem.message))
+        push!(level.notes, ImportNote(something(problem.block, chopsuffix(problem.level, "/")), "", :different,
+            problem.message, something(problem.block, chopsuffix(problem.level, "/"))))
     end
     model.drawing = Drawing(document, Embody.document(model))
-    return model, ImportReport(basename(path), level.converted, level.notes)
+    return (; absent = [], model, report = ImportReport(file_name, level.converted, level.notes))
 end
 
 # The sizes behind a global tag are known only after a first round.
 function convert_top(im)
     for _ in 1:10
         before = copy(im.tags)
-        level = convert_system(im, im.file.top, Dims[], "")
+        level = convert_system(im, im.file.top, Dims[], "", "")
         im.tags == before && return level
     end
     throw(ArgumentError("cannot work out the sizes of the signals with global tags"))
@@ -121,7 +137,7 @@ function simulation_settings(im, notes)
     if stop isa Real && isfinite(stop) && stop > 0
         settings["stop"] = Float64(stop)
     else
-        push!(notes, ImportNote("", "Stop time", :different, "`$(get(solver, "StopTime", ""))` is not a time; the model now stops after 10 s"))
+        push!(notes, ImportNote("", "Stop time", :different, "`$(get(solver, "StopTime", ""))` is not a time; the model now stops after 10 s", ""))
     end
     return settings
 end
@@ -161,7 +177,7 @@ Simulink works out the size of each signal by itself, but most blocks here need 
 all signals start as scalars, and blocks are converted again until no size changes. Sizes only grow on
 the way, since a scalar input of a block with vectors counts for all their elements.
 """
-function convert_system(im, system::SimulinkSystem, input_sizes, path)
+function convert_system(im, system::SimulinkSystem, input_sizes, path, own_path)
     blocks = filter(!is_left_out, system.blocks)
     # Embody numbers the ports of a subsystem in the order of its blocks.
     port_number(block) = something(tryparse(Int, get(block.settings, "Port", "1")), 1)
@@ -212,13 +228,13 @@ function convert_system(im, system::SimulinkSystem, input_sizes, path)
                         for side in sort!([side for (to, side, _) in keys(sources) if to == k && side != "in"])]
             known[k] == (sizes, controls) && continue
             known[k], changed = (sizes, controls), true
-            results[k] = convert_block(im, block, sizes, controls, path * plain_text(block.name))
+            results[k] = convert_block(im, block, sizes, controls, path * plain_text(block.name), own_path * names[k])
             block.type == "Goto" && !(get(block.settings, "GotoTag", "A") in keys(local_tags)) &&
                 (im.tags[get(block.settings, "GotoTag", "A")] = only(sizes))
         end
         changed || break
     end
-    return join_level(blocks, names, results, first.(known), sources, signal_names, path)
+    return join_level(blocks, names, results, first.(known), sources, signal_names, path, own_path)
 end
 
 plain_text(name) = replace(strip(name), r"\s+" => " ")
@@ -241,7 +257,7 @@ function unused_name(name, taken)
 end
 
 # Put the converted blocks together, with a few more that Simulink does not need.
-function join_level(blocks, names, results, sizes, sources, signal_names, path)
+function join_level(blocks, names, results, sizes, sources, signal_names, path, own_path)
     entries, connections, layout = Dict{String, Any}[], Dict{String, Any}[], Dict{String, Any}()
     notes, taken, signals = ImportNote[], Set(names), Set{String}()
     foreach(result -> append!(notes, result.notes), results)
@@ -280,7 +296,7 @@ function join_level(blocks, names, results, sizes, sources, signal_names, path)
                 helper = add_helper!(k, j, entry("Constant"; value = zero_value))
                 push!(connections, Dict{String, Any}("from" => "$helper.out", "to" => to))
                 push!(notes, ImportNote(path * plain_text(block.name), block.type, :different,
-                    "its input $j is not connected; Simulink takes 0, so `$helper` now gives that"))
+                    "its input $j is not connected; Simulink takes 0, so `$helper` now gives that", own_path * names[k]))
                 continue
             end
             port_name, given = driver.outputs[source[3]]
@@ -324,8 +340,8 @@ end
 
 # ---- One block ----
 
-function convert_block(im, block, sizes, controls, path)
-    c = Conversion(im, block, path, sizes, String[])
+function convert_block(im, block, sizes, controls, path, own_path)
+    c = Conversion(im, block, path, own_path, sizes, String[])
     try
         block.inner !== nothing && return convert_subsystem(c)
         haskey(SIMULINK_BLOCKS, block.type) || throw(ArgumentError(unknown_block(block)))
@@ -339,7 +355,7 @@ function convert_block(im, block, sizes, controls, path)
         block.type in ("Inport", "From") || fits(sizes, last.(inputs)) || throw(ArgumentError(
             "its inputs are $(join(describe_size.(sizes), ", ")), which its counterpart `$(entry["type"])` does not take"))
         return ConvertedBlock(entry, inputs, [], ports(outports(built)), 1,
-            [ImportNote(path, block.type, :different, remark) for remark in c.remarks])
+            [ImportNote(path, block.type, :different, remark, own_path) for remark in c.remarks])
     catch err
         err isa Union{ArgumentError, DomainError, InexactError, DimensionMismatch} || rethrow()
         return empty_subsystem(c, controls, message_of(err))
@@ -367,7 +383,7 @@ function convert_subsystem(c)
     special === nothing || throw(ArgumentError(
         "subsystems with a `$(block.inner.blocks[special].type)` are not supported yet"))
     block.has_mask && throw(ArgumentError("it has a mask with values of its own"))
-    level = convert_system(c.importer, block.inner, c.sizes, c.path * "/")
+    level = convert_system(c.importer, block.inner, c.sizes, c.path * "/", c.own_path * "/")
     inputs = [name => get(c.sizes, k, ()) for (k, name) in enumerate(level.inputs)]
     return ConvertedBlock(merge(entry("Subsystem"), level.entry), inputs, [],
         [name => size for (name, size) in zip(level.outputs, level.sizes)], level.converted + 1, level.notes)
@@ -387,7 +403,7 @@ function empty_subsystem(c, controls, why)
     foreach(k -> layout[outputs[k]] = Dict{String, Any}("x" => 400, "y" => 60k), eachindex(outputs))
     return ConvertedBlock(entry("Subsystem"; blocks, connections = Any[], layout), [name => size for (name, size) in inputs[1:length(c.sizes)]],
         controls, [name => () for name in outputs], 0,
-        [ImportNote(c.path, c.block.type, :missing, why)])
+        [ImportNote(c.path, c.block.type, :missing, why, c.own_path)])
 end
 
 output_count(block) = block.inner === nothing ? 1 : count(inside -> inside.type == "Outport", block.inner.blocks)

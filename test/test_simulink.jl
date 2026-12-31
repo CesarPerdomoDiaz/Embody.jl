@@ -3,6 +3,7 @@ module SimulinkTests
 # Imports Simulink® models and compares their results with those of Simulink itself, which simulink/make_reference.m
 # saved. The small models here are written as the XML that such files contain.
 using Embody, Test
+import HTTP, JSON
 using Embody: Subsystem, Outport, Constant, translate_matlab, ZipFile, document
 
 const FOLDER = joinpath(@__DIR__, "simulink")
@@ -147,7 +148,7 @@ end
         block(2, "S-Function", "wind field"; inside = ports), block(3, "Scope"),
         line(1, "2#in:1"), line(1, "2#in:2"), line(2, "3#in:1"))
     note = only(report.notes)
-    @test (note.block, note.type, note.kind) == ("wind field", "S-Function", :missing)
+    @test (note.block, note.type, note.kind, note.name) == ("wind field", "S-Function", :missing, "wind_field")
     @test occursin("wind field", sprint(show, MIME("text/plain"), report))
     hole = model.blocks[2]
     @test [port.size for port in Embody.inports(hole)] == [(3,), (3,)]
@@ -193,6 +194,49 @@ end
         special = replace(inner, "</System>" => block(8, type; settings...) * "</System>")
         _, report = import_small(outside..., block(3, "SubSystem", "difference"; inside = special))
         @test occursin(type, only(report.notes).message)
+    end
+end
+
+# The hexadecimal digits of a file, as the page of the editor sends them.
+hex(path) = bytes2hex(read(path))
+
+@testset "import in the editor" begin
+    workspace = Module(:Workspace)
+    session = Embody.start_editor(; workspace)
+    function call(name, content, variables = Dict())
+        body = Dict("token" => session.token, "name" => name, "content" => content, "variables" => variables)
+        answer = HTTP.post("http://127.0.0.1:$(HTTP.port(session.server))/api/import", [], JSON.json(body); status_exception = false)
+        return answer.status, JSON.parse(String(answer.body); dicttype = Dict{String, Any})
+    end
+    try
+        inner = "<System>" * block(4, "Inport", "in") * block(5, "S-Function", "wind field") * "</System>"
+        content = hex(small_model(block(1, "StateSpace", "plant"; A = "A1", B = "B1", C = "C1", D = "0") *
+                                  block(2, "Gain", "last gain"; Gain = "K*G") *
+                                  block(3, "SubSystem", "the air"; inside = inner)))
+        # A block with several variables names them all.
+        status, answer = call("a.slx", content)
+        @test status == 200 && [x["name"] for x in answer["absent"]] == ["A1", "B1", "C1", "G", "K"]
+        @test answer["absent"][1]["block"] == "plant"
+
+        # Values as in MATLAB. One is from the Julia workspace, because its box is empty.
+        Core.eval(workspace, :(G = 4))
+        values = Dict("A1" => "[0 1; -2 -3]", "B1" => "[0;1]", "C1" => "[1 0]", "K" => "2*pi", "G" => " ")
+        status, answer = call("a.slx", content, values)
+        document = answer["document"]
+        @test status == 200 && document["name"] == "a"
+        @test document["variables"]["G"] == 4 && document["variables"]["K"] ≈ 2π
+        @test document["variables"]["A1"] == [[0, 1], [-2, -3]]
+        hole = only(filter(note -> note["missing"], answer["notes"]))
+        @test hole["block"] == "the air/wind field" && hole["name"] == "the_air/wind_field"
+        @test Embody.parse_document(Embody.format_document(document))["blocks"][2]["name"] == "last_gain"
+
+        status, answer = call("a.slx", content, merge(values, Dict("K" => "ones(2)")))
+        @test status == 400 && occursin("`K`", answer["error"]) && occursin("ones", answer["error"])
+        @test call("a.mdl", content)[1] == 400
+        @test call("a.slx", "zz")[1] == 400
+        @test occursin("not a ZIP", call("a.slx", "00ff")[2]["error"])
+    finally
+        close(session)
     end
 end
 
