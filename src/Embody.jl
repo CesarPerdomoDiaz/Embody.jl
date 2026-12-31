@@ -10,7 +10,7 @@ module Embody
 
 using LinearAlgebra: I, diagm, eigvals, issuccess, lu, mul!, norm, opnorm
 import HTTP, ISAtmosphere, JSON, Random, TOML
-import Geodesy, GLFW
+import EzXML, Geodesy, GLFW, ZipFile
 using Base.CoreLogging: NullLogger, current_logger, with_logger
 using Sockets: UDPSocket, bind, getaddrinfo, recvfrom, send
 using StableRNGs: StableRNG
@@ -35,7 +35,7 @@ export trim, operating_point, OperatingPoint, linearise, linearize, LinearModel,
 export tune, TuningResult, SettlingTime, RiseTime, Overshoot, SignalLimit, DiskMargin
 export operspec, addoutputspec!, findop, linio, setlinio!, getlinio, sim
 export generate_c, sil_test, SILResult
-export open_editor, load_model, save_model, register_block!, Setting
+export open_editor, load_model, save_model, import_simulink, register_block!, Setting
 export Constant, Step, Sine, Clock, SignalGenerator, Noise
 export Gain, Sum, Product, Abs, Sqrt, Trigonometry, MathFunction, MinMax, DotProduct,
        CrossProduct, Formula, JuliaFunction
@@ -95,6 +95,10 @@ include("workspace.jl")
 include("expressions.jl")
 include("modelfile.jl")
 include("drawing.jl")
+include("simulink/reader.jl")
+include("simulink/matlab.jl")
+include("simulink/blocks.jl")
+include("simulink/import.jl")
 include("ccode.jl")
 include("sil.jl")
 include("editor.jl")

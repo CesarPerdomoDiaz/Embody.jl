@@ -29,8 +29,10 @@ function merge_level(old, known, new)
         k = findfirst(block -> block isa Table && get(block, "name", nothing) == name, list);
         k === nothing ? nothing : list[k])
     # Files are written relative to a folder that can differ, so they always come from the model.
+    # A `Scope` has a setting that is called `layout`, too.
     own(block) = Dict{String, Any}(k => value
-    for (k, value) in block if !(k in INNER_KEYS) && k != "file")
+    for (k, value) in block
+    if !(k in INNER_KEYS && get(block, "type", nothing) == "Subsystem") && k != "file")
     merged["blocks"] = map(new["blocks"]) do block
         drawn, before = find(old, block["name"]), find(known, block["name"])
         (drawn === nothing || before === nothing || drawn["type"] != block["type"]) &&
