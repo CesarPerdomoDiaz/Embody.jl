@@ -167,6 +167,43 @@ end
     @test load(gain("k = { param = \"J\" }\n"); J = 4).blocks[1].k == 4
 end
 
+@testset "variables in a formula" begin
+    text = header * """
+    [[blocks]]
+    name = "f"
+    type = "Formula"
+    expression = "K * a + 2G + (0 < H < t ? L : 0)"
+    inputs = "a"
+    variables = { L = { expr = "K + 1" } }
+    [variables]
+    K = 3
+    H = 0.5
+    a = 100
+    t = 100
+    """
+    workspace = Module(:Workspace)
+    Core.eval(workspace, :(G = 10))
+    path = joinpath(mktempdir(), "m.toml")
+    write(path, text)
+    at(model, u, t) = (y = zeros(); Embody.outputs!((y,), model.blocks[1], (), (), (fill(u),), t); y[])
+    model = load_model(path, workspace)
+    # An input and the time come before variables with their names.
+    @test at(model, 2.0, 0.0) == 26 && at(model, 2.0, 1.0) == 30
+    @test at(load_model(path, workspace; K = 4), 2.0, 1.0) == 33
+    @test_throws "unknown name `G`" load_model(path, nothing)
+    @test at(load_model(path, nothing; G = 1), 2.0, 0.0) == 8
+
+    # The names stay in the file, unless the block was changed in Julia. Then it has the values itself.
+    again = joinpath(dirname(path), "again.toml")
+    save_model(again, model)
+    saved = parse_document(read(again, String))["blocks"][1]
+    @test saved["expression"] == "K * a + 2G + (0 < H < t ? L : 0)"
+    @test saved["variables"] == Dict("L" => Dict("expr" => "K + 1"))
+    model.blocks[1] = Formula("K * a"; inputs = "a", variables = (K = 7,))
+    save_model(again, model)
+    @test at(load_model(again), 2.0, 0.0) == 14
+end
+
 @testset "workspace variables" begin
     workspace = Module(:Workspace)
     set(code) = Core.eval(workspace, Meta.parse(code))

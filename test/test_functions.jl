@@ -110,6 +110,13 @@ end
     @test result(Formula("t"), 0.0) ≈ 1
     @test isnan(result(Formula("sqrt(u) + u^0.5"), -1.0))
     @test_throws "unknown name `v`" Formula("v")
+    values = (K = 3, C = [1 2; 3 4], v = [5, 6])
+    @test result(Formula("K * u + C[2, 1] + 2v[2]"; variables = values), 2.0) == 21
+    @test result(Formula("K < u <= v[1] ? 1 : 0"; variables = values), 5.0) == 1
+    @test_throws "the variable `v` is a" Formula("v"; variables = values)
+    @test_throws "not an element" Formula("v[3]"; variables = values)
+    @test_throws "input and a variable" Formula("u"; variables = (u = 1,))
+    @test_throws "must be a number" Formula("K"; variables = (K = "3",))
     @test_throws "`w` is not a scalar" Formula("w"; inputs = "w[2]")
     @test_throws "not an element" Formula("w[3]"; inputs = "w[2]")
     @test_throws "wrong number of arguments" Formula("sin(u, u, u)")

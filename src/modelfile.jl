@@ -252,6 +252,9 @@ function used_variables(doc)
     blocks = get(doc, "blocks", [])
     blocks isa AbstractVector || return Set{Any}()
     names = Set{Any}()
+    for block in blocks
+        block isa Table && union!(names, used_in_formula(block))
+    end
     for block in blocks, value in (block isa Table ? values(block) : ()),
         entry in (value isa Table ? (value, values(value)...) : ())
         entry isa Table || continue
@@ -265,8 +268,23 @@ function used_variables(doc)
     return names
 end
 
+# The variables in the text of a `Formula`, except those with a value of their own.
+function used_in_formula(entry::Table)
+    get(entry, "type", nothing) == "Formula" || return Set{String}()
+    own = get(entry, "variables", nothing)
+    names = formula_variables(get_text(entry, "expression", ""), get_text(entry, "inputs", "u"))
+    return own isa Table ? setdiff!(names, keys(own)) : names
+end
+
 function build_block(entry::Table, variables, workspace)
     values = read_settings(entry, variables, workspace)
+    if entry["type"] == "Formula"
+        expression, inputs, own = values
+        found = Dict{String, Any}(name => look_up_variable(name, variables, workspace) for name in used_in_formula(entry))
+        # Building the block tells which names have no value.
+        filter!(((_, value),) -> !(value isa NotDefined), found)
+        values = (expression, inputs, merge(own, found))
+    end
     try
         return find_block_type(entry["type"]).build(values...)
     catch err
@@ -326,6 +344,10 @@ function reference_path(file::AbstractString, folder::AbstractString)
     return path
 end
 
+function look_up_variable(name, variables, workspace)
+    haskey(variables, name) ? variables[name] : workspace_value(workspace, name)
+end
+
 # The values of a block's settings, in the order of its type.
 function read_settings(entry::Table, variables, workspace; ignore = ())
     typeName = get(entry, "type", nothing)
@@ -362,8 +384,7 @@ function read_setting(setting::Setting, value, variables, workspace)
         length(value) == 1 && (name isa AbstractString || expression isa AbstractString) ||
             throw(ArgumentError(
                 "write a variable as { param = \"name\" }, and an expression as { expr = \"2 * name\" }"))
-        lookup(name) = haskey(variables, name) ? variables[name] :
-                       workspace_value(workspace, name)
+        lookup(name) = look_up_variable(name, variables, workspace)
         value = name === nothing ? evaluate_expression(expression, lookup) : lookup(name)
         value isa NotDefined && throw(ArgumentError("there is no variable named `$name`" *
                             (workspace === nothing ? "" :

@@ -242,7 +242,8 @@ const SIMULINK_MODEL = """<ModelInformation><Model><System>
     <Line><P Name="Src">5#out:1</P><P Name="Dst">6#in:1</P></Line>
   </System></Block>
   <Block BlockType="Gain" Name="last" SID="7"><P Name="Position">[420, 40, 450, 70]</P><P Name="Gain">MODE*K</P></Block>
-  <Line><P Name="Src">1#out:1</P><P Name="Dst">2#in:1</P></Line>
+  <Block BlockType="Fcn" Name="friction" SID="8"><P Name="Position">[420, 120, 480, 150]</P><P Name="Expr">K*u + exp(MODE)</P></Block>
+  <Line><P Name="Src">1#out:1</P><P Name="Dst">2#in:1</P><Branch><P Name="Dst">8#in:1</P></Branch></Line>
   <Line><P Name="Src">2#out:1</P><P Name="Dst">3#in:1</P></Line>
 </System></Model></ModelInformation>"""
 mktempdir() do folder
