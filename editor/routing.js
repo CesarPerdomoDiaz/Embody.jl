@@ -67,20 +67,38 @@ export function route(from, to, boxes, others) {
     for (const y of ys) for (const a of starts) shapes.push([from, { x: a, y: from.y }, { x: a, y }, { x: to.x, y }, to]);
   }
 
-  let best, bestCost = Infinity;
-  for (const shape of shapes) {
-    if (!leaves(from, shape[1]) || !leaves(to, shape.at(-2))) continue;
-    const points = simplify(shape);
-    let cost = points.length * 25;
-    for (const [p, q] of segments(points)) {
-      cost += Math.abs(p.x - q.x) + Math.abs(p.y - q.y);
-      if (cost >= bestCost) break;
-      for (const box of boxes) if (crosses(p, q, box) && !atItsPort(p, q, box, from, to)) cost += 1000;
-      for (const other of others) cost += overlap([p, q], other) ? 300 : meets([p, q], other) ? 15 : 0;
-    }
-    if (cost < bestCost) { best = points; bestCost = cost; }
+  // Bends and length alone are a lower limit for the cost. So begin with the shapes where that is small, and
+  // stop where it is more than the best cost. Of equal shapes, the first one in the list counts.
+  const candidates = [];
+  shapes.forEach((shape, order) => {
+    if (!leaves(from, shape[1]) || !leaves(to, shape.at(-2))) return;
+    const points = simplify(shape), pieces = segments(points);
+    const least = pieces.reduce((sum, [p, q]) => sum + Math.abs(p.x - q.x) + Math.abs(p.y - q.y), points.length * 25);
+    candidates.push({ points, pieces, least, order });
+  });
+  candidates.sort((a, b) => a.least - b.least);
+
+  let best = null, bestCost = Infinity;
+  for (const candidate of candidates) {
+    if (candidate.least > bestCost) break;
+    const cost = costOf(candidate, bestCost, from, to, boxes, others);
+    if (cost < bestCost || cost === bestCost && candidate.order < best.order) { best = candidate; bestCost = cost; }
   }
-  return best ?? simplify([from, start, { x: start.x, y: end.y }, end, to]);
+  return best?.points ?? simplify([from, start, { x: start.x, y: end.y }, end, to]);
+}
+
+// The cost of a path, which counts only up to where it is more than `limit`.
+function costOf({ pieces, least }, limit, from, to, boxes, others) {
+  let cost = least;
+  for (const piece of pieces) {
+    const [p, q] = piece;
+    for (const box of boxes) if (crosses(p, q, box) && !atItsPort(p, q, box, from, to)) cost += 1000;
+    for (const other of others) {
+      if (cost > limit) return cost;
+      cost += overlap(piece, other) ? 300 : meets(piece, other) ? 15 : 0;
+    }
+  }
+  return cost;
 }
 
 // Give each wire without `points` its path, and return the wires. The paths placed by hand are known
