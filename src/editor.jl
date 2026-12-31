@@ -268,6 +268,8 @@ function respond_api(session::EditorSession, action, body)
         return save_document(session, format_document(get_document(body)),
             get(body, "overwrite", false) ===
             true)
+    elseif action == "import"
+        return reply_json(import_for_page(session, body))
     elseif action == "find_file"
         return reply_json((;
             path = find_model_file(session, get_text(body, "name", ""), get_text(body, "text", ""))))
@@ -346,6 +348,35 @@ function save_document(session::EditorSession, text, overwrite)
     session.savedText = text
     model === nothing || lock(() -> remember_file!(model, path, text), session.lock)
     return reply_json((; path))
+end
+
+# A Simulink® model as a document for the page, or the variables that need a value first. The page sends the
+# content of the file as hexadecimal digits, and the values as the user typed them.
+function import_for_page(session::EditorSession, body)
+    name, digits = basename(get_text(body, "name", "")), get_text(body, "content", "")
+    content = try
+        hex2bytes(digits)
+    catch err
+        err isa ArgumentError || rethrow()
+        throw(ArgumentError("the content of the file did not arrive"))
+    end
+    given, texts = Dict{String, Any}(), get(body, "variables", nothing)
+    for (variable, text) in (texts isa Table ? texts : ())
+        text isa AbstractString && !isempty(strip(text)) || continue
+        value = try
+            evaluate_expression(translate_matlab(text), other -> workspace_value(session.workspace, other))
+        catch err
+            err isa ArgumentError || rethrow()
+            throw(ArgumentError("the value of `$variable` cannot be used: $(err.msg)"))
+        end
+        given[variable] = value
+    end
+    result = convert_simulink(read_simulink(name, content), name, given, session.workspace)
+    isempty(result.absent) ||
+        return (; absent = [(; name = variable, block) for (variable, block) in result.absent])
+    notes = [(; note.block, note.type, missing = note.kind == :missing, note.message, note.name)
+             for note in result.report.notes]
+    return (; document = to_json(result.model.drawing.document), result.report.converted, notes)
 end
 
 # Where the model on the page finds the files it uses. An example has its own.

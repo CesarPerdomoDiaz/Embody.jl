@@ -228,3 +228,32 @@ finally
     close(session)
 end
 println("The page of the editor works.")
+
+# Import a small Simulink® model whose variables have no values.
+const SIMULINK_MODEL = """<ModelInformation><Model><System>
+  <Block BlockType="Constant" Name="set point" SID="1"><P Name="Position">[40, 40, 70, 70]</P><P Name="Value">K</P></Block>
+  <Block BlockType="TransferFcn" Name="motor" SID="2"><P Name="Position">[140, 40, 200, 70]</P>
+    <P Name="Numerator">[1]</P><P Name="Denominator">DEN</P></Block>
+  <Block BlockType="SubSystem" Name="the air" SID="3"><P Name="Position">[280, 40, 340, 80]</P><P Name="Ports">[1, 1]</P><System>
+    <Block BlockType="Inport" Name="in" SID="4"/>
+    <Block BlockType="S-Function" Name="wind field" SID="5"><P Name="Ports">[1, 1]</P></Block>
+    <Block BlockType="Outport" Name="out" SID="6"/>
+    <Line><P Name="Src">4#out:1</P><P Name="Dst">5#in:1</P></Line>
+    <Line><P Name="Src">5#out:1</P><P Name="Dst">6#in:1</P></Line>
+  </System></Block>
+  <Block BlockType="Gain" Name="last" SID="7"><P Name="Position">[420, 40, 450, 70]</P><P Name="Gain">K</P></Block>
+  <Line><P Name="Src">1#out:1</P><P Name="Dst">2#in:1</P></Line>
+  <Line><P Name="Src">2#out:1</P><P Name="Dst">3#in:1</P></Line>
+</System></Model></ModelInformation>"""
+mktempdir() do folder
+    file = joinpath(folder, "winch.slx")
+    archive = Embody.ZipFile.Writer(file)
+    write(Embody.ZipFile.addfile(archive, "simulink/blockdiagram.xml"), SIMULINK_MODEL)
+    close(archive)
+    session = Embody.start_editor()
+    try
+        run(`node $(joinpath(@__DIR__, "simulink.mjs")) $(Embody.editor_url(session)) $file`)
+    finally
+        close(session)
+    end
+end

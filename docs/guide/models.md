@@ -66,8 +66,12 @@ save_model("winch.toml", model)
 open_editor(model)
 ```
 
+In the editor, press **Open** and choose the `.slx` file. The report is then below the diagram, and a click on an entry shows that
+block. The imported model is a new one, so save it as an Embody file.
+
 Simulink models often use variables of the MATLAB workspace. Give their values as keyword arguments, or define them at the Julia
-prompt first. If some are missing, the error message names all of them. The model keeps the values as its own variables.
+prompt first. If some are missing, the error message names
+all of them, and the editor asks for their values. The model keeps the values as its own variables.
 
 Common blocks, their connections, positions and subsystems are converted. Always read the report, which lists two kinds of blocks:
 

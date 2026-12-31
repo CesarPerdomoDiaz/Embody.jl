@@ -41,6 +41,7 @@ fills the screen when it opens. Press F11 to hide the taskbar and the title bar 
 | Undo, redo | Ctrl+Z, Ctrl+Y |
 | Run | Ctrl+Enter |
 | Open, save, save as | Ctrl+O, Ctrl+S, Ctrl+Shift+S |
+| Import a Simulink® model | Open its `.slx` file. See [Importing a Simulink model](models.md#importing-a-simulink-model) |
 
 Two ports can be connected only if their signals have the same size. A signal is a single number unless you set another size on
 the block. [Vectors, matrices and buses](models.md#vectors-matrices-and-buses) explains this further.

@@ -33,9 +33,13 @@ end
 
 function read_simulink(path::AbstractString)
     isfile(path) || throw(ArgumentError("there is no file $(repr(path))"))
+    return read_simulink(path, read(path))
+end
+# From the content of a file. `path` is only for messages, and shows the format.
+function read_simulink(path, content::Vector{UInt8})
     lowercase(last(splitext(path))) == ".mdl" && throw(ArgumentError(
         "$(repr(path)) has the old text format; open it in Simulink and save it as `.slx`"))
-    parts = read_archive(path)
+    parts = read_archive(path, content)
     haskey(parts, "simulink/blockdiagram.xml") || throw(ArgumentError(
         "$(repr(path)) is not a Simulink model: it has no `simulink/blockdiagram.xml`"))
     diagram = read_xml(parts, "simulink/blockdiagram.xml")
@@ -56,9 +60,9 @@ function read_simulink(path::AbstractString)
     return SimulinkFile(read_system(top, parts, String[]), defaults, solver)
 end
 
-function read_archive(path)
+function read_archive(path, content)
     archive = try
-        ZipFile.Reader(path)
+        ZipFile.Reader(IOBuffer(content))
     catch err
         err isa InterruptException && rethrow()
         throw(ArgumentError("$(repr(path)) is not a Simulink model: it is not a ZIP archive"))
