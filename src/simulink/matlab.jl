@@ -115,6 +115,9 @@ function read_matlab(reader, level)
     while is_now(reader, operators...) && !starts_element(reader)
         operator = next!(reader).text
         right = read_matlab(reader, level + 1)
+        # Here a vector is neither a row nor a column, so `a' * b` and `a * b'` could mix up their products.
+        operator == "*" && any(contains("'"), (first(left), first(right))) &&
+            throw(ArgumentError("a product with a transposed vector or matrix"))
         # A comparison of a comparison means something else in Julia, so it needs brackets.
         first_part = hold(left, strength == COMPARISON ? strength + 1 : strength)
         left = "$first_part $(get(TRANSLATED_OPERATORS, operator, operator)) $(hold(right, strength + 1))", strength

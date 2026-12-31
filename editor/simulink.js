@@ -21,17 +21,50 @@ export async function importSimulink(file, show) {
 
 function askForValues(name, absent, convert, show) {
   const inputs = new Map();           // variable => its text box
+  const remarks = new Map();          // variable => what is said about it below
+  let fromFile = { values: {}, unclear: {} };        // what the last parameter file gave
   const rows = html("div");
   const add = list => {
     for (const { name, block } of list.filter(variable => !inputs.has(variable.name))) {
       const input = html("input", { id: "value-" + name, spellcheck: "false", autocomplete: "off" });
+      const remark = html("small", { class: "remark" });
       inputs.set(name, input);
-      rows.append(html("div", { class: "field" }, html("label", { for: input.id }, name), input, html("small", {}, `Used by ${block}`)));
+      remarks.set(name, remark);
+      rows.append(html("div", { class: "field" }, html("label", { for: input.id }, name), input, html("small", {}, `Used by ${block}`), remark));
+      fillIn(name);
     }
   };
-  add(absent);
+  const fillIn = name => {
+    if (name in fromFile.values) inputs.get(name).value = fromFile.values[name];
+    remarks.get(name).textContent = name in fromFile.unclear ? `No value from the file: ${fromFile.unclear[name]}` : "";
+  };
+  // A value from the file read before is not one that the user typed, so it does not count when a file is read.
+  const isTyped = name => inputs.get(name).value !== (fromFile.values[name] ?? "");
+  const summary = html("p", { class: "summary", role: "status" });
+  const readFile = async chosen => {
+    complaint.textContent = summary.textContent = "";
+    const typed = Object.fromEntries([...inputs].filter(([name]) => isTyped(name)).map(([name, input]) => [name, input.value]));
+    try {
+      const found = await call("read_parameters", { text: await chosen.text(), variables: typed });
+      for (const [name, input] of inputs) if (!isTyped(name)) input.value = "";
+      fromFile = found;
+      [...inputs.keys()].forEach(fillIn);
+      const count = [...inputs.keys()].filter(name => name in found.values).length, lines = found.unused;
+      summary.textContent = `${count} of ${inputs.size} values are from ${chosen.name}.`
+        + (lines.length ? ` Not used, because only simple calculations are read: line${lines.length > 1 ? "s" : ""} ${lines.join(", ")}.` : "");
+      ([...inputs.values()].find(input => !input.value.trim()) ?? start).focus();
+    } catch (error) {
+      complaint.textContent = error.message;
+    }
+  };
+  const picker = html("input", { type: "file", id: "parameter-file", accept: ".m", hidden: true, onchange: async event => {
+    const [chosen] = event.target.files;
+    event.target.value = "";
+    if (chosen) await readFile(chosen);
+  } });
   const complaint = html("p", { class: "complaint", role: "alert" });
   const start = html("button", { class: "primary" }, "Import");
+  add(absent);
   const attempt = async () => {
     complaint.textContent = "";
     start.disabled = true;
@@ -54,7 +87,9 @@ function askForValues(name, absent, convert, show) {
     html("fieldset", {},
       html("p", {}, "This model uses variables of the MATLAB workspace. Give each a value, such as 0.5, 2*pi or [1 2 3]."
         + (app.sharesWorkspace ? " Or define them at the Julia prompt, leave the boxes empty and press Import." : "")),
-      rows, complaint),
+      html("p", { class: "from-file" }, html("button", { type: "button", onclick: () => picker.click() }, "Read a MATLAB file…"),
+        " A script that sets the variables. It is read, not run.", picker),
+      summary, rows, complaint),
     html("footer", {}, start, html("button", { type: "button", onclick: close }, "Cancel")));
   dialog.replaceChildren(form);
   dialog.showModal();
