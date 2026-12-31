@@ -31,7 +31,7 @@ mutable struct EditorSession
     runs::Vector{Run}                  # the latest ones, oldest first
     plots::Any                         # what to show instead of a model, for `plot_signals`
     live::Union{Nothing, LiveRun}      # the run that is going on
-    liveModel::Any                    # its scopes and the keys it listens to
+    liveModel::Any                    # its document, scopes and displays, and the keys it listens to
     finished::Union{Nothing, SimulationResult}    # the last run of the model, to go on from
 end
 function EditorSession(
@@ -50,7 +50,8 @@ function Base.show(io::IO, session::EditorSession)
     print(io, "EditorSession(", isopen(session) ? "open" : "closed", ")")
 end
 function Base.show(io::IO, ::MIME"text/plain", session::EditorSession)
-    print(io, session.plots === nothing ? "Editor" : "Plot window", ": ",
+    print(io, session.plots === nothing ? "Editor" :
+              session.plots isa InspectorState ? "Data inspector" : "Plot window", ": ",
         isopen(session) ? "open" : "closed")
 end
 
@@ -282,7 +283,12 @@ function respond_api(session::EditorSession, action, body)
         return reply_json((; ok = true))
     elseif action in ("signals", "measure", "spectrum", "csv")
         return reply_json(read_signals(session, action, body))
+    elseif action == "inspector"
+        return reply_json(inspect_editor(session, get_document(body)))
+    elseif action in INSPECTOR_ACTIONS
+        return reply_json(answer_inspector(session, action, body))
     elseif action == "bye"
+        session.plots isa InspectorState && (session.plots.seen_s = 0.0)
         close_unless_reopened(session)
         return reply_json((; ok = true))
     end
@@ -558,6 +564,8 @@ function check_document(doc, workspace = nothing, place = Place())
     model, problems = build_model(doc; workspace, place)
     found = Any[page_problem(problem) for problem in problems]
 
+    notes = Any[]       # worth knowing, but nothing that stops a run
+
     # Inputs whose connection was rejected above are not reported a second time.
     tried = wired_inputs(doc)
     blocks = Dict{String, Any}()
@@ -586,17 +594,25 @@ function check_document(doc, workspace = nothing, place = Place())
                 (; level = "error", message = shown == name ? reason : "`$name`: $reason",
                     connection = nothing, at = "", blocks = [shown]))
         end
-        _, loop = find_order(flat)
+        _, loops = find_order(flat)
+        loop = unsolvable_loop(flat, loops)
         isempty(loop) || push!(found,
-            (; level = "error", message = describe_loop(flat, loop),
+            (; level = "error", message = describe_unsolvable(flat, loop),
                 connection = nothing, at = "",
                 blocks = unique(shown_name(model, name) for name in flat.names[loop])))
+        for loop in loops
+            isempty(unsolvable_loop(flat, [loop])) || continue
+            push!(notes,
+                (; message = describe_loop(flat, loop_path(flat, loop)) * ". A run solves it, which takes " *
+                             "more time. If you did not intend it, put a block with memory in the loop",
+                    blocks = unique(shown_name(model, name) for name in flat.names[loop.blocks])))
+        end
     catch err         # a loop with no block in it
         err isa ArgumentError || rethrow()
         push!(found, (; level = "error", message = err.msg,
             connection = nothing, at = "", blocks = String[]))
     end
-    return (; blocks, problems = found)
+    return (; blocks, problems = found, notes)
 end
 
 function wired_inputs(doc, prefix = "", found = Set{String}())
@@ -662,7 +678,9 @@ function sil_document(session::EditorSession, doc, subsystem, period, place = Pl
         return failure(message_of(err))
     end
     keep_run!(session, result.model, "model")
+    share_run!(result.model, inspected_name(doc, last(session.runs)))
     keep_run!(session, result.code, "C code")
+    share_run!(result.code, inspected_name(doc, last(session.runs)))
     # The difference is infinite if only one of the two values is.
     signals = [(; signal..., largest = to_json(signal.largest))
                for signal in result.signals]
@@ -718,9 +736,9 @@ function run_document(session::EditorSession, doc, place = Place(); go_on = fals
         stop > reached || (stop += reached)
     end
     flat, _ = flatten(model)
-    scopes = describe_scopes(model)
-    session.liveModel = (; scopes,
-        run = Ref(0),
+    scopes, displays = describe_scopes(model), display_names(model)
+    session.liveModel = (; doc, scopes, displays,
+        run = Ref(0), shown = Ref(0),        # the number of the run here, and in the data inspector
         keys = unique(lowercase(key)
         for block in flat.blocks if block isa Keyboard
         for key in (block.increase, block.decrease) if !isempty(key)))
@@ -738,6 +756,8 @@ function run_document(session::EditorSession, doc, place = Place(); go_on = fals
     catch err
         # What was shown while it ran is not a result.
         !isempty(session.runs) && last(session.runs).number > runs && pop!(session.runs)
+        inspector = current_inspector()
+        inspector === nothing || delete_runs!(inspector, session.liveModel.shown[])
         err isa InterruptException && rethrow()
         return failure(message_of(err))
     finally
@@ -746,6 +766,7 @@ function run_document(session::EditorSession, doc, place = Place(); go_on = fals
     session.finished = result
     !isempty(session.runs) && last(session.runs).number > runs && pop!(session.runs)
     keep_run!(session, result)
+    share_run!(result, inspected_name(doc, last(session.runs)); number = session.liveModel.shown[])
     variables = Dict{String, Any}("out" => result)
     for (name, block) in zip(flat.names, flat.blocks)
         block isa ToWorkspace &&
@@ -754,7 +775,7 @@ function run_document(session::EditorSession, doc, place = Place(); go_on = fals
     notSet = [name
               for (name, value) in variables
               if !set_variable(session.workspace, name, value)]
-    return (; scopes, not_set = notSet, runs = describe_runs(session),
+    return (; scopes, displays = last_values(result, displays), not_set = notSet, runs = describe_runs(session),
         stopped = (@atomic live.stopping),
         time = last(result.time), behind = live.behind_s)
 end
@@ -799,15 +820,19 @@ function watch_run(session::EditorSession, body)
     get(body, "plots", false) === true || return answer
     result = recent_result(live, LIVE_WINDOW_s)
     result === nothing && return answer
+    answer = (; answer..., displays = last_values(result, session.liveModel.displays))
     number = session.liveModel.run
     if !isempty(session.runs) && last(session.runs).number == number[]
         session.runs[end] = Run(number[], last(session.runs).name, result)
-        get(body, "run", nothing) == number[] &&
-            return (; answer..., from = first(result.time), to = last(result.time))
     else
         keep_run!(session, result)
         number[] = last(session.runs).number
     end
+    session.liveModel.shown[] = share_run!(
+        result, inspected_name(session.liveModel.doc, last(session.runs));
+        number = session.liveModel.shown[], finished = false)
+    get(body, "run", nothing) == number[] &&       # the page knows this run
+        return (; answer..., from = first(result.time), to = last(result.time))
     return (; answer..., from = first(result.time), to = last(result.time),
         session.liveModel.scopes, runs = describe_runs(session))
 end

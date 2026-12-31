@@ -8,7 +8,7 @@ See `docs/design/001-engine.md` for the design.
 """
 module Embody
 
-using LinearAlgebra: I, diagm, eigvals, issuccess, lu, mul!, norm
+using LinearAlgebra: I, diagm, eigvals, issuccess, lu, mul!, norm, opnorm
 import HTTP, ISAtmosphere, JSON, Random, TOML
 import EzXML, Geodesy, GLFW, ZipFile
 using Base.CoreLogging: NullLogger, current_logger, with_logger
@@ -25,11 +25,11 @@ using SciMLBase: NonlinearFunction, NonlinearLeastSquaresProblem, ODEFunction, O
 
 export AbstractBlock, Port, Continuous, Periodic, Triggered, check_block
 export Model, add!, connect!, check_model, execution_order
-export simulate, SimulationResult, save_csv, SimulationState, final_state, save_state,
+export simulate, SimulationResult, save_csv, load_csv, SimulationState, final_state, save_state,
        load_state
 export name_signal!
 export signal_at, resample_signals, signal_statistics, step_info, spectrum, compare_results,
-       plot_signals
+       plot_signals, open_inspector
 export trim, operating_point, OperatingPoint, linearise, linearize, LinearModel,
        frequency_response, step_response
 export tune, TuningResult, SettlingTime, RiseTime, Overshoot, SignalLimit, DiskMargin
@@ -47,7 +47,7 @@ export ZeroOrderHold, UnitDelay, DiscreteIntegrator, DiscreteTransferFunction,
 export PID, Saturation, RateLimiter, DeadZone, Quantiser, Relay, Backlash, Switch, Compare,
        Logic, Lookup1D, Lookup2D
 export Mux, Demux, Selector, BusCreator, BusSelector, Goto, From, Subsystem, ModelReference,
-       Inport, Outport, Scope, ToWorkspace
+       Inport, Outport, Scope, Display, ToWorkspace
 
 include("interface.jl")
 include("display.jl")
@@ -76,6 +76,7 @@ include("gates.jl")
 include("flatten.jl")
 include("order.jl")
 include("sampling.jl")
+include("loops.jl")
 include("compile.jl")
 include("live.jl")
 include("results.jl")
@@ -102,6 +103,7 @@ include("ccode.jl")
 include("sil.jl")
 include("editor.jl")
 include("plots.jl")
+include("inspector.jl")
 include("analysis.jl")
 include("scripts.jl")
 include("tune.jl")
