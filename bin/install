@@ -42,8 +42,8 @@ This repository differs from the usual ones in these points:
   - The examples use the environment of the package. Only examples/kite has its own.
     It is not installed, because it needs many other packages. Use:
     julia --project=examples/kite -e 'using Pkg; Pkg.instantiate()'
-  - The tests have no environment of their own that could be precompiled. With -i
-    you can run them, which installs what they need.
+  - The environment of the tests, test/, shares the manifest of the package. Its
+    additional packages are downloaded, but only precompiled when the tests run.
 USAGE
 }
 

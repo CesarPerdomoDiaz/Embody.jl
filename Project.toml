@@ -3,6 +3,9 @@ uuid = "33b00003-9b64-4d13-a48c-3241dd56351c"
 version = "0.1.0"
 authors = ["Aryan Patel"]
 
+[workspace]
+projects = ["test"]
+
 [deps]
 GLFW = "f7f18e0c-5ee9-5ccd-a5bf-e8befd85ed98"
 Geodesy = "0ef565a4-170c-5f04-8de2-149903a85f3d"
@@ -29,7 +32,6 @@ RobustAndOptimalControl = "21fd56a4-db03-40ee-82ee-a87907bee541"
 TuningExt = ["NOMAD", "RobustAndOptimalControl"]
 
 [compat]
-Aqua = "0.8"
 GLFW = "4"
 Geodesy = "1.2.0"
 HTTP = "2.18.0"
@@ -48,16 +50,4 @@ SciMLBase = "3.63.6"
 Sockets = "1"
 StableRNGs = "1"
 TOML = "1"
-Test = "1"
 julia = "1.13"
-
-[extras]
-Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
-Distributed = "8ba89e20-285c-5b6f-9357-94700520ee1b"
-InteractiveUtils = "b77e0a4c-d291-57a0-90e8-8db25a27a240"
-NOMAD = "02130f1c-4665-5b79-af82-ff1385104aa0"
-RobustAndOptimalControl = "21fd56a4-db03-40ee-82ee-a87907bee541"
-Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
-
-[targets]
-test = ["Aqua", "Distributed", "InteractiveUtils", "NOMAD", "RobustAndOptimalControl", "Test"]
