@@ -46,9 +46,9 @@ function evaluate_all(nodes::Tuple, u, t)
 end
 
 # Turn parsed text into nodes. Comparisons are also collected in `tests`, since the
-# result may jump when one changes.
-function formula_node(expression, signals, tests)
-    node(x) = formula_node(x, signals, tests)
+# result may jump when one changes. Variables become numbers.
+function formula_node(expression, signals, variables, tests)
+    node(x) = formula_node(x, signals, variables, tests)
     fail(message) = throw(ArgumentError("formula: $message"))
     expression isa Real && !(expression isa Bool) && return NumberNode(expression)
     if expression isa Symbol
@@ -58,20 +58,27 @@ function formula_node(expression, signals, tests)
                 fail("`$expression` is not a scalar; use one element, such as `$expression[1]`")
             return InputNode{k}()
         end
+        if haskey(variables, expression)
+            value = variables[expression]
+            value isa Real || fail("the variable `$expression` is a $(describe_size(Base.size(value))); " *
+                 "use one element, such as `$expression[1]`")
+            return NumberNode(value)
+        end
         expression === :t && return TimeNode()
         haskey(FORMULA_CONSTANTS, expression) &&
             return NumberNode(FORMULA_CONSTANTS[expression])
-        fail("unknown name `$expression`; the inputs are $(quoted_list(first.(signals)))")
+        fail("unknown name `$expression`; it is neither a variable nor an input, which are $(quoted_list(first.(signals)))")
     end
     expression isa Expr || fail("cannot use `$expression` here")
     if expression.head === :ref
         name, indices = expression.args[1], expression.args[2:end]
         k = findfirst(==(name) ∘ first, signals)
-        k === nothing && fail("there is no input `$name`")
-        size = last(signals[k])
+        k === nothing && !haskey(variables, name) && fail("there is no input or variable `$name`")
+        size = k === nothing ? Base.size(variables[name]) : last(signals[k])
         length(indices) == length(size) && all(i -> i isa Int, indices) &&
         checkbounds(Bool, CartesianIndices(size), indices...) ||
             fail("`$expression` is not an element of `$name`, which is a $(describe_size(size))")
+        k === nothing && return NumberNode(variables[name][indices...])
         return ElementNode{k}(LinearIndices(size)[indices...])
     elseif expression.head === :call && expression.args[1] isa Symbol
         name = expression.args[1]
@@ -101,13 +108,17 @@ function formula_node(expression, signals, tests)
 end
 
 """
-    Formula(expression; inputs = "u")
+    Formula(expression; inputs = "u", variables = (;))
 
 Computes a formula of its inputs: `Formula("0.5 * rho * V^2 * S"; inputs = "rho, V, S")`.
 
 `inputs` lists the names used, with sizes for vectors and matrices, whose elements are
 written `w[2]`: `Formula("w[1]^2 + w[2]^2"; inputs = "w[2]")`. Several formulas
 separated by `;` give a vector.
+
+Other names are variables. In code, give their values: `Formula("K * u^2"; variables = (K = 3,))`. In the
+editor and in model files, a name that is not listed there is a variable of the model or of the Julia
+workspace, as in any other setting. The values are fixed during a run.
 
 You can use `t` for time, `pi`, numbers, `+ - * / ^`, comparisons, `&&`, `||`, `!`,
 `condition ? a : b`, and the functions `sin cos tan asin acos atan atan2 sinh cosh tanh
@@ -119,12 +130,13 @@ Ports: one input for each name, and output `out`.
 struct Formula{N <: Tuple, T <: Tuple} <: AbstractBlock
     expression::String
     signals::Vector{Pair{Symbol, Dims}}
+    variables::Dict{Symbol, Any}
     nodes::N
     tests::T
 end
 
-function Formula(expression::AbstractString; inputs::AbstractString = "u")
-    signals = parse_signals(inputs)
+# The formulas in a text, as Julia expressions.
+function parse_formula(expression)
     parsed = try
         Meta.parse(expression)
     catch err
@@ -136,15 +148,49 @@ function Formula(expression::AbstractString; inputs::AbstractString = "u")
     parts = parsed isa Expr && parsed.head === :toplevel ?
             filter(x -> !(x isa LineNumberNode), parsed.args) : [parsed]
     any(isnothing, parts) && throw(ArgumentError("the formula is empty"))
+    return parts
+end
+
+"The names in a formula that must be variables, because they are not inputs and have no meaning of their own."
+function formula_variables(expression::AbstractString, inputs::AbstractString)
+    names = Set{String}()
+    function visit(node)
+        node isa Symbol && push!(names, string(node))
+        node isa Expr || return
+        foreach(visit, node.head === :call ? node.args[2:end] :
+                       node.head === :comparison ? node.args[1:2:end] : node.args)
+    end
+    try
+        foreach(visit, parse_formula(expression))
+        setdiff!(names, string.(first.(parse_signals(inputs))))
+    catch err         # building the block tells what is wrong
+        err isa ArgumentError || rethrow()
+        return Set{String}()
+    end
+    return setdiff!(names, ["t"; string.(keys(FORMULA_CONSTANTS))])
+end
+
+function Formula(expression::AbstractString; inputs::AbstractString = "u", variables = (;))
+    signals = parse_signals(inputs)
+    values = Dict{Symbol, Any}()
+    for (name, value) in pairs(variables)
+        Symbol(name) in first.(signals) &&
+            throw(ArgumentError("formula: `$name` is an input and a variable"))
+        number = as_number(value)
+        number === nothing &&
+            throw(ArgumentError("formula: the variable `$name` must be a number, vector or matrix"))
+        values[Symbol(name)] = number
+    end
+    parts = parse_formula(expression)
     tests = CallNode[]
-    nodes = Tuple(formula_node(part, signals, tests) for part in parts)
+    nodes = Tuple(formula_node(part, signals, values, tests) for part in parts)
     try     # a function with the wrong number of arguments shows up when it is used
         evaluate_all(nodes, map(signal -> ones(last(signal)), Tuple(signals)), 0.0)
     catch err
         err isa MethodError || rethrow()
         throw(ArgumentError("formula: a function has the wrong number of arguments"))
     end
-    return Formula(String(expression), signals, nodes, Tuple(tests))
+    return Formula(String(expression), signals, values, nodes, Tuple(tests))
 end
 
 inports(block::Formula) = signal_ports(block.signals)

@@ -611,6 +611,7 @@ Inputs: `u`. Outputs: `out`.
 |---|---|---|
 | Formula (`expression`) | `u^2` | Such as a * sin(b) + 1, or a > 0 ? a : 0. Separate several with ; |
 | Inputs (`inputs`) | `u` | Names, with sizes for vectors and matrices, such as position[3], mass |
+| Own variables (`variables`) | none | Values for other names in the formula, such as K = 2*Kp. Names that are not listed are variables of the model |
 
 ### JuliaFunction
 

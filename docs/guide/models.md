@@ -108,6 +108,9 @@ Choose the simplest way that does the job:
 | Something you have already drawn | A [subsystem](#subsystems) or a [model reference](#using-a-model-in-many-places) |
 | A new block with states of its own | [Your own type of block](#your-own-type-of-block) |
 
+A formula can use variables: every name that is not an input is one, so `K * u^2` needs only the input `u`. In code, give the value with
+the block, as in `Formula("K * u^2"; variables = (K = 3,))`.
+
 A `JuliaFunction` block works like the MATLAB Function block. Its inputs become the arguments of the function, and a tuple gives
 several outputs:
 

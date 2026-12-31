@@ -1,6 +1,6 @@
 // The panel on the right: settings of the selected block, or of the model.
 import { byId, control, html } from "./dom.js";
-import { allBlocks, app, changeSettings, edit, enter, findBlock, fullName, isReference, isSubsystem, isUsed, nameSignal, place, problemWithName, rename, setBends, signalName, typeOf, usedFromWorkspace, usesOfVariables } from "./model.js";
+import { allBlocks, app, changeSettings, edit, enter, findBlock, fullName, isReference, isSubsystem, isUsed, nameSignal, place, problemWithName, rename, renameInFormulas, setBends, signalName, typeOf, usedFromWorkspace, usesOfVariables } from "./model.js";
 import { POINT_TYPES, pointChoice, setPoint } from "./points.js";
 import { formatValue, NAME, parseValue, placeholder } from "./values.js";
 
@@ -116,6 +116,7 @@ function renameIn(value, from, to) {
 }
 
 function renameVariable(doc, from, to) {
+  renameInFormulas(doc, from, to);           // first, because it can fail
   doc.variables = Object.fromEntries(Object.entries(doc.variables).map(([k, v]) => [k === from ? to : k, v]));
   for (const { block } of allBlocks(doc)) for (const value of usesOfVariables(block)) {
     renameIn(value, from, to);

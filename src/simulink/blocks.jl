@@ -212,6 +212,30 @@ function formula(c, write)
                        for (name, own) in zip(names, c.sizes)), ", "))
 end
 
+# A setting as a part of a `Formula` with these inputs: with its variables, or else as a number.
+function in_formula(c, name, inputs)
+    value, expression = scalar(c, name), translated(c, name)
+    names = variables_in(expression)
+    if !isempty(names) && isdisjoint(names, [inputs; "t"])
+        try
+            Formula(expression; inputs = join(inputs, ", "),
+                variables = Dict(other => look_up(c.importer, other) for other in names))
+            return occursin(r"^\w+$", expression) ? expression : "($expression)"
+        catch err         # such as an element of a matrix written in the setting
+            err isa ArgumentError || rethrow()
+        end
+    end
+    return toml_value(fixed(c, name, value))
+end
+
+# The same for a vector, as one text for each element.
+function elements_in_formula(c, name, inputs)
+    expression, value = translated(c, name), as_signal(value_of(c, name))
+    variables_in(expression) == [expression] && !(expression in [inputs; "t"]) && value_of(c, name) isa AbstractVector &&
+        return ["$expression[$k]" for k in eachindex(value)]
+    return toml_value.(Float64.(fixed(c, name, value)))
+end
+
 # The signs of a `Sum` or `Product`, given as `|+-` or as a number of inputs.
 function signs_of(c, plain_sign)
     text = replace(text_of(c, "Inputs"), r"[|\s]" => "")
@@ -274,13 +298,13 @@ function convert_gain(c)
         k isa AbstractVector || throw(ArgumentError("it multiplies each element by one of a matrix"))
         size == () || size == (length(k),) ||
             throw(ArgumentError("its gain and its input have different sizes"))
-        size == () && return entry("Formula"; expression = join(("$(Float64(x)) * u" for x in fixed(c, "Gain", k)), "; "))
+        size == () && return entry("Formula"; expression = join(("$x * u" for x in elements_in_formula(c, "Gain", ["u"])), "; "))
         return entry("Gain"; k = fixed(c, "Gain", diagm(Float64.(k))))
     end
     given = value_of(c, "Gain")
     if k isa AbstractVector && (given isa AbstractVector || Base.size(given, 1) == 1)       # a row gives a scalar
         size == (length(k),) || throw(ArgumentError("its gain and its input have different sizes"))
-        expression = join(("$(Float64(x)) * u[$i]" for (i, x) in enumerate(fixed(c, "Gain", k))), " + ")
+        expression = join(("$x * u[$i]" for (i, x) in enumerate(elements_in_formula(c, "Gain", ["u"]))), " + ")
         return entry("Formula"; expression, inputs = "u[$(length(k))]")
     end
     return entry("Gain"; k = setting(c, "Gain"), size = size_setting(size))
@@ -349,7 +373,7 @@ function convert_rounding(c)
                       a -> "sign($a) * floor(abs($a) + 0.5)")
 end
 
-# The formula of a `Fcn` block. Its variables become numbers, since a `Formula` knows only its inputs.
+# The formula of a `Fcn` block, with its variables. One named `t` becomes a number, since that is the time here.
 function convert_fcn(c)
     size, used = only(c.sizes), Set{String}()
     length(size) <= 1 || throw(ArgumentError("its input is a matrix"))
@@ -360,9 +384,11 @@ function convert_fcn(c)
                 throw(ArgumentError("its formula uses `u($(join(indices, ", ")))`, which its input does not have"))
             return size == () ? "u" : "u[$k]", WHOLE
         end
-        push!(used, own)
-        value = evaluate(c, first(plain_name(own, indices)))
+        text = first(plain_name(own, indices))
+        value = evaluate(c, text)
         value isa Real || throw(ArgumentError("its formula uses `$own`, which is not a single number"))
+        own != "t" && all(index -> tryparse(Int, index) !== nothing, indices) && return text, WHOLE
+        push!(used, own)
         return toml_value(value), value < 0 ? SIGN : WHOLE
     end
     expression = translate_matlab(name, text_of(c, "Expr"))
@@ -374,7 +400,7 @@ end
 function convert_relay(c)
     names = ("OnSwitchValue", "OffSwitchValue", "OnOutputValue", "OffOutputValue")
     if scalar(c, "OnSwitchValue") == scalar(c, "OffSwitchValue")        # allowed only in Simulink
-        point, _, on, off = [toml_value(fixed(c, name, scalar(c, name))) for name in names]
+        point, _, on, off = [in_formula(c, name, ["a"]) for name in names]
         return formula(c, a -> "$a >= $point ? $on : $off")
     end
     on_point, off_point, on_value, off_value = [setting(c, name) for name in names]
@@ -388,7 +414,7 @@ function convert_switch(c)
     criteria == "u2 >= Threshold" && return each_element(c, "Switch"; threshold = setting(c, "Threshold"))
     criteria == "u2 ~= 0" && return formula(c, (a, b, d) -> "$b != 0 ? $a : $d")
     need(c, "Criteria", "u2 > Threshold")
-    threshold = toml_value(fixed(c, "Threshold", scalar(c, "Threshold")))
+    threshold = in_formula(c, "Threshold", ["a", "b", "c"])
     return formula(c, (a, b, d) -> "$b > $threshold ? $a : $d")
 end
 

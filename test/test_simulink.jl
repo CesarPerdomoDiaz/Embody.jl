@@ -170,6 +170,20 @@ end
     remarks = last(import_small(block(1, "Constant"), block(2, "Gain"; SampleTime = "0.1", OutDataTypeStr = "int16"),
         line(1, "2#in:1"))).notes
     @test length(remarks) == 2 && all(note -> note.kind == :different, remarks)
+    # Formulas keep their variables, unless a name has another meaning here.
+    model, report = import_small(block(1, "Constant"; Value = "[1 2]"),
+        block(2, "Fcn", "f"; Expr = "K*u(1) + G(2) + t"), line(1, "2#in:1"),
+        block(3, "Gain", "g"; Gain = "G"), line(3, "4#in:1"), block(4, "Scope"),
+        block(5, "Constant", "one"), line(5, "3#in:1"),
+        block(6, "Switch", "s"; Criteria = "u2 &gt; Threshold", Threshold = "K/2"),
+        block(7, "Switch", "other"; Criteria = "u2 &gt; Threshold", Threshold = "a");
+        K = 3, G = [2, -3], t = 4, a = 5)
+    of(name) = model.blocks[model.numbers[name]].expression
+    @test of("f") == "K * u[1] + G[2] + 4" && of("g") == "G[1] * u; G[2] * u"
+    @test of("s") == "b > (K / 2) ? a : c" && of("other") == "b > 5 ? a : c"
+    remarks = [note.block for note in report.notes if occursin("number", note.message)]
+    @test sort(remarks) == ["f", "other"]
+    @test model.drawing.document["variables"] == Dict("K" => 3, "G" => [2, -3])
     # An open input gets 0, as in Simulink.
     model, report = import_small(block(1, "Gain"))
     @test model.names == ["Gain", "Gain_zero"] && occursin("not connected", only(report.notes).message)
