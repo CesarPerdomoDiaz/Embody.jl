@@ -1,3 +1,8 @@
+using Pkg
+if dirname(Pkg.project().path) != @__DIR__
+    Pkg.activate(@__DIR__)
+end
+
 module TuneTests
 
 # The gains found by `tune`, against answers calculated by hand.

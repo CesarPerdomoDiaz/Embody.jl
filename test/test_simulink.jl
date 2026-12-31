@@ -1,3 +1,8 @@
+using Pkg
+if dirname(Pkg.project().path) != @__DIR__
+    Pkg.activate(@__DIR__)
+end
+
 module SimulinkTests
 
 # Imports Simulink® models and compares their results with those of Simulink itself, which simulink/make_reference.m

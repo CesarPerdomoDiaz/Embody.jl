@@ -1,3 +1,8 @@
+using Pkg
+if dirname(Pkg.project().path) != @__DIR__
+    Pkg.activate(@__DIR__)
+end
+
 module TestSixDof
 
 # The aircraft in examples/six_dof_aircraft.toml, built from basic blocks.
