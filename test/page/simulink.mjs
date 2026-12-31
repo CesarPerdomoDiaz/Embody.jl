@@ -67,7 +67,7 @@ assert.deepEqual(imported.variables, { DEN: [2, 1], K: 1.5, MODE: 2 });
 console.log("  ✓ a Simulink model opens once its variables have values");
 
 const report = await page.textContent("#import-report");
-assert.match(report, /6 blocks converted/);
+assert.match(report, /7 blocks converted/);
 assert.match(report, /wind field.*not supported/);
 assert.match(report, /last.*not connected/);
 await page.click("#import-report >> text=the air/wind field");
@@ -80,6 +80,24 @@ if (process.env.PICTURE_IMPORT) await page.screenshot({ path: process.env.PICTUR
 await page.click("#import-report .close");
 assert.ok(await page.isHidden("#import-report"));
 console.log("  ✓ and the report leads to the blocks that were not converted");
+
+// A variable gets another name in formulas, too, but not one that means something else there.
+const formula = () => page.evaluate(async () => {
+  const { app } = await import("./model.js");
+  return [app.root.blocks.find(block => block.name === "friction").expression, Object.keys(app.root.variables).sort().join()];
+});
+await page.keyboard.press("Escape");
+await page.evaluate(async () => { const { app } = await import("./model.js"); app.selection.clear(); app.onChange(); });
+assert.deepEqual(await formula(), ["K * u + exp(MODE)", "DEN,K,MODE"]);
+const rename = async (from, to) => { await page.fill(`[data-key="var-name-${from}"]`, to); await page.keyboard.press("Enter"); };
+await rename("K", "u");
+await page.waitForSelector("text=already means something else in the formula of friction");
+assert.deepEqual(await formula(), ["K * u + exp(MODE)", "DEN,K,MODE"]);
+await rename("K", "RATIO");
+assert.deepEqual(await formula(), ["RATIO * u + exp(MODE)", "DEN,MODE,RATIO"]);
+await page.waitForTimeout(1000);                       // for the check of the new model
+assert.deepEqual(await page.evaluate(async () => (await import("./model.js")).app.problems.map(problem => problem.message)), []);
+console.log("  ✓ a renamed variable is renamed in formulas");
 
 assert.deepEqual(errors, []);
 await browser.close();

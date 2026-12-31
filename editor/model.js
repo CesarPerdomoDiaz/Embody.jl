@@ -249,16 +249,37 @@ async function checkNow() {
   app.onChange();
 }
 
-// Every { param } and { expr } in the settings of a block, also among the values given to another model.
+// Every { param } and { expr } in the settings of a block, also among the values of its own variables.
 export const usesOfVariables = block => Object.entries(block)
-  .flatMap(([key, value]) => key === "variables" && isReference(block) ? Object.values(value ?? {}) : [value])
+  .flatMap(([key, value]) => key === "variables" ? Object.values(value ?? {}) : [value])
   .filter(value => typeof value?.param === "string" || typeof value?.expr === "string");
 // The names in one of these. In an expression, a name before a bracket is a function.
 const namesIn = value => value.param !== undefined ? [value.param] : value.expr.match(/(?<![\p{L}\p{N}_.])[\p{L}_][\p{L}\p{N}_]*(?!\s*\(|[\p{L}\p{N}_])/gu) ?? [];
 
+// A formula is a text in which each name that is not an input, nor has a value in the block itself, is a variable.
+const inputNames = block => String(block.inputs ?? "u").match(/[\p{L}_][\p{L}\p{N}_]*/gu) ?? [];
+const ownNames = block => new Set([...inputNames(block), ...Object.keys(block.variables ?? {}), "t", "pi", "π", "Inf"]);
+// Replace the variables in a formula. Numbers are matched too, so that `2K` has the name `K` and `1e3` none.
+function mapFormula(block, change) {
+  const own = ownNames(block);
+  return String(block.expression ?? "").replace(/\d+\.?\d*(?:[eE][-+]?\d+)?|([\p{L}_][\p{L}\p{N}_]*)(?!\s*\()/gu, (text, name) => name && !own.has(name) ? change(name) : text);
+}
+function formulaVariables(block) {
+  const names = [];
+  if (block.type === "Formula") mapFormula(block, name => { names.push(name); return name; });
+  return names;
+}
+// Give a variable another name in all formulas. Nothing changes if that name has another meaning in one of them.
+export function renameInFormulas(doc, from, to) {
+  const found = [...allBlocks(doc)].filter(({ block }) => formulaVariables(block).includes(from));
+  const clash = found.find(({ block }) => ownNames(block).has(to));
+  if (clash) throw new Error(`"${to}" already means something else in the formula of ${clash.name}`);
+  for (const { block } of found) block.expression = mapFormula(block, name => name === from ? to : name);
+}
+
 // The workspace variables this model uses. Its own variables come first.
 export function usedFromWorkspace() {
-  const wanted = new Set([...allBlocks()].flatMap(({ block }) => usesOfVariables(block).flatMap(namesIn)));
+  const wanted = new Set([...allBlocks()].flatMap(({ block }) => [...usesOfVariables(block).flatMap(namesIn), ...formulaVariables(block)]));
   return app.workspace.filter(v => wanted.has(v.name) && !(v.name in app.root.variables));
 }
 
