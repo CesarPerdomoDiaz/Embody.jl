@@ -21,7 +21,7 @@ https://github.com/user-attachments/assets/bd40aacd-8dd9-4a71-8ed3-7532f2f2788d
 ## Capabilities
 
 - **Modelling.** Continuous and sampled blocks can be combined in one model, with support for vector signals, subsystems and references
-  to other models.
+  to other models. Simulink® models can be imported from `.slx` files.
 - **Simulation.** Variable-step, stiff and fixed-step solvers are available. The solvers locate the exact time at which a signal switches.
 - **Analysis.** Built-in functionality for trim, linearisation, Bode plots and step responses.
 - **Controller tuning.** Controller gains tuning using NOMAD.jl to meet design requirements.

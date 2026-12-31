@@ -198,6 +198,28 @@ finally
     close(session)
 end
 
+# The data inspector, with two runs from Julia, a CSV file and an editor.
+mktempdir() do folder
+    file = joinpath(folder, "flight.csv")
+    write(file, "time,speed\n0,1\n1,3\n2,2\n")
+    function wave(amplitude)
+        model = Model("wave")
+        add!(model, "x", Sine(; amplitude))
+        add!(model, "y", Gain(2.0))
+        connect!(model, "x.out" => "y.in")
+        simulate(model; stop = 5, maxstep = 0.05)
+    end
+    inspector = open_inspector("one" => wave(1.0), "two" => wave(1.5);
+        signals = ["x"], window = false)
+    session = Embody.start_editor()
+    try
+        run(`node $(joinpath(@__DIR__, "inspector.mjs")) $(Embody.inspector_url(inspector)) $(Embody.editor_url(session)) $file`)
+    finally
+        close(session)
+        close(inspector)
+    end
+end
+
 # Arrange diagrams of the examples.
 session = Embody.start_editor()
 try
@@ -206,3 +228,34 @@ finally
     close(session)
 end
 println("The page of the editor works.")
+
+# Import a small Simulink® model whose variables have no values.
+const SIMULINK_MODEL = """<ModelInformation><Model><System>
+  <Block BlockType="Constant" Name="set point" SID="1"><P Name="Position">[40, 40, 70, 70]</P><P Name="Value">K</P></Block>
+  <Block BlockType="TransferFcn" Name="motor" SID="2"><P Name="Position">[140, 40, 200, 70]</P>
+    <P Name="Numerator">[1]</P><P Name="Denominator">DEN</P></Block>
+  <Block BlockType="SubSystem" Name="the air" SID="3"><P Name="Position">[280, 40, 340, 80]</P><P Name="Ports">[1, 1]</P><System>
+    <Block BlockType="Inport" Name="in" SID="4"/>
+    <Block BlockType="S-Function" Name="wind field" SID="5"><P Name="Ports">[1, 1]</P></Block>
+    <Block BlockType="Outport" Name="out" SID="6"/>
+    <Line><P Name="Src">4#out:1</P><P Name="Dst">5#in:1</P></Line>
+    <Line><P Name="Src">5#out:1</P><P Name="Dst">6#in:1</P></Line>
+  </System></Block>
+  <Block BlockType="Gain" Name="last" SID="7"><P Name="Position">[420, 40, 450, 70]</P><P Name="Gain">MODE*K</P></Block>
+  <Block BlockType="Fcn" Name="friction" SID="8"><P Name="Position">[420, 120, 480, 150]</P><P Name="Expr">K*u + exp(MODE)</P></Block>
+  <Line><P Name="Src">1#out:1</P><P Name="Dst">2#in:1</P><Branch><P Name="Dst">8#in:1</P></Branch></Line>
+  <Line><P Name="Src">2#out:1</P><P Name="Dst">3#in:1</P></Line>
+</System></Model></ModelInformation>"""
+mktempdir() do folder
+    file = joinpath(folder, "winch.slx")
+    archive = Embody.ZipFile.Writer(file)
+    write(Embody.ZipFile.addfile(archive, "simulink/blockdiagram.xml"), SIMULINK_MODEL)
+    close(archive)
+    write(joinpath(folder, "params.m"), "K = 3 / 2;     % a gain\nif MODE == 1\n    DEN = [2 1];\nend\n")
+    session = Embody.start_editor()
+    try
+        run(`node $(joinpath(@__DIR__, "simulink.mjs")) $(Embody.editor_url(session)) $file $(joinpath(folder, "params.m"))`)
+    finally
+        close(session)
+    end
+end

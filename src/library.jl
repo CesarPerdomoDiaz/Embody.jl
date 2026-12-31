@@ -401,9 +401,13 @@ register_block!(Formula; category = "Your own", summary = "Computes a formula yo
         Setting("expression", :text, "u^2",
             "Such as a * sin(b) + 1, or a > 0 ? a : 0. Separate several with ;";
             label = "Formula"),
-        names_setting("inputs", "u", "Inputs")],
-    build = (expression, inputs) -> Formula(expression; inputs),
-    values = block -> (block.expression, write_signals(block.signals)))
+        names_setting("inputs", "u", "Inputs"),
+        Setting("variables", :variables, Dict{String, Any}(),
+            "Values for other names in the formula, such as K = 2*Kp. Names that are not listed are variables of the model";
+            label = "Own variables")],
+    build = (expression, inputs, variables) -> Formula(expression; inputs, variables),
+    values = block -> (block.expression, write_signals(block.signals),
+        Dict{String, Any}(string(name) => value for (name, value) in block.variables)))
 
 register_block!(JuliaFunction; category = "Your own",
     summary = "Calls a Julia function you have written",

@@ -1,0 +1,340 @@
+using Pkg
+if dirname(Pkg.project().path) != @__DIR__
+    Pkg.activate(@__DIR__)
+end
+
+module SimulinkTests
+
+# Imports Simulink® models and compares their results with those of Simulink itself, which simulink/make_reference.m
+# saved. The small models here are written as the XML that such files contain.
+using Embody, Test
+import HTTP, JSON
+using Embody: Subsystem, Outport, Constant, translate_matlab, ZipFile, document
+
+const FOLDER = joinpath(@__DIR__, "simulink")
+const VARIABLES = (STOP = 5, K = 1.5, GAINS = [2, -3], T = 0.1)
+
+# An `.slx` file with these files inside.
+function write_slx(parts...)
+    path = tempname() * ".slx"
+    archive = ZipFile.Writer(path)
+    for (name, text) in parts
+        write(ZipFile.addfile(archive, name), text)
+    end
+    close(archive)
+    return path
+end
+diagram(inside) = "<ModelInformation><Model><System>$inside</System></Model></ModelInformation>"
+small_model(inside) = write_slx("simulink/blockdiagram.xml" => diagram(inside))
+
+function block(id, type, name = type; inside = "", settings...)
+    values = join("<P Name=\"$key\">$value</P>" for (key, value) in settings)
+    return "<Block BlockType=\"$type\" Name=\"$name\" SID=\"$id\">$values$inside</Block>"
+end
+line(from, to) = "<Line><P Name=\"Src\">$from#out:1</P><P Name=\"Dst\">$to</P></Line>"
+import_small(inside...; variables...) = import_simulink(small_model(join(inside)), nothing; variables...)
+
+function read_reference()
+    lines = readlines(joinpath(FOLDER, "blocks.csv"))
+    data = reduce(vcat, [parse.(Float64, split(line, ','))' for line in lines[2:end]])
+    return split(lines[1], ','), data
+end
+
+# Give the empty subsystems outputs, so that the model can run.
+function fill_holes!(model)
+    for part in model.blocks
+        part isa Subsystem || continue
+        inside = part.model
+        fill_holes!(inside)
+        for (k, port) in enumerate(copy(inside.blocks))
+            port isa Outport && !haskey(inside.sources, (k, 1)) || continue
+            name = inside.names[k]
+            add!(inside, "zero_$name", Constant(0.0))
+            connect!(inside, "zero_$name.out" => "$name.in")
+        end
+    end
+end
+
+# The values of a signal at these times, with a line between two steps.
+function values_at(out, signal, times)
+    values = out[signal]
+    at(i) = vec(collect(selectdim(values, 1, i)))
+    return reduce(vcat, map(times) do time
+        i = searchsortedlast(out.time, time)
+        j = min(i + 1, length(out.time))
+        part = out.time[j] == out.time[i] ? 0.0 : (time - out.time[i]) / (out.time[j] - out.time[i])
+        (at(i) .+ part .* (at(j) .- at(i)))'
+    end)
+end
+
+@testset "the same results as Simulink, from $file" for file in ("blocks.slx", "blocks_r2014b.slx")
+    model, report = import_simulink(joinpath(FOLDER, file), nothing; VARIABLES...)
+    # These two are refused on purpose.
+    @test [note.block for note in report.notes if note.kind == :missing] == ["sawtooth", "state space"]
+    @test_throws "unconnected" simulate(model; stop = 1)
+    fill_holes!(model)
+    # The first output differs, so its integral is off by half a step. The report says so.
+    @test any(note -> note.block == "discrete trapezoidal" && occursin("first output", note.message), report.notes)
+    refused = ("sawtooth.", "state_space.", "discrete_trapezoidal.")
+
+    out = simulate(model; stop = 5, method = "rk4", step = 0.001)
+    heads, data = read_reference()
+    compared = 0
+    for (k, port) in enumerate(model.blocks)
+        port isa Outport || continue
+        signal = Embody.output_name(model, model.sources[(k, 1)])
+        any(name -> startswith(signal, name), refused) && continue
+        columns = findall(startswith(model.names[k] * "["), heads)
+        found = values_at(out, signal, data[:, 1])
+        # Simulink itself is less accurate where the limit of a rate begins and ends.
+        tolerance = startswith(signal, "rate_limiter.") ? 0.02 : 2e-3
+        same = size(found, 2) == length(columns) && maximum(abs, found - data[:, columns]) < tolerance
+        same || @info "different from Simulink" signal
+        @test same
+        compared += 1
+    end
+    @test compared >= 80
+
+    # Everything is still there after saving.
+    path = tempname() * ".toml"
+    save_model(path, model)
+    loaded = load_model(path)
+    @test document(loaded)["blocks"] == document(model)["blocks"]
+    @test document(loaded)["connections"] == document(model)["connections"]
+    @test loaded.drawing.document["variables"]["K"] == 1.5
+end
+
+@testset "expressions of MATLAB" begin
+    for (matlab, here) in ("2" => "2", ".5e-3" => "0.0005", "1d3" => "1000", "Kp" => "Kp",
+        "Kp*[1 2 3]" => "Kp * [1, 2, 3]", "[1 -2; 3 4]" => "[1, -2; 3, 4]", "[a -b]" => "[a, -b]",
+        "[a - b]" => "[a - b]", "[a, b\n c, d]" => "[a, b; c, d]", "2^3^2" => "(2^3)^2",
+        "2^-1" => "2^(-1)", "-2^2" => "-2^2", "a~=b" => "a != b", "~a" => "!a", "inf" => "Inf",
+        "2.*x" => "2 .* x", "[1 2]'" => "[1, 2]'", "x(2)" => "x[2]", "sin(pi/4)" => "sin(pi / 4)",
+        "1 % one" => "1", "a - (b - c)" => "a - (b - c)")
+        @test translate_matlab(matlab) == here
+    end
+    for text in ("", "1 +", "[1 2]'*[1 2]", "[1 2", "eye(3)", "'text'", "[]", "1:3", "a.b", "sin(1, 2)", "begin")
+        @test_throws ArgumentError translate_matlab(text)
+    end
+    @test_throws "`zeros`" translate_matlab("zeros(2)")
+end
+
+@testset "a model of a few blocks" begin
+    parts = (block(1, "Step", "Set point"; Time = "0", Position = "[40, 40, 70, 70]"),
+        block(2, "Gain", "1st gain"; Gain = "2*Kp", Position = "[200, 40, 230, 70]", BlockMirror = "on"),
+        block(3, "Gain", "1st  gain"; Gain = "Kp"), block(4, "Terminator"),
+        line(1, "2#in:1"), line(2, "3#in:1"), line(3, "4#in:1"))
+    model, report = import_small(parts...; Kp = 3)
+    @test model.names == ["Set_point", "b_1st_gain", "b_1st_gain_2"]
+    @test report.converted == 3 && isempty(report.notes)
+    @test occursin("Everything was converted", sprint(show, MIME("text/plain"), report))
+    @test simulate(model; stop = 1)["b_1st_gain_2.out"][end] == 18
+
+    # Expressions, variables and positions are kept in the file.
+    path = tempname() * ".toml"
+    save_model(path, model)
+    saved = Embody.TOML.parsefile(path)
+    @test saved["variables"] == Dict("Kp" => 3)
+    @test saved["blocks"][2]["k"] == Dict("expr" => "2 * Kp")
+    @test saved["blocks"][3]["k"] == Dict("param" => "Kp")
+    @test saved["layout"]["b_1st_gain"]["flipped"]
+    @test saved["layout"]["Set_point"]["x"] < saved["layout"]["b_1st_gain"]["x"]
+    @test simulate(path; stop = 1, parameters = (Kp = 1,))["b_1st_gain_2.out"][end] == 2
+
+    # All missing variables are named at once, with a block that uses each.
+    err = try import_small(block(1, "Constant", "a"; Value = "A1"), block(2, "Constant", "b"; Value = "B1")) catch e e end
+    @test err isa ArgumentError && occursin("`A1`, used by block `a`", err.msg) && occursin("`B1`", err.msg)
+    @test_throws "`Kp`" import_small(parts...; Kp = "3")
+end
+
+@testset "blocks that cannot be converted" begin
+    ports = "<PortCounts in=\"2\" out=\"1\"/>"
+    model, report = import_small(block(1, "Constant"; Value = "[1 2 3]"),
+        block(2, "S-Function", "wind field"; inside = ports), block(3, "Scope"),
+        line(1, "2#in:1"), line(1, "2#in:2"), line(2, "3#in:1"))
+    note = only(report.notes)
+    @test (note.block, note.type, note.kind, note.name) == ("wind field", "S-Function", :missing, "wind_field")
+    @test occursin("wind field", sprint(show, MIME("text/plain"), report))
+    hole = model.blocks[2]
+    @test [port.size for port in Embody.inports(hole)] == [(3,), (3,)]
+    @test length(Embody.outports(hole)) == 1
+    @test_throws "unconnected" simulate(model; stop = 1)
+    fill_holes!(model)
+    @test simulate(model; stop = 1)["Scope.in"][end] == 0
+
+    # Each setting that would give other results without a word is refused, with the reason.
+    for (type, settings, why) in (
+        ("UnitDelay", (; SampleTime = "-1"), "inherited"), ("ZeroOrderHold", (; SampleTime = "[1 0.1]"), "offset"),
+        ("Integrator", (; InitialConditionSource = "external"), "InitialConditionSource"),
+        ("Math", (; Operator = "conj"), "conj"), ("Reference", (; SourceBlock = "simulink/PID"), "simulink/PID"),
+        ("DiscretePulseGenerator", (; PulseType = "Time based", PhaseDelay = "1"), "phase delay"))
+        refused = last(import_small(block(1, type; settings...))).notes
+        @test only(refused).kind == :missing && occursin(why, only(refused).message)
+    end
+    # What only differs a little is converted, with a remark.
+    remarks = last(import_small(block(1, "Constant"), block(2, "Gain"; SampleTime = "0.1", OutDataTypeStr = "int16"),
+        line(1, "2#in:1"))).notes
+    @test length(remarks) == 2 && all(note -> note.kind == :different, remarks)
+    # Formulas keep their variables, unless a name has another meaning here.
+    model, report = import_small(block(1, "Constant"; Value = "[1 2]"),
+        block(2, "Fcn", "f"; Expr = "K*u(1) + G(2) + t"), line(1, "2#in:1"),
+        block(3, "Gain", "g"; Gain = "G"), line(3, "4#in:1"), block(4, "Scope"),
+        block(5, "Constant", "one"), line(5, "3#in:1"),
+        block(6, "Switch", "s"; Criteria = "u2 &gt; Threshold", Threshold = "K/2"),
+        block(7, "Switch", "other"; Criteria = "u2 &gt; Threshold", Threshold = "a");
+        K = 3, G = [2, -3], t = 4, a = 5)
+    of(name) = model.blocks[model.numbers[name]].expression
+    @test of("f") == "K * u[1] + G[2] + 4" && of("g") == "G[1] * u; G[2] * u"
+    @test of("s") == "b > (K / 2) ? a : c" && of("other") == "b > 5 ? a : c"
+    remarks = [note.block for note in report.notes if occursin("number", note.message)]
+    @test sort(remarks) == ["f", "other"]
+    @test model.drawing.document["variables"] == Dict("K" => 3, "G" => [2, -3])
+    # An open input gets 0, as in Simulink.
+    model, report = import_small(block(1, "Gain"))
+    @test model.names == ["Gain", "Gain_zero"] && occursin("not connected", only(report.notes).message)
+end
+
+@testset "subsystems" begin
+    inner = "<System>" * block(4, "Outport", "y") * block(5, "Inport", "second"; Port = "2") * block(6, "Inport", "first") *
+            block(7, "Sum"; Inputs = "+-") * line(6, "7#in:1") * line(5, "7#in:2") * line(7, "4#in:1") * "</System>"
+    outside = (block(1, "Constant", "a"; Value = "5"), block(2, "Constant", "b"; Value = "[1 2]"),
+        line(1, "3#in:1"), line(2, "3#in:2"))
+    model, report = import_small(outside..., block(3, "SubSystem", "difference"; inside = inner))
+    @test isempty(report.notes) && report.converted == 7
+    @test simulate(model; stop = 1)["difference.y"][end, :] == [4, 3]
+
+    # The same with the subsystem in a file of its own.
+    split_model = write_slx("simulink/blockdiagram.xml" => "<ModelInformation><Model><System Ref=\"system_root\"/></Model></ModelInformation>",
+        "simulink/systems/system_root.xml" => "<System>$(join(outside))$(block(3, "SubSystem", "difference"; inside = "<System Ref=\"system_3\"/>"))</System>",
+        "simulink/systems/system_3.xml" => inner)
+    @test document(first(import_simulink(split_model, nothing)))["blocks"] == document(model)["blocks"]
+
+    for (type, settings) in (("EnablePort", (;)), ("TriggerPort", (;)))
+        special = replace(inner, "</System>" => block(8, type; settings...) * "</System>")
+        _, report = import_small(outside..., block(3, "SubSystem", "difference"; inside = special))
+        @test occursin(type, only(report.notes).message)
+    end
+end
+
+# The hexadecimal digits of a file, as the page of the editor sends them.
+hex(path) = bytes2hex(read(path))
+
+@testset "import in the editor" begin
+    workspace = Module(:Workspace)
+    session = Embody.start_editor(; workspace)
+    function call(name, content, variables = Dict(); action = "import", more...)
+        body = Dict("token" => session.token, "name" => name, "content" => content, "variables" => variables, more...)
+        answer = HTTP.post("http://127.0.0.1:$(HTTP.port(session.server))/api/$action", [], JSON.json(body); status_exception = false)
+        return answer.status, JSON.parse(String(answer.body); dicttype = Dict{String, Any})
+    end
+    try
+        inner = "<System>" * block(4, "Inport", "in") * block(5, "S-Function", "wind field") * "</System>"
+        content = hex(small_model(block(1, "StateSpace", "plant"; A = "A1", B = "B1", C = "C1", D = "0") *
+                                  block(2, "Gain", "last gain"; Gain = "K*G") *
+                                  block(3, "SubSystem", "the air"; inside = inner)))
+        # A block with several variables names them all.
+        status, answer = call("a.slx", content)
+        @test status == 200 && [x["name"] for x in answer["absent"]] == ["A1", "B1", "C1", "G", "K"]
+        @test answer["absent"][1]["block"] == "plant"
+
+        # Values as in MATLAB. One is from the Julia workspace, because its box is empty.
+        Core.eval(workspace, :(G = 4))
+        values = Dict("A1" => "[0 1; -2 -3]", "B1" => "[0;1]", "C1" => "[1 0]", "K" => "2*pi", "G" => " ")
+        status, answer = call("a.slx", content, values)
+        document = answer["document"]
+        @test status == 200 && document["name"] == "a"
+        @test document["variables"]["G"] == 4 && document["variables"]["K"] ≈ 2π
+        @test document["variables"]["A1"] == [[0, 1], [-2, -3]]
+        hole = only(filter(note -> note["missing"], answer["notes"]))
+        @test hole["block"] == "the air/wind field" && hole["name"] == "the_air/wind_field"
+        @test Embody.parse_document(Embody.format_document(document))["blocks"][2]["name"] == "last_gain"
+
+        status, answer = call("a.slx", content, merge(values, Dict("K" => "ones(2)")))
+        @test status == 400 && occursin("`K`", answer["error"]) && occursin("ones", answer["error"])
+        # Values from a script use those that were typed, and those of the Julia workspace.
+        status, answer = call("", "", Dict("K" => "2"); action = "read_parameters", :text => "a = K*G; b = [1 2; 3 4]; c = d;")
+        @test status == 200 && answer["values"] == Dict("a" => "8", "b" => "[1.0, 2.0; 3.0, 4.0]")
+        @test occursin("`d`", answer["unclear"]["c"]) && isempty(answer["unused"])
+        @test call("a.mdl", content)[1] == 400
+        @test call("a.slx", "zz")[1] == 400
+        @test occursin("not a ZIP", call("a.slx", "00ff")[2]["error"])
+    finally
+        close(session)
+    end
+end
+
+@testset "values from a MATLAB script" begin
+    read_script(text; given...) = Embody.read_parameters(text, name -> get(given, Symbol(name), Embody.NotDefined()))
+    script = """
+    % The winch
+    clc; clear all
+    RATIO = 6.2; RADIUS = 0.323 / 2.0;     % 'a comment' with = signs
+    iff = 1, end1 = 2;
+    SPEED = 1500/60 * 2 ...  goes on
+        * pi;
+    %{
+    RATIO = 7;
+    %}
+    A = [0 1            % rows on lines
+        -4, -K];
+    b = [1; 2]; c = b' + [1 1];
+    name = 'x; y = 3 % no comment'; f = zeros(2);
+    if RATIO > 6 && ~(K == 1), gain = 10; elseif K, gain = 20; else, gain = 30; end
+    old = 1; old = unknown + 1; new = old * 2;
+    if MODE == 1
+        late = 1;
+        if K > 0, inner = 1; end
+    else
+        late = 2;
+    end
+    after = 5;
+    for k = 1:3, after = after * 2; end
+    part = 1; part(2) = 3; s.a = 4; [p, q] = size(A);
+    load('data.mat')
+    outer = b' * b;
+    last = SPEED;
+    """
+    found = read_script(script; K = 2)
+    @test found.values["RATIO"] == 6.2 && found.values["RADIUS"] == 0.1615 && found.values["SPEED"] ≈ 50π
+    @test (found.values["iff"], found.values["end1"], found.values["gain"]) == (1, 2, 10)
+    @test found.values["A"] == [0 1; -4 -2] && found.values["b"] == [1, 2] && found.values["last"] ≈ 50π
+    # Nothing is given that is not certain.
+    for (name, why) in ("name" => "text", "f" => "zeros", "old" => "`unknown`", "new" => "`old`", "late" => "`MODE`",
+        "inner" => "`MODE`", "after" => "`for`", "part" => "only a part", "s" => "only a part", "p" => "several",
+        "q" => "several", "outer" => "transposed")
+        @test !haskey(found.values, name) && occursin(why, found.unclear[name])
+    end
+    @test found.unused == [findfirst(contains("load"), split(script, '\n'))]
+    found = read_script(script; K = 2, MODE = 3)
+    @test found.values["late"] == 2 && !haskey(found.values, "inner")
+
+    @test read_script("a = 1;\r\nif a, return, end\r\na = 2;").values["a"] == 1
+    @test isempty(read_script("a = 1; if b, return, end, a = 2;").values)
+    @test read_script("").values == Dict()
+    @test_throws "function" read_script("function y = f(x)\ny = x;\nend")
+    @test_throws "no `end`" read_script("if 1, a = 2;")
+    @test_throws "not closed" read_script("a = [1 2")
+    for value in (3, -0.1, 1e-7, [1, -2.5], [1.5 2; -3 4])
+        text = Embody.matlab_text(value)
+        @test read_script("x = $text").values["x"] == value
+    end
+end
+
+@testset "files that are not models" begin
+    @test_throws "no file" import_simulink("does_not_exist.slx")
+    old = tempname() * ".mdl"
+    write(old, "Model {}")
+    @test_throws "save it as `.slx`" import_simulink(old)
+    text = tempname() * ".slx"
+    write(text, "no archive")
+    @test_throws "not a ZIP archive" import_simulink(text)
+    @test_throws "not a Simulink model" import_simulink(write_slx("simulink/other.xml" => "<a/>"))
+    @test_throws "damaged" import_simulink(write_slx("simulink/blockdiagram.xml" => "<a><b>"))
+    @test_throws "incomplete" import_simulink(write_slx(
+        "simulink/blockdiagram.xml" => "<ModelInformation><Model><System Ref=\"system_root\"/></Model></ModelInformation>"))
+    @test_throws "contains itself" import_simulink(write_slx(
+        "simulink/blockdiagram.xml" => "<ModelInformation><Model><System Ref=\"a\"/></Model></ModelInformation>",
+        "simulink/systems/a.xml" => "<System>$(block(1, "SubSystem"; inside = "<System Ref=\"a\"/>"))</System>"))
+end
+
+end

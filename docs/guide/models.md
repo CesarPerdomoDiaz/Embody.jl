@@ -55,6 +55,48 @@ out = simulate(file; stop = 5, parameters = (Kp = 3,))
 A signal is named `block.port`, or just `block` where that is clear. You can also [give it a name](editor.md#signal-names).
 Where a signal jumps, the time appears twice in the result, with the values before and after the jump.
 
+## Importing a Simulink® model
+
+`import_simulink` makes a model from an `.slx` file. MATLAB is not needed:
+
+```julia
+model, report = import_simulink("winch.slx"; RATIO = 6.2, RADIUS = 0.16)
+report                                  # shows what was not converted
+save_model("winch.toml", model)
+open_editor(model)
+```
+
+In the editor, press **Open** and choose the `.slx` file. The report is then below the diagram, and a click on an entry shows that
+block. The imported model is a new one, so save it as an Embody file.
+
+Simulink models often use variables of the MATLAB workspace. Give their values as keyword arguments, or define them at the Julia
+prompt first. If some are missing, the error message names
+all of them, and the editor asks for their values. **Read a
+MATLAB file…** in that dialog takes them from a script such as `params.m`. Embody reads calculations and `if` in it, but never runs it, and
+says why a value is missing. If an `if` needs a variable, type its value first and read the file again. The model keeps the values as its own variables.
+
+Common blocks, their connections, positions and subsystems are converted. Always read the report, which lists two kinds of blocks:
+
+- **Not converted:** the block is now an empty subsystem with the same ports. Open it and draw what it does, or replace it. The model
+  cannot run before that.
+- **Not quite the same:** the block works, but something differs, such as an integer type that is now a 64-bit floating-point number.
+
+| Simulink feature | What happens |
+|---|---|
+| Sources, maths, logic, switches, limits, lookup tables with 1 or 2 inputs | Converted |
+| Continuous and discrete integrators, transfer functions, state space, delays | Converted if the sample time is a number |
+| Subsystems, `Goto` and `From`, `Mux`, `Demux`, `Selector`, scopes | Converted |
+| Expressions such as `Kp*[1 2 3]` and `Fcn` formulas | Translated. Functions such as `eye` or `zeros` are not |
+| Inherited sample times, library blocks such as PID Controller, masks, enabled and triggered subsystems | Empty subsystem |
+| S-functions, MATLAB Function blocks, Stateflow, Simscape | Empty subsystem |
+| Solver settings | Only the stop time is used |
+| Files in the older `.mdl` format | Save them as `.slx` in Simulink first |
+
+Simulink works out the size of each signal and copies a single number to all elements of a vector. Where a block here cannot do that,
+the importer adds a `Mux`. An input without a connection gets a `Constant` of 0, as in Simulink.
+
+To check an important model, compare its results with those of Simulink.
+
 ## Your own calculations
 
 Choose the simplest way that does the job:
@@ -65,6 +107,9 @@ Choose the simplest way that does the job:
 | A longer calculation, or several outputs | A Julia function, named in a `JuliaFunction` block |
 | Something you have already drawn | A [subsystem](#subsystems) or a [model reference](#using-a-model-in-many-places) |
 | A new block with states of its own | [Your own type of block](#your-own-type-of-block) |
+
+A formula can use variables: every name that is not an input is one, so `K * u^2` needs only the input `u`. In code, give the value with
+the block, as in `Formula("K * u^2"; variables = (K = 3,))`.
 
 A `JuliaFunction` block works like the MATLAB Function block. Its inputs become the arguments of the function, and a tuple gives
 several outputs:

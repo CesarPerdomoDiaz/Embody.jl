@@ -31,7 +31,7 @@ mutable struct EditorSession
     runs::Vector{Run}                  # the latest ones, oldest first
     plots::Any                         # what to show instead of a model, for `plot_signals`
     live::Union{Nothing, LiveRun}      # the run that is going on
-    liveModel::Any                    # its scopes and displays, and the keys it listens to
+    liveModel::Any                    # its document, scopes and displays, and the keys it listens to
     finished::Union{Nothing, SimulationResult}    # the last run of the model, to go on from
 end
 function EditorSession(
@@ -50,7 +50,8 @@ function Base.show(io::IO, session::EditorSession)
     print(io, "EditorSession(", isopen(session) ? "open" : "closed", ")")
 end
 function Base.show(io::IO, ::MIME"text/plain", session::EditorSession)
-    print(io, session.plots === nothing ? "Editor" : "Plot window", ": ",
+    print(io, session.plots === nothing ? "Editor" :
+              session.plots isa InspectorState ? "Data inspector" : "Plot window", ": ",
         isopen(session) ? "open" : "closed")
 end
 
@@ -267,6 +268,12 @@ function respond_api(session::EditorSession, action, body)
         return save_document(session, format_document(get_document(body)),
             get(body, "overwrite", false) ===
             true)
+    elseif action == "import"
+        return reply_json(import_for_page(session, body))
+    elseif action == "read_parameters"
+        found = read_parameters(get_text(body, "text", ""), look_up_typed(session, body))
+        return reply_json((; found.unclear, found.unused,
+            values = Dict(name => matlab_text(value) for (name, value) in found.values)))
     elseif action == "find_file"
         return reply_json((;
             path = find_model_file(session, get_text(body, "name", ""), get_text(body, "text", ""))))
@@ -280,7 +287,12 @@ function respond_api(session::EditorSession, action, body)
         return reply_json((; ok = true))
     elseif action in ("signals", "measure", "spectrum", "csv")
         return reply_json(read_signals(session, action, body))
+    elseif action == "inspector"
+        return reply_json(inspect_editor(session, get_document(body)))
+    elseif action in INSPECTOR_ACTIONS
+        return reply_json(answer_inspector(session, action, body))
     elseif action == "bye"
+        session.plots isa InspectorState && (session.plots.seen_s = 0.0)
         close_unless_reopened(session)
         return reply_json((; ok = true))
     end
@@ -340,6 +352,45 @@ function save_document(session::EditorSession, text, overwrite)
     session.savedText = text
     model === nothing || lock(() -> remember_file!(model, path, text), session.lock)
     return reply_json((; path))
+end
+
+# A Simulink® model as a document for the page, or the variables that need a value first. The page sends the
+# content of the file as hexadecimal digits, and the values as the user typed them.
+function import_for_page(session::EditorSession, body)
+    name, digits = basename(get_text(body, "name", "")), get_text(body, "content", "")
+    content = try
+        hex2bytes(digits)
+    catch err
+        err isa ArgumentError || rethrow()
+        throw(ArgumentError("the content of the file did not arrive"))
+    end
+    given = typed_values(session, body)
+    result = convert_simulink(read_simulink(name, content), name, given, session.workspace)
+    isempty(result.absent) ||
+        return (; absent = [(; name = variable, block) for (variable, block) in result.absent])
+    notes = [(; note.block, note.type, missing = note.kind == :missing, note.message, note.name)
+             for note in result.report.notes]
+    return (; document = to_json(result.model.drawing.document), result.report.converted, notes)
+end
+
+# The values of variables that the user typed in the notation of MATLAB. Empty ones do not count.
+function typed_values(session::EditorSession, body)
+    given, texts = Dict{String, Any}(), get(body, "variables", nothing)
+    for (variable, text) in (texts isa Table ? texts : ())
+        text isa AbstractString && !isempty(strip(text)) || continue
+        value = try
+            evaluate_expression(translate_matlab(text), other -> workspace_value(session.workspace, other))
+        catch err
+            err isa ArgumentError || rethrow()
+            throw(ArgumentError("the value of `$variable` cannot be used: $(err.msg)"))
+        end
+        given[variable] = value
+    end
+    return given
+end
+function look_up_typed(session::EditorSession, body)
+    given = typed_values(session, body)
+    return name -> haskey(given, name) ? given[name] : workspace_value(session.workspace, name)
 end
 
 # Where the model on the page finds the files it uses. An example has its own.
@@ -641,7 +692,9 @@ function sil_document(session::EditorSession, doc, subsystem, period, place = Pl
         return failure(message_of(err))
     end
     keep_run!(session, result.model, "model")
+    share_run!(result.model, inspected_name(doc, last(session.runs)))
     keep_run!(session, result.code, "C code")
+    share_run!(result.code, inspected_name(doc, last(session.runs)))
     # The difference is infinite if only one of the two values is.
     signals = [(; signal..., largest = to_json(signal.largest))
                for signal in result.signals]
@@ -698,8 +751,8 @@ function run_document(session::EditorSession, doc, place = Place(); go_on = fals
     end
     flat, _ = flatten(model)
     scopes, displays = describe_scopes(model), display_names(model)
-    session.liveModel = (; scopes, displays,
-        run = Ref(0),
+    session.liveModel = (; doc, scopes, displays,
+        run = Ref(0), shown = Ref(0),        # the number of the run here, and in the data inspector
         keys = unique(lowercase(key)
         for block in flat.blocks if block isa Keyboard
         for key in (block.increase, block.decrease) if !isempty(key)))
@@ -717,6 +770,8 @@ function run_document(session::EditorSession, doc, place = Place(); go_on = fals
     catch err
         # What was shown while it ran is not a result.
         !isempty(session.runs) && last(session.runs).number > runs && pop!(session.runs)
+        inspector = current_inspector()
+        inspector === nothing || delete_runs!(inspector, session.liveModel.shown[])
         err isa InterruptException && rethrow()
         return failure(message_of(err))
     finally
@@ -725,6 +780,7 @@ function run_document(session::EditorSession, doc, place = Place(); go_on = fals
     session.finished = result
     !isempty(session.runs) && last(session.runs).number > runs && pop!(session.runs)
     keep_run!(session, result)
+    share_run!(result, inspected_name(doc, last(session.runs)); number = session.liveModel.shown[])
     variables = Dict{String, Any}("out" => result)
     for (name, block) in zip(flat.names, flat.blocks)
         block isa ToWorkspace &&
@@ -782,12 +838,15 @@ function watch_run(session::EditorSession, body)
     number = session.liveModel.run
     if !isempty(session.runs) && last(session.runs).number == number[]
         session.runs[end] = Run(number[], last(session.runs).name, result)
-        get(body, "run", nothing) == number[] &&
-            return (; answer..., from = first(result.time), to = last(result.time))
     else
         keep_run!(session, result)
         number[] = last(session.runs).number
     end
+    session.liveModel.shown[] = share_run!(
+        result, inspected_name(session.liveModel.doc, last(session.runs));
+        number = session.liveModel.shown[], finished = false)
+    get(body, "run", nothing) == number[] &&       # the page knows this run
+        return (; answer..., from = first(result.time), to = last(result.time))
     return (; answer..., from = first(result.time), to = last(result.time),
         session.liveModel.scopes, runs = describe_runs(session))
 end

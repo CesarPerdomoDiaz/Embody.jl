@@ -156,6 +156,10 @@ end
     @test final(again) ≈ 5
     save_model(joinpath(folder, "copy.toml"), again)
     @test read(joinpath(folder, "copy.toml"), String) == text
+    # A scope has a setting named `layout`, as the positions in a diagram.
+    add!(again, "two", Scope(2; layout = "separate"))
+    save_model(joinpath(folder, "scope.toml"), again)
+    @test load_model(joinpath(folder, "scope.toml")).blocks[end].layout == "separate"
     # A value given on loading is the one that is kept.
     @test load_model(path; K = 8).drawing.document["variables"]["K"] == 8
 

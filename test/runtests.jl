@@ -9,12 +9,12 @@ using Test
 # Runs every file, or only those named: Pkg.test(test_args = ["model", "order"])
 # GitHub runs the two halves "heavy" and "others" at the same time.
 const FILES = ["interface", "basic_blocks", "model", "order", "loops",
-    "simulate", "signals", "postprocess", "display", "more_blocks",
+    "simulate", "signals", "postprocess", "inspector", "display", "more_blocks",
     "linear", "sampled", "filters", "events", "functions", "subsystem", "tags", "conditional", "reference",
     "expressions", "nonlinear", "environment", "state", "live", "links",
     "pid", "motor_demo", "fixed_step", "stiff", "trim", "linearise", "responses",
     "tune", "harness", "six_dof", "modelfile", "ccode", "sil",
-    "editor", "live_model", "examples", "parallel",
+    "simulink", "editor", "live_model", "examples", "parallel",
     "quality"]
 # Together these take about half of the time. A new file belongs to the others, unless it is slow.
 const HEAVY = ["tune", "ccode", "sil", "editor", "examples"]
