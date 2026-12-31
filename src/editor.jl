@@ -132,7 +132,8 @@ end
 
 new_token() = bytes2hex(rand(Random.RandomDevice(), UInt8, 16))
 function start_server(session::EditorSession)
-    answer(request::HTTP.Request) = respond(session, request)
+    # `invokelatest` also finds the blocks of a package that was loaded after the server started.
+    answer(request::HTTP.Request) = Base.invokelatest(respond, session, request)
     session.server = HTTP.serve!(answer, "127.0.0.1", 0)
     return session
 end
@@ -233,11 +234,14 @@ function respond_api(session::EditorSession, action, body)
         return reply_json(changes_in_julia(session, get(body, "drawing", 0)))
     elseif action == "check"
         doc = get_document(body)
+        # A package loaded since the page last asked may have brought new blocks.
+        library = get(body, "block_types", length(LIBRARY)) == length(LIBRARY) ? (;) :
+                  (; library = library_description())
         linked = haskey(body, "drawing") ?
                  Base.invokelatest(
             update_model!, session, doc, body["drawing"], get_place(session, body)) : (;)
-        haskey(linked, :document) && return reply_json(linked)
-        return reply_json((; linked...,
+        haskey(linked, :document) && return reply_json((; linked..., library...))
+        return reply_json((; linked..., library...,
             check_document(doc, session.workspace, get_place(session, body))...,
             workspace = workspace_variables(session.workspace), shares_workspace = session.workspace !==
                                                                                    nothing))

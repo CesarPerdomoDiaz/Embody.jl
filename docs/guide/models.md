@@ -138,6 +138,8 @@ For a model with states, build it from existing blocks, or write a new type of b
 A block around a simulator has limits. Trimming and linearising do not see the motion inside it, a run cannot go on from
 a saved state unless the block restores the simulator, and it cannot be written as C.
 
+To use your blocks in several projects, or to share them, put them in a [package](blockPackages.md).
+
 ## Vectors, matrices and buses
 
 A signal is a number, a vector or a matrix, and one wire carries all of it. Flight dynamics uses this often: a velocity is a

@@ -39,3 +39,5 @@ Processor-in-the-loop (PIL) tests, on a real board, are not possible yet.
 
 For larger models, see [aircraft_trim.jl](../aircraft_trim.jl) and [six_dof_aircraft.jl](../six_dof_aircraft.jl), or the
 **Examples** list in the editor. [park_kite.jl](../kite/park_kite.jl) flies a kite of another package, SingleLineKites.jl.
+[WaterBlocks](../WaterBlocks/src/WaterBlocks.jl) is a package that adds blocks, explained in the
+[guide](../../docs/guide/blockPackages.md).

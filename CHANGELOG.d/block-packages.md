@@ -1,0 +1,2 @@
+- A chapter of the guide shows how to make a package of blocks, with the example package `WaterBlocks`
+- A package with blocks can be loaded while the editor is open. Before, its blocks did not work until the editor was started again

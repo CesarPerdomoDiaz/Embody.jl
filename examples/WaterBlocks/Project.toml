@@ -1,0 +1,20 @@
+name = "WaterBlocks"
+uuid = "ae265826-c215-4b8d-9f21-830e42c010fa"
+version = "0.1.0"
+
+[deps]
+Embody = "33b00003-9b64-4d13-a48c-3241dd56351c"
+
+[sources]
+Embody = {path = "../.."}
+
+[compat]
+Embody = "0.1"
+Test = "1"
+julia = "1.13"
+
+[extras]
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Test"]

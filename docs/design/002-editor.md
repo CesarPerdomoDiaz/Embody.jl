@@ -21,7 +21,8 @@ Julia checks it, runs it and writes the file.
 - **One layout for a model.** The page, the server and the file use the same
   structure, so there is nothing to convert.
 - **New blocks need no page changes.** A block registered with `register_block!`
-  appears in the library with its settings. `shapes.js` can add a nicer symbol.
+  appears in the library with its settings. `shapes.js` can add a nicer symbol. The page sends the number of types it knows
+  with each check, and gets the library again if a package has brought more.
 - **`app.root` is the whole model, and `app.doc` the diagram shown.** They differ inside a
   subsystem. Julia names blocks by their full path, such as `controller/gain`.
 - **Undo stores whole models.** Every change goes through `edit` or `commit` in
