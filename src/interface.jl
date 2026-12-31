@@ -229,6 +229,10 @@ limit_state!(x, ::AbstractBlock) = nothing
 # has not been handled yet. `wasOn` has the block's conditions after the last event.
 trial_state!(x, ::AbstractBlock, wasOn) = nothing
 
+# Set a state that a limit holds exactly to that limit, until an event ends this. Otherwise rounding inside a step could
+# move it a little, which would look like an event.
+hold_state!(x, ::AbstractBlock, wasOn) = nothing
+
 # ---- The world outside the model ----
 
 """

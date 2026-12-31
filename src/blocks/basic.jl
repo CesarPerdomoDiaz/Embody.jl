@@ -162,6 +162,14 @@ function trial_state!(x, block::Integrator, wasOn)
     return nothing
 end
 
+function hold_state!(x, block::Integrator, wasOn)
+    has_limits(block) || return nothing
+    for k in eachindex(x)
+        wasOn[3k] && (x[k] = wasOn[3k - 1] ? block.upper : block.lower)
+    end
+    return nothing
+end
+
 # Conditions for each element: at its lower limit, at its upper limit, and held there.
 # Then the reset signal.
 limit_conditions(block::Integrator) = has_limits(block) ? 3 * length(block.x0) : 0

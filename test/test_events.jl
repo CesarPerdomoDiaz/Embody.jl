@@ -101,6 +101,22 @@ end
     @test on == was
 end
 
+@testset "an integrator at its limit does not slow the solver down" begin
+    # The input of the limited integrator often turns within a step. That must not look like many events, one
+    # rounding step apart.
+    model = build(
+        ["s" => Sine(frequency = 20, bias = -0.17), "g" => Gain(-16.5), "sum" => Sum("++"),
+            "x" => Integrator(0; lower = 0, upper = 1), "lag" => TransferFunction([1], [0.01, 1]),
+            "relay" => Relay(0.3, 0.2; on_value = 1, off_value = -1)],
+        ["s.out" => "g.in", "g.out" => "sum.in1", "relay.out" => "sum.in2", "sum.out" => "x.in", "x.out" => "lag.in",
+            "lag.out" => "relay.in"])
+    result = simulate(model; stop = 2)
+    # One such step is normal each time that the state leaves a limit.
+    @test count(step -> 0 < step < 1e-14, diff(result.time)) < 50
+    exact = simulate(model; stop = 2, reltol = 1e-9, abstol = 1e-11, maxstep = 0.001)
+    @test result["x.out"][end] ≈ exact["x.out"][end] atol = 2e-3
+end
+
 @testset "integrator reset" begin
     # An integrator that resets itself whenever it passes 1 makes a sawtooth.
     model = build(

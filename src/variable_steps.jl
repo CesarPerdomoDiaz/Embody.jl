@@ -38,7 +38,7 @@ function VariableRun(
     (; compiled, start, stop) = simulation
     window = TimeWindow(start, prevfloat(first(segment_ends(simulation))))
     rate!(dx, x, parameters, t) = evaluate_derivatives!(
-        dx, compiled, x, seen(window, t); trying = true)
+        dx, compiled, x, seen(window, t); trying = true, hold = true)
     no_rate!(dx, x, parameters, t) = (fill!(dx, 0); nothing)
 
     hasStates = !isempty(compiled.x)
@@ -114,7 +114,7 @@ states_at(run::VariableRun, t) = run.hasStates ? run.solver(run.between, t) : ru
 
 # Whether a condition has changed at time `t`, and nothing has been done about it yet.
 function changed_at(run::VariableRun, x, t)
-    conditions_changed!(run.compiled, x, seen(run.window, t))
+    conditions_changed!(run.compiled, x, seen(run.window, t); hold = true)
 end
 
 # Step to the end of a segment. Returns whether the run should go on.
@@ -143,6 +143,10 @@ function finish_step!(run::VariableRun, segmentEnd_s)
     before_s, after_s = changed ? find_event(run) : (solver.t, solver.t)
     stop_at_turn!(run, before_s, segmentEnd_s) && return nothing
     if !changed
+        if set_held_states!(run.compiled, states(run)) != states(run)
+            copyto!(states(run), run.compiled.x)
+            derivative_discontinuity!(solver, true)
+        end
         record!(simulation, states(run), solver.t, seen(window, solver.t))
         run.repeats = 0
         run.quietSteps += 1
@@ -178,7 +182,7 @@ function finish_step!(run::VariableRun, segmentEnd_s)
     if solver.opts.force_dtmin
         after_s = solver.t
     else
-        record!(simulation, states_at(run, before_s), after_s, seen(window, before_s))
+        record!(simulation, copy(set_held_states!(run.compiled, states_at(run, before_s))), after_s, seen(window, before_s))
         after_s < solver.t && go_back!(run, after_s, segmentEnd_s)
     end
     run.repeats, run.eventTime_s = 0, Inf
@@ -300,7 +304,7 @@ function go_back!(run::VariableRun, t, stop)
 end
 
 function handle_event!(run::VariableRun, t)
-    settle!(run.compiled, states(run), seen(run.window, t))
+    settle!(run.compiled, states(run), seen(run.window, t); hold = true)
     record!(run.simulation, states(run), t, seen(run.window, t))
     finish_moment!(run.compiled)
     derivative_discontinuity!(run.solver, true)
