@@ -53,7 +53,7 @@ function read_simulink(path, content::Vector{UInt8})
     solver = Dict{String, String}()
     configurations = filter(name -> occursin(r"^simulink/configSet\d*\.xml$", name), keys(parts))
     for source in [diagram; [read_xml(parts, name) for name in sort!(collect(configurations))]]
-        for node in EzXML.findall("//P[@Name='StopTime' or @Name='Solver' or @Name='SolverName' or @Name='FixedStep']", source)
+        for node in EzXML.findall("//P[@Name='StopTime' or @Name='Solver' or @Name='SolverName' or @Name='FixedStep' or @Name='MaxStep' or @Name='StartTime']", source)
             get!(solver, attribute(node, "Name"), EzXML.nodecontent(node))
         end
     end
@@ -113,6 +113,9 @@ end
 
 function read_simulink_block(node, parts, inside)
     settings = read_values(node)
+    # The settings of a library block are in a part of their own in newer files.
+    instance = EzXML.findfirst("InstanceData", node)
+    instance === nothing || (settings = merge(read_values(instance), settings))
     system = EzXML.findfirst("System", node)
     inner = system === nothing ? nothing : read_system(system, parts, inside)
     counts = EzXML.findfirst("PortCounts", node)

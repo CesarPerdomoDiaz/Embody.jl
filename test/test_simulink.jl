@@ -120,7 +120,7 @@ end
 end
 
 @testset "a model of a few blocks" begin
-    parts = (block(1, "Step", "Set point"; Time = "0", Position = "[40, 40, 70, 70]"),
+    parts = (block(1, "Step", "Set point"; Time = "0", SampleTime = "0", Position = "[40, 40, 70, 70]"),
         block(2, "Gain", "1st gain"; Gain = "2*Kp", Position = "[200, 40, 230, 70]", BlockMirror = "on"),
         block(3, "Gain", "1st  gain"; Gain = "Kp"), block(4, "Terminator"),
         line(1, "2#in:1"), line(2, "3#in:1"), line(3, "4#in:1"))
@@ -164,7 +164,7 @@ end
 
     # Each setting that would give other results without a word is refused, with the reason.
     for (type, settings, why) in (
-        ("UnitDelay", (; SampleTime = "-1"), "inherited"), ("ZeroOrderHold", (; SampleTime = "[1 0.1]"), "offset"),
+        ("ZeroOrderHold", (; SampleTime = "[1 0.1]"), "offset"),
         ("Integrator", (; InitialConditionSource = "external"), "InitialConditionSource"),
         ("Math", (; Operator = "conj"), "conj"), ("Reference", (; SourceBlock = "simulink/PID"), "simulink/PID"),
         ("DiscretePulseGenerator", (; PulseType = "Time based", PhaseDelay = "1"), "phase delay"))
@@ -192,6 +192,91 @@ end
     # An open input gets 0, as in Simulink.
     model, report = import_small(block(1, "Gain"))
     @test model.names == ["Gain", "Gain_zero"] && occursin("not connected", only(report.notes).message)
+end
+
+# The sample times that the importer works out, by the name of each block.
+function sample_times(path; variables...)
+    given = Dict{String, Any}(string(name) => value for (name, value) in pairs(variables))
+    im = Embody.SimulinkImporter(Embody.read_simulink(path), given, nothing, Dict(), Dict(), IdDict(), [])
+    times, found = Embody.work_out_times(im), Dict{String, Any}()
+    function visit(system, path)
+        for block in system.blocks
+            haskey(times, block.settings) && (found[path * block.name] = times[block.settings])
+            block.inner === nothing || visit(block.inner, path * block.name * "/")
+        end
+    end
+    visit(im.file.top, "")
+    return found
+end
+
+@testset "the same sample times as Simulink, from $file" for file in ("times_variable", "times_fixed")
+    found, compared = sample_times(joinpath(FOLDER, "$file.slx"); T = 0.35), 0
+    for line in readlines(joinpath(FOLDER, "$file.csv"))
+        name, kind, period = split(line, ',')
+        haskey(found, name) || continue         # it only passes on signals
+        time = found[name]
+        same = string(time.kind) == kind && (kind != "discrete" || Float64(time.period) ≈ parse(Float64, period))
+        same || @info "different from Simulink" name kind period time
+        @test same
+        compared += 1
+    end
+    @test compared >= 35
+end
+
+@testset "inherited sample times" begin
+    hold(id, name, time) = block(id, "ZeroOrderHold", name; SampleTime = time)
+    delay(id, name = "delay") = block(id, "UnitDelay", name; SampleTime = "-1")
+    sine(id, name = "sine"; time = "0") = block(id, "Sin", name; SampleTime = time)
+    period(model, name = "delay") = Float64(model.blocks[model.numbers[name]].rate.period)
+
+    # The expression is kept, so the block still follows the variable.
+    parts = (sine(1), hold(2, "hold", "2*T"), block(3, "Gain"), delay(4), line(1, "2#in:1"), line(2, "3#in:1"), line(3, "4#in:1"))
+    model, report = import_small(parts...; T = 0.1)
+    @test isempty(report.notes) && period(model) == 0.2
+    @test model.drawing.document["blocks"][4]["period"] == Dict("expr" => "2 * T")
+    out = simulate(model; stop = 1)
+    @test out["delay.out"][end] ≈ sin(0.8) atol = 1e-6
+    @test_throws "`T`" import_small(parts...)
+
+    # Behind a continuous signal, it depends on the whole model, and the report says so.
+    model, report = import_small(sine(1), delay(2), hold(3, "a", "0.3"), hold(4, "b", "0.2"),
+        line(1, "2#in:1"), line(1, "3#in:1"), line(1, "4#in:1"))
+    @test period(model) == 0.1 && occursin("0.1 s", only(report.notes).message) && only(report.notes).kind == :different
+    # A variable that only matters for this is asked for as well, but not without need.
+    base = (sine(1), delay(2), line(1, "2#in:1"), line(1, "3#in:1"))
+    @test_throws "`T`" import_small(base..., block(3, "Gain"; SampleTime = "T"))
+    @test import_small(sine(1), block(3, "Gain"; SampleTime = "T"), line(1, "3#in:1")) isa Tuple
+    # A block that may have a sample time is named.
+    unknown = block(3, "S-Function", "code"; inside = "<PortCounts in=\"1\" out=\"1\"/>")
+    notes = last(import_small(base..., unknown)).notes
+    @test any(note -> note.block == "delay" && occursin("`code`", note.message), notes)
+
+    # What cannot be known is refused.
+    for (parts, why) in (
+        ((base[1], unknown, delay(2), line(1, "3#in:1"), line(3, "2#in:1")), "`code` is not converted"),
+        ((sine(1), hold(3, "hold", "[0.2 0.1]"), delay(2), line(1, "3#in:1"), line(3, "2#in:1")), "offset"),
+        ((block(1, "Constant"), delay(2), line(1, "2#in:1"), hold(3, "a", "0.3"), hold(4, "b", "0.2")), "several sample times"),
+        ((sine(1), hold(3, "a", "0.3"), hold(4, "b", "0.2"), block(5, "Mux"; Inputs = "2"), block(6, "Demux"; Outputs = "2"), delay(2),
+            line(1, "3#in:1"), line(1, "4#in:1"), line(3, "5#in:1"), line(4, "5#in:2"), line(5, "6#in:1"), line(6, "2#in:1")), "splits"))
+        notes = last(import_small(parts...)).notes
+        @test any(note -> note.block == "delay" && note.kind == :missing && occursin(why, note.message), notes)
+    end
+
+    # A source gets the sample time of its users, but runs all the time here.
+    model, report = import_small(sine(1; time = "-1"), hold(2, "hold", "0.2"), line(1, "2#in:1"))
+    @test only(report.notes).block == "sine" && occursin("every `0.2` seconds", only(report.notes).message)
+    # Library blocks that are not converted: some have a known sample time.
+    compare = block(3, "Reference", "compare"; SourceBlock = "simulink/Logic and Bit Operations/Compare\nTo Constant")
+    model, _ = import_small(sine(1), hold(2, "hold", "0.2"), compare, delay(4), line(1, "2#in:1"), line(2, "3#in:1"), line(3, "4#in:1"))
+    @test period(model) == 0.2
+    # A PID controller keeps its settings in a part of its own.
+    pid(domain) = block(3, "Reference", "pid"; SourceBlock = "simulink/Continuous/PID Controller",
+        inside = "<InstanceData><P Name=\"TimeDomain\">$domain</P><P Name=\"SampleTime\">-1</P></InstanceData>")
+    for (domain, expected) in ("Continuous-time" => 0.1, "Discrete-time" => 0.2)
+        model, _ = import_small(sine(1), hold(2, "hold", "0.2"), hold(5, "other", "0.3"), pid(domain), delay(4),
+            line(1, "2#in:1"), line(1, "5#in:1"), line(2, "3#in:1"), line(3, "4#in:1"))
+        @test period(model) == expected
+    end
 end
 
 @testset "subsystems" begin
