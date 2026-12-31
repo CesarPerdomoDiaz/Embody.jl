@@ -4,7 +4,7 @@ environment_id = "33b00003-9b64-4d13-a48c-3241dd56351c"
 environment_name = "Embody"
 julia_version = "1.14.0-rc2"
 manifest_format = "2.2"
-project_hash = "2967840979b691fe2f521b874456415e4cf1ebbd"
+project_hash = "43fe4e2d87bfd9d67d812c148e242fc05d90b09d"
 
 [[deps.ADTypes]]
 git-tree-sha1 = "00374eeeb7065e0d08fbc44a813d41ed109a4ffa"
@@ -503,6 +503,22 @@ version = "1.7.1"
     [deps.Downloads.julia]
     edition = "1.13"
 
+[[deps.Embody]]
+deps = ["EzXML", "GLFW", "Geodesy", "HTTP", "ISAtmosphere", "JSON", "LinearAlgebra", "NonlinearSolveFirstOrder", "OrdinaryDiffEqRosenbrock", "OrdinaryDiffEqTsit5", "PrecompileTools", "Random", "RecipesBase", "SciMLBase", "Sockets", "StableRNGs", "TOML", "ZipFile"]
+path = "."
+uuid = "33b00003-9b64-4d13-a48c-3241dd56351c"
+version = "0.1.0"
+
+    [deps.Embody.extensions]
+    TuningExt = ["NOMAD", "RobustAndOptimalControl"]
+
+    [deps.Embody.julia]
+    edition = "1.13"
+
+    [deps.Embody.weakdeps]
+    NOMAD = "02130f1c-4665-5b79-af82-ff1385104aa0"
+    RobustAndOptimalControl = "21fd56a4-db03-40ee-82ee-a87907bee541"
+
 [[deps.EnumX]]
 git-tree-sha1 = "c49898e8438c828577f04b92fc9368c388ac783c"
 registries = "General"
@@ -565,6 +581,16 @@ uuid = "21656369-7473-754a-2065-74616d696c43"
 version = "1.1.6"
 
     [deps.ExpressionExplorer.julia]
+    edition = "1.13"
+
+[[deps.EzXML]]
+deps = ["Printf", "XML2_jll"]
+git-tree-sha1 = "7ea1aa5869e2626ccae84480e4f37185bc6f41d3"
+registries = "General"
+uuid = "8f5d6c58-4d21-5cfd-889c-e3ad7ee6a615"
+version = "1.2.3"
+
+    [deps.EzXML.julia]
     edition = "1.13"
 
 [[deps.FastBroadcast]]
@@ -1901,15 +1927,6 @@ version = "1.11.0"
     [deps.Serialization.julia]
     edition = "1.14"
 
-[[deps.Embody]]
-deps = ["GLFW", "Geodesy", "HTTP", "ISAtmosphere", "InteractiveUtils", "JSON", "LinearAlgebra", "NonlinearSolveFirstOrder", "OrdinaryDiffEqRosenbrock", "OrdinaryDiffEqTsit5", "PrecompileTools", "Random", "RecipesBase", "SciMLBase", "Sockets", "StableRNGs", "TOML"]
-path = "."
-uuid = "33b00003-9b64-4d13-a48c-3241dd56351c"
-version = "0.1.0"
-
-    [deps.Embody.julia]
-    edition = "1.13"
-
 [[deps.Sobol]]
 deps = ["DelimitedFiles", "Random"]
 git-tree-sha1 = "5a74ac22a9daef23705f010f72c81d6925b19df8"
@@ -2240,6 +2257,16 @@ version = "1.24.0+0"
     [deps.Wayland_jll.julia]
     edition = "1.13"
 
+[[deps.XML2_jll]]
+deps = ["Artifacts", "LazyJLLWrappers", "Libdl", "Libiconv_jll", "Zlib_jll"]
+git-tree-sha1 = "2b6474aa6394836121fa58dc6244fd909b695a94"
+registries = "General"
+uuid = "02c8fc9c-b97f-50b9-bbe4-9be30ff0a78a"
+version = "2.15.7"
+
+    [deps.XML2_jll.julia]
+    edition = "1.13"
+
 [[deps.Xorg_libX11_jll]]
 deps = ["Artifacts", "JLLWrappers", "Libdl", "Xorg_libxcb_jll", "Xorg_xtrans_jll"]
 git-tree-sha1 = "e975c358830aa5e4b102417c6a966d2a0bdc1940"
@@ -2388,6 +2415,16 @@ uuid = "c5fb5394-a638-5e4d-96e5-b29de1b5cf10"
 version = "1.6.0+0"
 
     [deps.Xorg_xtrans_jll.julia]
+    edition = "1.13"
+
+[[deps.ZipFile]]
+deps = ["Libdl", "Printf", "Zlib_jll"]
+git-tree-sha1 = "f492b7fe1698e623024e873244f10d89c95c340a"
+registries = "General"
+uuid = "a5390f91-8eb1-5f08-bee0-b1d1ffed6cea"
+version = "0.10.1"
+
+    [deps.ZipFile.julia]
     edition = "1.13"
 
 [[deps.Zlib_jll]]

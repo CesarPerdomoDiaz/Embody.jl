@@ -21,6 +21,9 @@ docs/build/
 # For the tests of the editor's page
 node_modules/
 
+# Local test cases for the Simulink importer
+/simulink/
+
 # Editors and operating systems
 .vscode/
 .idea/
