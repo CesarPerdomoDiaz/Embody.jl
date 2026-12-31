@@ -14,6 +14,7 @@ If you are new to Embody, read the first chapter and build its model. After that
 | [Getting started](guide/gettingStarted.md) | Your first control loop, in the editor and in code |
 | [The editor](guide/editor.md) | Drawing diagrams, variables, signal names, plots and measurements |
 | [Building models](guide/models.md) | Models in code, import from Simulink®, your own calculations, vectors and buses, subsystems, sampled systems |
+| [Packages of blocks](guide/blockPackages.md) | Your own blocks in a package, for several projects or for others |
 | [Running simulations](guide/simulation.md) | Solvers, results, plots, saved states and many runs in parallel |
 | [Analysis and control design](guide/analysis.md) | Trim, linear models, Bode plots, tuning of gains, and a table for MATLAB users |
 | [Real time and links](guide/realTime.md) | Flying a model by keyboard or joystick, FlightGear, ArduPilot and UDP |

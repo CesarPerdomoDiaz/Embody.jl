@@ -227,6 +227,20 @@ try
 finally
     close(session)
 end
+
+# Load a package with blocks while the page is open.
+session = Embody.start_editor()
+try
+    open(`node $(joinpath(@__DIR__, "package.mjs")) $(Embody.editor_url(session))`, "r+") do page
+        readline(page) == "ready" || error("the page did not open")
+        push!(LOAD_PATH, examples)
+        @eval using WaterBlocks
+        println(page, "loaded")
+        print(read(page, String))
+    end
+finally
+    close(session)
+end
 println("The page of the editor works.")
 
 # Import a small Simulink® model whose variables have no values.
