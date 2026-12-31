@@ -45,6 +45,10 @@ mutable struct SimulinkImporter
     tags::Dict{String, Dims}            # sizes of the signals with a global tag
     times::IdDict{Any, Any}             # settings of a block => its `BlockTime`
     unsure::Vector{String}              # blocks that may have a sample time that the file does not show
+    booleans::IdDict{Any, Symbol}       # settings of a `Switch` => whether its middle input is Boolean
+end
+function SimulinkImporter(file, variables, workspace)
+    SimulinkImporter(file, variables, workspace, Dict(), Dict(), IdDict(), [], IdDict())
 end
 
 function look_up(im::SimulinkImporter, name)
@@ -90,7 +94,7 @@ end
 
 # The model and the report, or only the variables in `absent` that have no value, each with a block that uses it.
 function convert_simulink(file::SimulinkFile, file_name, given, workspace)
-    im = SimulinkImporter(file, copy(given), workspace, Dict(), Dict(), IdDict(), [])
+    im = SimulinkImporter(file, copy(given), workspace)
     level, absent = convert_top(im), Dict{String, String}()
     # A block stops at its first variable without a value. So give those any value, to find the others.
     while !isempty(im.absent)
@@ -344,25 +348,39 @@ end
 # ---- One block ----
 
 function convert_block(im, block, sizes, controls, path, own_path)
+    block = library_block(block)
     c = Conversion(im, block, path, own_path, sizes, String[])
     try
         block.inner !== nothing && return convert_subsystem(c)
         haskey(SIMULINK_BLOCKS, block.type) || throw(ArgumentError(unknown_block(block)))
-        isempty(controls) || throw(ArgumentError("it has an input `$(first(first(controls)))`"))
+        triggered = block.type in TRIGGERED_LIBRARY
+        triggered || isempty(controls) || throw(ArgumentError("it has an input `$(first(first(controls)))`"))
         entry = SIMULINK_BLOCKS[block.type](c)
         general_remarks!(c)
         # Building it finds wrong values, and tells the ports.
-        built = build_block(entry, im.variables, im.workspace)
+        built = build_entry(im, entry)
         ports(list) = [string(port.name) => port.size for port in list]
         inputs = ports(inports(built))
+        own_controls = triggered ? [pop!(inputs)] : []       # the last one is the trigger
+        all(control -> last(control) == (), controls) || throw(ArgumentError("its trigger is a vector"))
         block.type in ("Inport", "From") || fits(sizes, last.(inputs)) || throw(ArgumentError(
             "its inputs are $(join(describe_size.(sizes), ", ")), which its counterpart `$(entry["type"])` does not take"))
-        return ConvertedBlock(entry, inputs, [], ports(outports(built)), 1,
+        return ConvertedBlock(entry, inputs, own_controls, ports(outports(built)), 1,
             [ImportNote(path, block.type, :different, remark, own_path) for remark in c.remarks])
     catch err
         err isa Union{ArgumentError, DomainError, InexactError, DimensionMismatch} || rethrow()
         return empty_subsystem(c, controls, message_of(err))
     end
+end
+
+# A subsystem has blocks of its own, so it is built like a model.
+function build_entry(im, entry)
+    entry["type"] == "Subsystem" || return build_block(entry, im.variables, im.workspace)
+    problems = Problem[]
+    level = build_level(Dict("blocks" => [merge(entry, Dict("name" => "block"))]), "", "", im.variables, im.workspace,
+        Place(), problems)
+    isempty(problems) || throw(ArgumentError(first(problems).message))
+    return only(level.blocks)
 end
 
 function fits(given, needed)

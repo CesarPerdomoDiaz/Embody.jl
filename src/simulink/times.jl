@@ -25,7 +25,7 @@ Base.:(==)(a::BlockTime, b::BlockTime) = (a.kind, a.period, a.text, a.shared) ==
 struct SimulinkNode
     block::SimulinkBlock
     path::String
-    rule::Symbol                    # `:pass`, `:split`, `:sampled` or `:any`
+    rule::Symbol                    # `:pass`, `:split`, `:sampled`, `:triggered` or `:any`
     given::Union{Nothing, BlockTime}        # nothing if it is inherited
     atomic::Int                     # number of the atomic subsystem around it, or 0
 end
@@ -33,6 +33,7 @@ end
 mutable struct SimulinkGraph
     nodes::Vector{SimulinkNode}
     inputs::Vector{Vector{Int}}     # the nodes that drive each node
+    ports::Vector{Dict{Int, Int}}   # the same by the number of the input
     tags::Dict{String, Vector{Int}} # the `Goto` blocks that other diagrams can see
     froms::Vector{Tuple{Int, String}}       # `From` blocks without a `Goto` in the same diagram
     extra::Vector{Tuple{String, BlockTime}} # sample times inside of what cannot be converted
@@ -50,8 +51,7 @@ const PASSING_BLOCKS = ("Inport", "Outport", "Mux", "Goto", "From")
 const SPLITTING_BLOCKS = ("Demux", "Selector")
 
 # Library blocks that are not converted yet, but of which the sample time is known: it is inherited.
-is_inheriting_library(source) = startswith(source, "simulink/Logic and Bit Operations/") ||
-                                source == "simulink_extras/Flip Flops/S-R Flip-Flop"
+is_inheriting_library(source) = startswith(source, "simulink/Logic and Bit Operations/")
 
 const FIXED_STEP_SOLVERS = ("ode1", "ode2", "ode3", "ode4", "ode5", "ode8", "ode14x", "ode1be", "FixedStepDiscrete", "FixedStepAuto")
 
@@ -60,13 +60,15 @@ The sample time of each block of the model that the importer converts, by the di
 """
 function work_out_times(im)
     fixed_step = get(im.file.solver, "Solver", get(im.file.solver, "SolverName", "ode45")) in FIXED_STEP_SOLVERS
-    graph = SimulinkGraph([], [], Dict(), [], [], [], [], 0, fixed_step)
+    graph = SimulinkGraph([], [], [], Dict(), [], [], [], [], 0, fixed_step)
     add_diagram!(graph, im, im.file.top, "", Int[], nothing, 0, false)
     for (node, tag) in graph.froms
         append!(graph.inputs[node], get(graph.tags, tag, Int[]))
+        foreach(source -> graph.ports[node][1] = source, get(graph.tags, tag, Int[]))
     end
     times = solve_times(graph, shared_time(graph, im), shared_time(graph, im; alone = true))
     im.unsure = graph.unsure
+    im.booleans = find_booleans(graph)
     return IdDict{Any, BlockTime}(node.block.settings => time
         for (node, time) in zip(graph.nodes, times) if node.rule != :pass)
 end
@@ -84,7 +86,12 @@ function add_diagram!(graph, im, system, path, drivers, forced, atomic, masked)
     function add_node!(block, rule, given)
         push!(graph.nodes, SimulinkNode(block, path * plain_text(block.name), rule, given, atomic))
         push!(graph.inputs, Int[])
+        push!(graph.ports, Dict{Int, Int}())
         return length(graph.nodes)
+    end
+    function connect_nodes!(node, port, source)
+        push!(graph.inputs[node], source)
+        graph.ports[node][port] = source
     end
     for block in blocks
         own_path = path * plain_text(block.name)
@@ -107,7 +114,7 @@ function add_diagram!(graph, im, system, path, drivers, forced, atomic, masked)
         ends[block.id] = entries[block.id] = [node]
         if block.type == "Inport"
             k = port_number(block)
-            isempty(path) || k > length(drivers) || push!(graph.inputs[node], drivers[k])
+            isempty(path) || k > length(drivers) || connect_nodes!(node, 1, drivers[k])
         elseif block.type == "Goto"
             get(block.settings, "TagVisibility", "local") == "local" ? (local_tags[tag_of(block)] = node) :
             push!(get!(graph.tags, tag_of(block), Int[]), node)
@@ -116,7 +123,7 @@ function add_diagram!(graph, im, system, path, drivers, forced, atomic, masked)
     for block in blocks
         block.type == "From" || continue
         node = only(ends[block.id])
-        haskey(local_tags, tag_of(block)) ? push!(graph.inputs[node], local_tags[tag_of(block)]) :
+        haskey(local_tags, tag_of(block)) ? connect_nodes!(node, 1, local_tags[tag_of(block)]) :
         push!(graph.froms, (node, tag_of(block)))
     end
     for wire in system.wires
@@ -126,7 +133,12 @@ function add_diagram!(graph, im, system, path, drivers, forced, atomic, masked)
         sources = ends[from]
         isempty(sources) && continue
         source = length(sources) == 1 ? only(sources) : get(sources, i, nothing)
-        source === nothing || foreach(target -> push!(graph.inputs[target], source), targets)
+        source === nothing && continue
+        for target in targets
+            side == "in" && (graph.ports[target][j] = source)
+            # A block with a trigger runs only when that says so.
+            graph.nodes[target].rule == :triggered && side == "in" || push!(graph.inputs[target], source)
+        end
     end
     outputs = sort(filter(block -> block.type == "Outport", blocks); by = port_number)
     return Int[only(ends[block.id]) for block in outputs]
@@ -168,19 +180,22 @@ function time_rule(graph, im, block, path, masked)
         # It runs at its edges, so mixed with other sample times it counts as continuous.
         return :any, graph.fixed_step ? unknown_time("the sample time of `$path` depends on the solver") : BlockTime(:continuous)
     end
-    library = type == "Reference" ? plain_text(get(block.settings, "SourceBlock", "")) : ""
-    is_pid = library in ("simulink/Continuous/PID Controller", "simulink/Discrete/Discrete PID Controller")
-    if is_pid && startswith(get(block.settings, "TimeDomain", ""), "Continuous")
+    library = library_source(block)
+    known |= haskey(SIMULINK_BLOCKS, library)
+    is_pid = library in PID_LIBRARY
+    is_continuous = is_pid && startswith(get(block.settings, "TimeDomain", SIMULINK_DEFAULTS[library]["TimeDomain"]), "Continuous")
+    if is_continuous
         return :any, BlockTime(:continuous)
     end
     given = given_time(graph, c, "SampleTime", type == "Constant" ? "inf" : "-1", masked)
-    if given === nothing && is_pid && startswith(get(block.settings, "TimeDomain", ""), "Discrete")
+    if given === nothing && is_pid
         return :sampled, nothing
     elseif given === nothing && !known && !is_inheriting_library(library)
         push!(graph.unsure, path)
         given = unknown_time("`$path` is not converted")
     end
     given === nothing || return :any, given
+    library in TRIGGERED_LIBRARY && return :triggered, nothing
     return type in PASSING_BLOCKS && !(type == "Inport" && !occursin('/', path)) ? :pass :
            type in SPLITTING_BLOCKS ? :split : type in SAMPLED_BLOCKS ? :sampled : :any, nothing
 end

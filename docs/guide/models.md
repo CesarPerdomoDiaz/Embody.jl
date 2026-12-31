@@ -87,7 +87,8 @@ Common blocks, their connections, positions and subsystems are converted. Always
 | Continuous and discrete integrators, transfer functions, state space, delays | Converted. An inherited sample time (-1) is worked out as Simulink does |
 | Subsystems, `Goto` and `From`, `Mux`, `Demux`, `Selector`, scopes | Converted |
 | Expressions such as `Kp*[1 2 3]` and `Fcn` formulas | Translated. Functions such as `eye` or `zeros` are not |
-| Library blocks such as PID Controller, masks, enabled and triggered subsystems | Empty subsystem |
+| Library blocks: PID Controller, Compare To Constant, Compare To Zero, S-R Flip-Flop, Sample and Hold | Converted. The last two become subsystems |
+| Other library blocks, masks, enabled and triggered subsystems | Empty subsystem |
 | S-functions, MATLAB Function blocks, Stateflow, Simscape | Empty subsystem |
 | Solver settings | Only the stop time is used |
 | Files in the older `.mdl` format | Save them as `.slx` in Simulink first |

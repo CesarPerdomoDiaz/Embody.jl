@@ -430,9 +430,18 @@ function convert_switch(c)
     data, control = c.sizes[[1, 3]], c.sizes[2]
     control == () || throw(ArgumentError("its middle input is a vector"))
     criteria = text_of(c, "Criteria")
+    criteria == "u2 ~= 0" || need(c, "Criteria", "u2 >= Threshold", "u2 > Threshold")
+    if criteria != "u2 ~= 0"
+        limits = as_signal(value_of(c, "Threshold"))
+        # With these thresholds it passes the first input at 1, and not at 0.
+        is_usual = criteria == "u2 >= Threshold" ? all(x -> 0 < x <= 1, limits) : all(x -> 0 <= x < 1, limits)
+        boolean = get(c.importer.booleans, c.block.settings, :no)
+        boolean == :yes && !is_usual && return each_element(c, "Switch"; threshold = 0.5)
+        boolean == :unknown && !is_usual && push!(c.remarks,
+            "Simulink ignores its threshold if its middle input is Boolean, which the importer cannot tell")
+    end
     criteria == "u2 >= Threshold" && return each_element(c, "Switch"; threshold = setting(c, "Threshold"))
     criteria == "u2 ~= 0" && return formula(c, (a, b, d) -> "$b != 0 ? $a : $d")
-    need(c, "Criteria", "u2 > Threshold")
     threshold = in_formula(c, "Threshold", ["a", "b", "c"])
     return formula(c, (a, b, d) -> "$b > $threshold ? $a : $d")
 end
@@ -465,7 +474,6 @@ function limits_of(c)
 end
 
 function check_integrator(c)
-    need(c, "InitialConditionSource", "internal")
     need(c, "ExternalReset", "none", "rising", "falling", "either")
     need(c, "ShowSaturationPort", "off")
     need(c, "ShowStatePort", "off")
@@ -474,12 +482,15 @@ end
 function convert_integrator(c)
     check_integrator(c)
     get(c.block.settings, "WrapState", "off") == "off" || throw(ArgumentError("its state wraps around"))
-    return entry("Integrator"; x0 = sized_setting(c, "InitialCondition"),
-        reset = text_of(c, "ExternalReset"), limits_of(c)...)
+    from_input = is_set(c, "InitialConditionSource", "external")
+    size = first(c.sizes)
+    return entry("Integrator"; x0 = !from_input ? sized_setting(c, "InitialCondition") : size == () ? 0.0 : plain(zeros(size)),
+        start = from_input ? "input" : nothing, reset = text_of(c, "ExternalReset"), limits_of(c)...)
 end
 
 function convert_discrete_integrator(c)
     check_integrator(c)
+    need(c, "InitialConditionSource", "internal")
     methods = Dict("Integration: Forward Euler" => "forward", "ForwardEuler" => "forward",
         "Integration: Backward Euler" => "backward", "BackwardEuler" => "backward",
         "Integration: Trapezoidal" => "trapezoidal", "Trapezoidal" => "trapezoidal")
@@ -626,7 +637,7 @@ const TIMED_BLOCKS = ("ZeroOrderHold", "UnitDelay", "DiscreteIntegrator", "Discr
 # What is different in every block with these settings.
 function general_remarks!(c)
     settings = c.block.settings
-    if haskey(settings, "SampleTime") && !(c.block.type in TIMED_BLOCKS)
+    if haskey(settings, "SampleTime") && !(c.block.type in TIMED_BLOCKS || c.block.type in PID_LIBRARY)
         time = settings["SampleTime"]
         time in ("-1", "0", "inf", "[0 0]", "[0, 0]") || push!(c.remarks,
             "it runs all the time, not every `$time` seconds; add a ZeroOrderHold if that matters")
@@ -638,6 +649,7 @@ function general_remarks!(c)
         c.block.type == "RateLimiter" && push!(c.remarks,
             "it changes all the time, but every `$(time.text)` seconds in Simulink; add a ZeroOrderHold if that matters")
     end
+    startswith(c.block.type, "simulink/Logic") && return       # these give 0 or 1, whatever the type
     for name in ("OutDataTypeStr", "OutputDataTypeScalingMode")
         type = get(settings, name, "")
         occursin(r"int\d|fixdt|single|half", type) && push!(c.remarks,
