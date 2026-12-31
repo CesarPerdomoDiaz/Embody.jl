@@ -4,7 +4,7 @@ environment_id = "33b00003-9b64-4d13-a48c-3241dd56351c"
 environment_name = "Embody"
 julia_version = "1.14.0-rc2"
 manifest_format = "2.2"
-project_hash = "a8c457ecb489da8d0f672cde452f68a068375613"
+project_hash = "b0b5bbd65d4e7fbcc433b32bee577f848b13e778"
 
 [[deps.ADTypes]]
 git-tree-sha1 = "00374eeeb7065e0d08fbc44a813d41ed109a4ffa"

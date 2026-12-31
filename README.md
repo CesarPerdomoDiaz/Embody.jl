@@ -153,8 +153,8 @@ julia --project=. -e "using Pkg; Pkg.test()"
 The scripts `bin/install` and `bin/run_julia` perform the same steps with tested package versions, for Julia 1.13 and 1.14. They require
 Bash, and their options are described by `--help`.
 
-The tests have an environment of their own in `test/`, which shares the manifest of the package. So a single test file runs without
-the others: `julia --project=test test/test_model.jl`.
+The tests have an environment of their own in `test/`, which shares the manifest of the package. Each test file activates it, so a
+single file also runs in an open Julia session: `include("test/test_model.jl")`. The session then stays in the environment `test/`.
 
 The following conventions apply to the code:
 

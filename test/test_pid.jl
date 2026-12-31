@@ -1,3 +1,8 @@
+using Pkg
+if dirname(Pkg.project().path) != @__DIR__
+    Pkg.activate(@__DIR__)
+end
+
 module TestPID
 
 using Embody, Test

@@ -1,3 +1,8 @@
+using Pkg
+if dirname(Pkg.project().path) != @__DIR__
+    Pkg.activate(@__DIR__)
+end
+
 module ParallelTests
 
 # Many runs at once, with Julia's own `Distributed`: every case must give the same as on its own.

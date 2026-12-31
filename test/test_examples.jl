@@ -1,3 +1,8 @@
+using Pkg
+if dirname(Pkg.project().path) != @__DIR__
+    Pkg.activate(@__DIR__)
+end
+
 module ExampleTests
 
 # Every script in examples/features runs, gives the right answer, and can show its plot.
