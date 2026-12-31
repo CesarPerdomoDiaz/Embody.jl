@@ -88,6 +88,19 @@ end
           [t < pi / 6 ? sin(t) : t < pi / 2 ? 0.5 : sin(t) - 0.5 for t in result.time] atol = 1e-7
 end
 
+@testset "rounding does not carry an integrator past its limit" begin
+    # When the solver goes back to an event elsewhere, a state that is held at 1 can come out one rounding step off.
+    # It then no longer counts as held, and must not go on from there.
+    block, on = Integrator(1.0; upper = 1), falses(3)
+    x, z, u = [nextfloat(1.0)], Float64[], (fill(2.0),)
+    was = [false, true, true]
+    Embody.conditions!(on, block, x, z, u, 0.0)
+    foreach(k -> on[k] == was[k] || Embody.event!(x, block, k, on[k], z, u, 0.0), 1:3)
+    @test x == [1]
+    Embody.conditions!(on, block, x, z, u, 0.0)
+    @test on == was
+end
+
 @testset "integrator reset" begin
     # An integrator that resets itself whenever it passes 1 makes a sawtooth.
     model = build(

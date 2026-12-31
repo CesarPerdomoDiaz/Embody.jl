@@ -1,0 +1,1 @@
+- An `Integrator` that is held at a limit no longer runs past it, unseen, after an event elsewhere in the model. It then left the limit too late

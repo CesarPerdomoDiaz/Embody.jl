@@ -183,6 +183,8 @@ function event!(x, block::Integrator, k::Int, on, z, u, t)
         resets(block, on) && copyto!(x, block.x0)
     elseif on && k % 3 != 0      # land exactly on the limit
         x[(k + 2) ÷ 3] = k % 3 == 1 ? block.lower : block.upper
+    else        # rounding can put a state that is held just past its limit, where it would go on
+        limit_state!(x, block)
     end
     return nothing
 end
