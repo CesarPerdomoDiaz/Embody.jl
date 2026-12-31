@@ -118,6 +118,26 @@ await check("a sum stays round", async () => {
   assert.deepEqual([w, h], [80, 80]);
 });
 
+await check("a formula that does not fit is shown as f(u)", async () => {
+  assert.equal(await textOf("short"), "0.5 * a^2 * b");
+  assert.equal(await textOf("long"), "f(u)");
+  assert.ok((await box("long")).w <= 80);
+  await resize("long", "right bottom", 80, 0);
+  assert.equal(await textOf("long"), "f(u)");                    // still too narrow
+  await resize("long", "right bottom", 120, 0);
+  assert.equal(await textOf("long"), "0.5 * 1.225 * a^2 * 10.18 * b");
+  const inside = await page.evaluate(() => {
+    const block = [...document.querySelectorAll("#canvas g.block")].find(g => g.querySelector(".name").textContent === "long");
+    const text = block.querySelector("text").getBBox(), body = block.querySelector(".body").getBBox();
+    const label = Math.max(...[...block.querySelectorAll(".label")].map(l => l.getBBox()).map(b => b.x + b.width));
+    return text.x >= label && text.x + text.width <= body.x + body.width;
+  });
+  assert.ok(inside);
+  await undo();
+  await undo();
+  assert.equal(await textOf("long"), "f(u)");
+});
+
 await check("a wider block shows more of its text", async () => {
   assert.equal(await textOf("k"), "-K-");
   await resize("k", "right bottom", 100, 40);

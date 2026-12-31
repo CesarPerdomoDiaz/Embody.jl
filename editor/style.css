@@ -121,6 +121,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 18px 0 6px; }
 /* The diagram */
 .block text { font: 12px Arial, Helvetica, sans-serif; fill: #000; text-anchor: middle; dominant-baseline: central; }
 .block .symbol { font-size: 20px; }
+.block .formula { font: italic 16px "Times New Roman", Times, serif; }
 .block .sign { font-size: 13px; }
 .block .name { font-size: 11px; dominant-baseline: hanging; }
 .block .body { fill: #fff; stroke: #000; stroke-width: 1; filter: drop-shadow(1.5px 1.5px 1.5px rgb(0 0 0 / .28)); }

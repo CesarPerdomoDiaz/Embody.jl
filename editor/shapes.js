@@ -39,6 +39,7 @@ const CONTROLS = {
 };
 const SIGNS = { Sum: "signs", Product: "operations" };
 const SHOWN_FUNCTION = { exp: "eᵘ", log: "ln", log10: "log₁₀", square: "u²", reciprocal: "1/u" };
+const LONG_FORMULA = "f(u)";      // shown instead of a formula that does not fit
 const SHOWN_KEY = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" };
 const SHOWN_OPERATOR = { "==": "=", "!=": "≠", "<=": "≤", ">=": "≥" };
 const SHOWN_SIGN = { "-": "−", "*": "×", "/": "÷" };
@@ -143,7 +144,11 @@ function form(block, { inputs, outputs }, room = 0) {
     }
     case "BusCreator": return labelled([], true, false);
     case "BusSelector": return labelled([], false, true);
-    case "Formula": return labelled([shorten(value(block, "expression"), 26)], inputs.length > 1, false);
+    case "Formula": {
+      // A long formula is only shown in a block made wide enough for it. The smallest block has room for 6 characters.
+      const text = value(block, "expression");
+      return labelled([text.length <= Math.max(26, 6 + room) ? text : LONG_FORMULA], inputs.length > 1, false);
+    }
     case "JuliaFunction": return labelled([shorten(value(block, "function"), 20)], true, true);
     case "Lookup2D": return labelled([], true, false);
     case "Trigonometry": return labelled([value(block, "function")], inputs.length > 1, false);
@@ -286,7 +291,7 @@ function symbol(block, shape, inputSpots, flipped) {
       svg("path", { class: "line", d: `M${cx - width / 2} ${cy}h${width}` }));
   }
   rows.forEach((row, k) => parts.push(svg("text", { x: cx, y: cy + (k - (rows.length - 1) / 2) * 16 }, row)));
-  if (texts[0]) parts.push(svg("text", { x: cx, y: cy, class: "Σ×=≠<≤>≥".includes(texts[0]) ? "symbol" : null }, texts[0]));
+  if (texts[0]) parts.push(svg("text", { x: cx, y: cy, class: texts[0] === LONG_FORMULA ? "formula" : "Σ×=≠<≤>≥".includes(texts[0]) ? "symbol" : null }, texts[0]));
   if (shape.table) parts.push(...displayTable(block, shape));
   if (shape.control) parts.push(svg("path", { class: "line", transform: `translate(${w / 2} 9)`, d: CONTROLS[block.runs] ?? "" }));
   // Folded corners show that the contents are in another file.
