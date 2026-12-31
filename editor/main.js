@@ -126,6 +126,8 @@ function drawLibrary() {
   )), types.length === 0 ? html("p", {}, "No blocks match.") : "");
 }
 
+app.onLibrary = drawLibrary;
+
 // ---- Running ----
 
 async function run(goOn = false) {

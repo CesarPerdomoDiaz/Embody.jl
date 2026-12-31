@@ -89,13 +89,15 @@ save_model("ramp.toml", model)          # a readable text file, suited to versio
 
 ## Extending the library
 
-The block library can be extended in four ways:
+The block library can be extended in five ways:
 
 - **Mathematical expressions.** A `Formula` block evaluates a single expression, such as `0.5 * rho * V^2 * S`.
 - **Julia functions.** A `JuliaFunction` block calls a function written in Julia, for longer calculations.
 - **Reusable models.** A model saved as a file can be used in other models through a `ModelReference` block.
 - **New block types.** Blocks with their own states can be defined in Julia, as shown in
   [15_new_block.jl](examples/features/15_new_block.jl).
+- **Packages of blocks.** Blocks can be shared as a Julia package, as described in the
+  [guide](docs/guide/blockPackages.md).
 
 ## Block library
 

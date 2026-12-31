@@ -20,6 +20,7 @@ export const app = {
   drawing: 0,               // the number of its latest version that this page has
   behind: false,            // whether that model could not follow the latest change here
   onChange: () => {},       // redraw everything
+  onLibrary: () => {},      // redraw the block library
 };
 
 // Ask Julia something about the model.
@@ -225,7 +226,11 @@ export const check = () => inTurn(checkNow);
 async function checkNow() {
   const number = checkNumber;
   try {
-    const answer = await ask("check", app.linked ? { drawing: app.drawing } : {});
+    const answer = await ask("check", { block_types: app.library.size, ...(app.linked ? { drawing: app.drawing } : {}) });
+    if (answer.library) {                   // a package with blocks was loaded in Julia
+      for (const type of answer.library) app.library.set(type.name, type);
+      app.onLibrary();
+    }
     if (answer.document) { if (app.linked) adopt(answer); return; }
     if (app.linked && answer.drawing) { app.drawing = answer.drawing; app.behind = answer.behind; }
     if (number !== checkNumber) return;     // the model has changed since
