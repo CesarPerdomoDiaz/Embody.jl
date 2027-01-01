@@ -72,8 +72,8 @@ save_model("winch.toml", model)
 The values are stored in the model as its variables, so it does not follow later changes at the prompt.
 
 A block without a counterpart becomes an empty subsystem with the same ports. Fill it in the
-editor, or in Julia code, before you simulate the model. Not supported are Stateflow, S-functions, Simscape,
-and files in the older `.mdl` format.
+editor, or in Julia code, before you simulate the model. Not supported are S-functions, Simscape,
+and files in the older `.mdl` format. Stateflow charts are converted if they are simple.
 
 MATLAB functions are converted if they have only simple assignments that work on each element, such as
 `y = 2*u` or `y(isnan(y)) = 0`. Those in files of their own must be in the folder of the model. For any other
@@ -365,7 +365,7 @@ function convert_block(im, block, sizes, controls, path, own_path)
     try
         block.inner !== nothing && !haskey(SIMULINK_BLOCKS, block.type) && return convert_subsystem(c)
         haskey(SIMULINK_BLOCKS, block.type) || throw(ArgumentError(unknown_block(block)))
-        triggered = block.type in TRIGGERED_LIBRARY
+        triggered = block.type in TRIGGERED_LIBRARY || has_trigger(block)
         triggered || isempty(controls) || throw(ArgumentError("it has an input `$(first(first(controls)))`"))
         entry = SIMULINK_BLOCKS[block.type](c)
         general_remarks!(c, entry)
@@ -374,7 +374,8 @@ function convert_block(im, block, sizes, controls, path, own_path)
         ports(list) = [string(port.name) => port.size for port in list]
         inputs = ports(inports(built))
         own_controls = triggered ? [pop!(inputs)] : []       # the last one is the trigger
-        all(control -> last(control) == (), controls) || throw(ArgumentError("its trigger is a vector"))
+        all(((_, size),) -> size == last(only(own_controls)), controls) || throw(ArgumentError(
+            "its trigger is a $(describe_size(last(only(controls)))), which its counterpart does not take"))
         block.type in ("Inport", "From") || fits(sizes, last.(inputs)) || throw(ArgumentError(
             "its inputs are $(join(describe_size.(sizes), ", ")), which its counterpart `$(entry["type"])` does not take"))
         return ConvertedBlock(entry, inputs, own_controls, ports(outports(built)), 1,
@@ -409,8 +410,7 @@ end
 function convert_subsystem(c)
     block = c.block
     kind = get(block.settings, "SFBlockType", "NONE")
-    kind == "NONE" || throw(ArgumentError(kind == "Chart" ? "Stateflow charts are not supported" :
-                                          "`$kind` blocks are not supported"))
+    kind == "NONE" || throw(ArgumentError("`$kind` blocks are not supported"))
     special = findfirst(inside -> inside.type in CONDITIONAL_PORTS, block.inner.blocks)
     special === nothing || throw(ArgumentError(
         "subsystems with a `$(block.inner.blocks[special].type)` are not supported yet"))

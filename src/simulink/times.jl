@@ -137,7 +137,7 @@ function add_diagram!(graph, im, system, path, drivers, forced, atomic, masked)
         for target in targets
             side == "in" && (graph.ports[target][j] = source)
             # A block with a trigger runs only when that says so.
-            graph.nodes[target].rule == :triggered && side == "in" || push!(graph.inputs[target], source)
+            (graph.nodes[target].rule == :triggered || has_trigger(library_block(graph.nodes[target].block))) && side == "in" || push!(graph.inputs[target], source)
         end
     end
     outputs = sort(filter(block -> block.type == "Outport", blocks); by = port_number)
@@ -170,6 +170,14 @@ function time_rule(graph, im, block, path, masked)
         given = system_time(graph, im, block, path, masked)
         # MATLAB code runs when its inputs change, unless it has a sample time.
         get(block.settings, "SFBlockType", "NONE") == "MATLAB Function" && return :any, given
+        if get(block.settings, "SFBlockType", "NONE") == "Chart"
+            chart = get(im.file.charts, path, nothing)
+            chart === nothing && return :any, unknown_time("`$path` is not in the file")
+            get(chart.settings, "updateMethod", "") == "DISCRETE" || return :sampled, given
+            settings = Dict("SampleTime" => get(chart.settings, "sampleTime", "-1"))
+            own = SimulinkBlock(CHART, block.name, block.id, settings, block.ports, nothing, false)
+            return :sampled, given_time(graph, Conversion(im, own, path, path, Dims[], String[]), "SampleTime", "-1", masked)
+        end
         return :any, something(given, unknown_time("`$path` is not converted"))
     end
     c = Conversion(im, block, path, path, Dims[], String[])

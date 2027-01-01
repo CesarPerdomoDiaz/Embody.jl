@@ -92,7 +92,8 @@ Common blocks, their connections, positions and subsystems are converted. Always
 | Manual Switch | A subsystem. Its constant `position` is 1 for the first input, and 0 for the second |
 | Simulation Pace | A constant 0. Tick **Real time** in the editor instead |
 | Other library blocks, masks, enabled and triggered subsystems | Empty subsystem |
-| S-functions, Stateflow, Simscape | Empty subsystem |
+| Simple Stateflow charts | A subsystem, see [below](#state-charts) |
+| S-functions, other Stateflow charts, Simscape | Empty subsystem |
 | Solver settings | Only the stop time is used |
 | Files in the older `.mdl` format | Save them as `.slx` in Simulink first |
 
@@ -139,6 +140,24 @@ times for each step, so a function that sends or writes something does so more o
 
 A browser does not tell the editor where an `.slx` file is. The editor looks for it in the current folder of Julia and the folders
 inside it, and beside the model that it opened first. If it is not there, `cd` to its folder, or use `import_simulink`.
+
+### State charts
+
+A Stateflow chart is converted if it is simple:
+
+- Its states are side by side, or inside of parallel states, but not nested any deeper.
+- Its arrows have an input event, a condition, or both, such as `start[speed > 2]`.
+- Its outputs are set by assignments. A state can set constants when it is entered: `entry: y = 2`. A parallel state without states
+  inside can set values all the time: `during: y = in(cycling.reel_out)*2`.
+
+It becomes a subsystem that remembers the number of the active state in a `UnitDelay`, and has a `Formula` with the name of each event
+that gives the next state. The numbers follow the order of the states in the file. The chart runs at its sample time. If its events
+come from continuous signals, Simulink runs it at each step of the solver, but here it gets a fixed period, which the report tells.
+
+Junctions, actions on arrows, local variables, timers such as `after(3, sec)`, and functions are not supported. The report then says
+what is in the way.
+
+### Sample times
 
 A block with an inherited sample time gets the one of its input signals, or of the blocks that use its output. Behind a continuous
 signal, it depends on the solver settings and on all other sample times of the model. The report then tells the value; set it in
