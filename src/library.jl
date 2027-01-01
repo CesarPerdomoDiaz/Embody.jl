@@ -38,7 +38,7 @@ struct Setting
 end
 
 struct BlockType
-    name::String
+    name::String        # as in model files: `Gain`, or `WaterBlocks.Tank` for a block of a package
     type::Type
     category::String
     summary::String
@@ -64,7 +64,8 @@ Make a type of block available to model files and the editor.
 
 `settings` lists its [`Setting`](@ref)s. `build` creates a block from their
 values, and `values` does the reverse, returning a tuple in the same order.
-A package that defines blocks should call this from its `__init__` function.
+A package that defines blocks should call this from its `__init__` function. Model files then name the block with
+its package, such as `WaterBlocks.Tank`. To use another name than that of the type, give a `name`, without the package.
 
 ```julia
 register_block!(Gain; category = "Maths", summary = "Multiplies by a constant",
@@ -75,15 +76,33 @@ register_block!(Gain; category = "Maths", summary = "Multiplies by a constant",
 function register_block!(
         type::Type{<:AbstractBlock}; category, summary, settings = Setting[],
         build, values, name = string(nameof(type)))
-    k = findfirst(t -> t.name == name, LIBRARY)
-    if k !== nothing
-        other = LIBRARY[k].package
-        throw(ArgumentError("a block type named `$name` is already registered" *
-                            (other === nothing ? "" : ", by the package `$other`")))
-    end
+    occursin('.', name) && throw(ArgumentError("the name of a block type cannot have a dot, as in `$name`"))
     package = home_package(type)
-    push!(LIBRARY, BlockType(name, type, category, summary, settings, build, values, package))
+    fullName = package === nothing ? name : "$package.$name"
+    any(t -> t.name == fullName, LIBRARY) &&
+        throw(ArgumentError("a block type named `$fullName` is already registered"))
+    push!(LIBRARY, BlockType(fullName, type, category, summary, settings, build, values, package))
     return nothing
+end
+
+short_name(type::BlockType) = String(last(split(type.name, '.')))
+
+# The short name of a block of a package, if no other block has it. Files had these names before types named their package.
+function old_name(type::BlockType)
+    name = short_name(type)
+    return type.package !== nothing && count(t -> short_name(t) == name, LIBRARY) == 1 ? name : nothing
+end
+
+# Give the blocks of a document that have such a name the full one.
+function complete_types!(doc, names = Dict(old_name(type) => type.name for type in LIBRARY))
+    blocks = get(doc, "blocks", nothing)
+    for entry in (blocks isa AbstractVector ? blocks : ())
+        entry isa Table || continue
+        type = get(entry, "type", nothing)
+        type isa AbstractString && haskey(names, type) && (entry["type"] = names[type])
+        complete_types!(entry, names)
+    end
+    return doc
 end
 
 # The name of the package that a type of block comes from.
@@ -102,8 +121,24 @@ end
 
 function find_block_type(name)
     k = findfirst(t -> t.name == name, LIBRARY)
-    k === nothing && throw(ArgumentError("unknown block type `$name`"))
-    return LIBRARY[k]
+    k === nothing || return LIBRARY[k]
+    same = filter(t -> short_name(t) == name, LIBRARY)
+    length(same) == 1 && return only(same)
+    isempty(same) || throw(ArgumentError("more than one package has a block `$name`; the model file must say which: " *
+                                         join(("`$(type.name)`" for type in same), " or ")))
+    throw(ArgumentError("unknown block type `$name`" * missing_package(name)))
+end
+
+# What to do about a type whose package is not there.
+function missing_package(name)
+    occursin('.', name) || return ""
+    package = first(split(name, '.'))
+    list = describe_packages().packages
+    k = findfirst(entry -> entry.name == package, list)
+    k === nothing && return ": this Julia project has no package `$package` that uses Embody"
+    list[k].state == "loaded" && return ": the package `$package` has no such block"
+    list[k].state == "failed" && return ": the package `$package` could not be loaded; Packages in the editor says why"
+    return ": its package is not loaded; load it with Packages in the editor, or with `using $package`"
 end
 
 function find_block_type(block::Subsystem)

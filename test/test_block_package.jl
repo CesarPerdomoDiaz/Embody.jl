@@ -47,12 +47,29 @@ try
     @testset "its blocks work in an editor that was open before" begin
         status, answer = ask(known)
         @test status == 200 && isempty(messages(answer))
-        @test issubset(["Tank", "Valve"], types(answer))
+        @test issubset(["WaterBlocks.Tank", "WaterBlocks.Valve"], types(answer))
         @test !haskey(ask(length(LIBRARY))[2], "library")       # only when there is something new
         status, answer = call(session, "start")                 # the page is loaded again
-        @test status == 200 && issubset(["Tank", "Valve"], types(answer))
+        @test status == 200 && issubset(["WaterBlocks.Tank", "WaterBlocks.Valve"], types(answer))
         status, answer = call(session, "simulate", model)
         @test status == 200 && !haskey(answer, "problems")
+    end
+
+    @testset "a file without the name of the package" begin
+        path = joinpath(mktempdir(), "old.toml")
+        write(path, """
+            format_version = 1
+            name = "t"
+            [variables]
+            start = 2.0
+            [[blocks]]
+            name = "tank"
+            type = "Tank"
+            level = { param = "start" }
+            """)
+        save_model(path, load_model(path))
+        text = read(path, String)
+        @test occursin("type = \"WaterBlocks.Tank\"", text) && occursin("level = { param = \"start\" }", text)
     end
 finally
     close(session)

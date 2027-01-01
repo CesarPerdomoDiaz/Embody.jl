@@ -46,8 +46,11 @@ The Package explorer (`src/packages.jl`, `editor/packages.js`) lists the package
 - Each entry of the library knows its package, found from the module of the block when it is registered.
 - Hiding the blocks of a package only filters the library. The choice is in a cookie, because every editor has a port of its
   own, and the other stores of a browser are separate for each port.
-- A model file has only the type of a block, not its package. So two packages cannot have blocks of the same name, and an unknown
-  type cannot say which package it needs.
+- **The name of a type has its package**, such as `WaterBlocks.Tank`, in files, in the library and on the page. `register_block!` adds it.
+  Blocks of Embody and those registered at the prompt have no package, so a name without a dot is theirs. The page leaves the package out
+  when it shows a name.
+- A name without the package, from an older file, is completed if exactly one loaded package has such a block: when a file is read, and on the page
+  when the package arrives later. Then another package can bring the same name without changing the meaning of an open model.
 
 ## Arranging a diagram
 

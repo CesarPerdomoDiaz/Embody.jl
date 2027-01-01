@@ -80,6 +80,9 @@ export function problemsHere() {
 
 export const findBlock = name => app.doc.blocks.find(b => b.name === name);
 export const typeOf = block => app.library.get(block.type);
+// A type from a package is named with it, such as "WaterBlocks.Tank". The page shows the short name.
+export const shortName = type => type.split(".").at(-1);
+export const origin = type => type?.package ? ` From the package ${type.package}.` : "";
 export const place = name => app.doc.layout[name] ??= { x: 0, y: 0 };
 export function portsOf(block) {
   if (isSubsystem(block)) {
@@ -224,7 +227,19 @@ function inTurn(action) {
 export function showLibrary(types) {
   app.library.clear();                      // blocks can also go, if their package failed to load
   for (const type of types) app.library.set(type.name, type);
+  completeTypes(new Map(types.filter(type => type.old_name).map(type => [type.old_name, type.name])));
   app.onLibrary();
+}
+
+// A model opened before its package was loaded can have types without the package, from older files. They get the full name now, also in
+// the history, because another package can bring a block of the same name later.
+function completeTypes(names) {
+  if (names.size === 0) return;
+  const complete = root => { for (const { block } of allBlocks(root)) block.type = names.get(block.type) ?? block.type; return root; };
+  const completeText = text => text && JSON.stringify(complete(JSON.parse(text)));
+  complete(app.root);
+  for (const entry of [...past, ...future]) entry.text = completeText(entry.text);
+  saved = completeText(saved);
 }
 
 // Also called when only the Julia workspace may have changed.
@@ -321,7 +336,7 @@ function firstTag(type) {
 
 // `also(doc, name)` can change more in the same step.
 export function addBlock(type, x, y, also) {
-  const name = freeName({ Inport: "in1", Outport: "out1" }[type] ?? type.replace(/(?<=[a-z])(?=[A-Z])/g, "_").toLowerCase());
+  const name = freeName({ Inport: "in1", Outport: "out1" }[type] ?? shortName(type).replace(/(?<=[a-z])(?=[A-Z])/g, "_").toLowerCase());
   app.selection = new Set([name]);
   app.wire = null;
   const tag = type === "Goto" || type === "From" ? { tag: firstTag(type) } : {};

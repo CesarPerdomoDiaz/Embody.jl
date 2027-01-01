@@ -102,7 +102,7 @@ function parse_document(text::AbstractString)
     version <= FORMAT_VERSION || throw(ArgumentError(
         "this model uses file format $version, but this version of Embody only reads up to " *
         "$FORMAT_VERSION; a newer version is needed"))
-    return doc
+    return complete_types!(doc)
 end
 
 # ---- Document to model ----
