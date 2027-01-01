@@ -2,7 +2,7 @@
 import { byId, control, html } from "./dom.js";
 import { allBlocks, app, changeSettings, edit, enter, findBlock, fullName, isReference, isSubsystem, isUsed, nameSignal, place, problemWithName, rename, renameInFormulas, setBends, signalName, typeOf, usedFromWorkspace, usesOfVariables } from "./model.js";
 import { POINT_TYPES, pointChoice, setPoint } from "./points.js";
-import { formatValue, NAME, parseValue, placeholder } from "./values.js";
+import { canBeLong, formatValue, NAME, parseValue, placeholder } from "./values.js";
 
 const panel = byId("inspector");
 let shown = "";
@@ -25,9 +25,9 @@ export function drawInspector() {
 
 // A text box that applies its value on Enter or when left, and says so while one is waiting. Not at every key:
 // a sign deleted for a moment would take the wire of that input along. `apply` throws to refuse a value.
-function textBox(key, value, apply, { options, ...attributes } = {}) {
+function textBox(key, value, apply, { options, tall, ...attributes } = {}) {
   const complaint = html("small", { class: "complaint", role: "alert" });
-  const input = control(value, options, { "data-key": key, spellcheck: "false", autocomplete: "off", ...attributes });
+  const input = control(value, options, { "data-key": key, spellcheck: "false", autocomplete: "off", ...attributes }, tall);
   const waiting = html("small", { class: "waiting", role: "status" });
   const finish = () => {
     waiting.textContent = "";
@@ -78,7 +78,7 @@ function blockPanel(block, messages) {
       + "current folder. To use the folder of the model, open it at the Julia prompt with open_editor(\"path/to/model.toml\")."),
     ...(type?.settings ?? []).filter(s => isUsed(s, type.settings, other => block[other.name] ?? other.default)).map(s => field(s.label, s.help, textBox("set-" + s.name, formatValue(block[s.name] ?? s.default, s.kind),
       text => { changeSettings(block.name, { [s.name]: parseValue(text, s.kind) }); },
-      { options: s.options, placeholder: placeholder(s) }))),
+      { options: s.options, tall: canBeLong(s), placeholder: placeholder(s) }))),
     hasSize(block) && html("button", { onclick: () => edit(() => { delete place(block.name).width; delete place(block.name).height; }),
       title: "Forget the size this block was dragged to" }, "Automatic size"),
   ].filter(Boolean);

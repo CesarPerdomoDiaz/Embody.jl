@@ -93,4 +93,85 @@ await check("and so does the dialog, which keeps the value", async () => {
   await page.locator("#dialog button.primary").click();
   await page.locator('[data-key="set-ripple"]').waitFor();
 });
+
+const LONG = "0.1615 / 6.2 * u - 0.0208 * u - 3.178 * sign(u) + 0.1615 / 6.2 * u^2";
+const whole = locator => locator.evaluate(async node => {
+  for (let k = 0; k < 3; k++) await new Promise(requestAnimationFrame);       // some browsers need a moment for it
+  return node.scrollHeight <= node.clientHeight && node.scrollWidth <= node.clientWidth;
+});
+const formula = page.locator('[data-key="set-expression"]'), height = async locator => (await locator.boundingBox()).height;
+const expression = () => page.evaluate(async () => { const { app, findBlock } = await import("./model.js"); return findBlock([...app.selection][0]).expression; });
+
+// Julia checks a new value first.
+async function haveExpression(wanted) {
+  for (let tries = 0; tries < 100 && await expression() !== wanted; tries++) await page.waitForTimeout(50);
+  assert.equal(await expression(), wanted);
+}
+
+await check("a long formula is shown on several lines", async () => {
+  await page.locator('.library-item[title^="Computes a formula"]').click();
+  await formula.waitFor();
+  const before = await height(formula);
+  await formula.fill(LONG);
+  assert.ok(await height(formula) > before + 10);
+  assert.ok(await whole(formula));
+  await formula.press("Enter");
+  await haveExpression(LONG);
+  assert.equal(await formula.inputValue(), LONG);        // no new line
+  assert.ok(await whole(formula));
+});
+
+await check("keys typed in a formula do not change the diagram", async () => {
+  await formula.click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(" f/?");
+  await page.keyboard.press("Backspace");
+  assert.equal(await formula.inputValue(), LONG + " f/");
+  await page.keyboard.press("Escape");
+  assert.equal(await formula.inputValue(), LONG);
+  assert.equal(await expression(), LONG);
+});
+
+await check("lines of a pasted formula are joined", async () => {
+  await formula.fill("u +\n1");
+  assert.equal(await formula.inputValue(), "u + 1");
+  await formula.press("Escape");
+});
+
+await check("the dialog shows the whole formula too, and Enter closes it", async () => {
+  await page.evaluate(async () => {
+    const [{ openDialog }, { app, findBlock }] = await Promise.all([import("./dialog.js"), import("./model.js")]);
+    openDialog(findBlock([...app.selection][0]));
+  });
+  const box = page.locator("#dialog-expression");
+  assert.ok(await whole(box));
+  await box.fill(LONG + " + 1");
+  await box.press("Enter");
+  await page.locator("dialog[open]").waitFor({ state: "detached" });
+  await haveExpression(LONG + " + 1");
+});
+
+await check("the left edge of the panel changes its width", async () => {
+  const panel = page.locator("#inspector"), edge = page.locator("#inspector-edge"), width = async () => (await panel.boundingBox()).width;
+  const usual = await width(), tall = await height(formula);
+  const { x, y, width: thickness } = await edge.boundingBox();
+  await page.mouse.move(x + thickness / 2, y + 300);
+  await page.mouse.down();
+  await page.mouse.move(x - 100, y + 300);
+  await page.mouse.move(x + thickness / 2 - 250, y + 300);
+  await page.mouse.up();
+  await page.mouse.move(x - 400, y + 300);
+  assert.equal(await width(), usual + 250);
+  assert.ok(await whole(formula));
+  assert.ok(await height(formula) < tall);
+  if (process.env.PICTURE_PANEL) await page.screenshot({ path: process.env.PICTURE_PANEL });
+  await edge.press("ArrowRight");
+  assert.equal(await width(), usual + 230);
+  await page.locator("#toggle-inspector").click();
+  assert.equal(await edge.isVisible(), false);
+  await page.locator("#toggle-inspector").click();
+  assert.equal(await width(), usual + 230);
+  await edge.dblclick();
+  assert.equal(await width(), usual);
+});
 await browser.close();

@@ -81,3 +81,6 @@ export function formatValue(value, kind) {
   if (typeof value === "object") return value.param ?? value.expr ?? "?";
   return String(value);
 }
+
+// Formulas, matrices and lists of variables can need several lines.
+export const canBeLong = setting => ["number", "variables"].includes(setting.kind) || setting.name === "expression";

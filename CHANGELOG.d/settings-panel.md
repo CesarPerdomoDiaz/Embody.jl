@@ -1,0 +1,2 @@
+- In the editor, the settings show the whole of a long formula, matrix or list of variables, on several lines
+- In the editor, the width of the panel on the right can be changed by dragging its left edge
