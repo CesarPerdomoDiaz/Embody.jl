@@ -479,7 +479,7 @@ byId("search").addEventListener("input", drawLibrary);
 document.addEventListener("keydown", event => {
   if (byId("dialog").open || plotsOnly) return;
   if (event.target.closest(".scope-window") && !(event.ctrlKey || event.metaKey)) return;
-  const typing = event.target.matches("input, select"), key = event.key.toLowerCase();
+  const typing = event.target.matches("input, select, textarea"), key = event.key.toLowerCase();
   const does = action => { event.preventDefault(); action(); };
   if (event.ctrlKey || event.metaKey) {
     if (key === "s") return does(event.shiftKey ? actions["save-as"] : actions.save);
@@ -521,6 +521,26 @@ for (const button of document.querySelectorAll(".fold")) {
     if (event.detail) byId("canvas").focus();     // after a click, Space fits the model rather than press this again
   });
 }
+
+// Drag the left edge of the panel with the settings to change its width.
+const edge = byId("inspector-edge"), side = byId("inspector");
+function setSideWidth(width) {
+  side.style.width = width ? `${Math.round(Math.max(200, Math.min(width, innerWidth * .6)))}px` : "";
+  localStorage.setItem("inspector-width", parseInt(side.style.width) || "");
+}
+setSideWidth(Number(localStorage.getItem("inspector-width")));
+edge.addEventListener("pointerdown", event => {
+  if (event.button !== 0) return;
+  const right = event.clientX + side.offsetWidth, move = e => setSideWidth(right - e.clientX);
+  edge.setPointerCapture(event.pointerId);
+  edge.addEventListener("pointermove", move);
+  edge.addEventListener("lostpointercapture", () => edge.removeEventListener("pointermove", move), { once: true });
+});
+edge.addEventListener("dblclick", () => setSideWidth(0));
+edge.addEventListener("keydown", event => {
+  const change = { ArrowLeft: 20, ArrowRight: -20 }[event.key];
+  if (change) { event.preventDefault(); event.stopPropagation(); setSideWidth(side.offsetWidth + change); }
+});
 
 window.addEventListener("beforeunload", event => { if (!plotsOnly && wouldLose()) event.preventDefault(); });
 window.addEventListener("pagehide", sayGoodbye);

@@ -80,11 +80,14 @@ blocks = [
     ("x", 560, 60, "Integrator", ""), ("m", 720, 60, "Mux", "inputs = 3"),
     ("view", 860, 60, "Scope", "size = [3]"), ("tag", 220, 420, "Goto", "tag = \"time\""),
     ("tf", 340, 260, "TransferFunction", "num = [1.0]\nden = [1.0, 2.0, 3.0]"),
-    ("choice", 560, 260, "Switch", "")]
+    ("choice", 560, 260, "Switch", ""),
+    ("long", 860, 260, "Formula", "expression = \"0.5 * 1.225 * a^2 * 10.18 * b\"\ninputs = \"a, b\""),
+    ("short", 860, 420, "Formula", "expression = \"0.5 * a^2 * b\"\ninputs = \"a, b\"")]
 wires = ["s.out" => "e.in1", "x.out" => "e.in2",
     "e.out" => "k.in", "k.out" => "x.in", "x.out" => "m.in1",
     "sine.out" => "m.in2", "clock.out" => "m.in3", "m.out" => "view.in", "clock.out" => "tag.in",
-    "sine.out" => "tf.in", "tf.out" => "choice.in1", "s.out" => "choice.control", "clock.out" => "choice.in2"]
+    "sine.out" => "tf.in", "tf.out" => "choice.in1", "s.out" => "choice.control", "clock.out" => "choice.in2",
+    "s.out" => "long.a", "clock.out" => "long.b", "s.out" => "short.a", "clock.out" => "short.b"]
 path = joinpath(mktempdir(), "sizes.toml")
 open(path, "w") do io
     println(io, "format_version = 1\nname = \"sizes\"")

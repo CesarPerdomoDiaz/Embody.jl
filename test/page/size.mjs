@@ -112,10 +112,44 @@ await check("ports spread, stay on the grid, and keep their wires", async () => 
   for (const p of spots) assert.ok(ends.includes(`${p.x} ${p.y}`), JSON.stringify([p, ends]));
 });
 
+await check("the bar of a mux is thin, and its output has no gap", async () => {
+  const spots = await page.evaluate(() => {
+    const block = [...document.querySelectorAll("#canvas g.block")].find(g => g.querySelector(".name").textContent === "m");
+    const bar = block.querySelector(".body.bar").getBBox(), line = block.querySelector("path.stem").getBBox();
+    return { thick: bar.width, end: bar.x + bar.width, from: line.x, to: line.x + line.width };
+  });
+  await undo();                     // the usual size again
+  const thick = await page.evaluate(() => [...document.querySelectorAll("#canvas g.block")]
+    .find(g => g.querySelector(".name").textContent === "m").querySelector(".body.bar").getBBox().width);
+  assert.equal(thick, 5);
+  await page.locator("#redo").click();
+  assert.deepEqual([spots.end, spots.to], [spots.from, (await box("m")).w]);
+});
+
 await check("a sum stays round", async () => {
   await resize("e", "right bottom", 40, 0);
   const { w, h } = await box("e");
   assert.deepEqual([w, h], [80, 80]);
+});
+
+await check("a formula that does not fit is shown as f(u)", async () => {
+  assert.equal(await textOf("short"), "0.5 * a^2 * b");
+  assert.equal(await textOf("long"), "f(u)");
+  assert.ok((await box("long")).w <= 80);
+  await resize("long", "right bottom", 80, 0);
+  assert.equal(await textOf("long"), "f(u)");                    // still too narrow
+  await resize("long", "right bottom", 120, 0);
+  assert.equal(await textOf("long"), "0.5 * 1.225 * a^2 * 10.18 * b");
+  const inside = await page.evaluate(() => {
+    const block = [...document.querySelectorAll("#canvas g.block")].find(g => g.querySelector(".name").textContent === "long");
+    const text = block.querySelector("text").getBBox(), body = block.querySelector(".body").getBBox();
+    const label = Math.max(...[...block.querySelectorAll(".label")].map(l => l.getBBox()).map(b => b.x + b.width));
+    return text.x >= label && text.x + text.width <= body.x + body.width;
+  });
+  assert.ok(inside);
+  await undo();
+  await undo();
+  assert.equal(await textOf("long"), "f(u)");
 });
 
 await check("a wider block shows more of its text", async () => {
