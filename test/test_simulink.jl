@@ -127,6 +127,136 @@ end
     @test compared == 49
 end
 
+# The largest difference at each output of a model from the results of Simulink.
+function differences(model, out, heads, data)
+    return map(filter(k -> model.blocks[k] isa Outport, eachindex(model.blocks))) do k
+        signal = Embody.output_name(model, model.sources[(k, 1)])
+        columns = findall(startswith(model.names[k] * "["), heads)
+        found = values_at(out, signal, data[:, 1])
+        return signal => size(found, 2) == length(columns) ? maximum(abs, found - data[:, columns]) : Inf
+    end
+end
+
+@testset "MATLAB functions give the same results as Simulink, from $file" for file in ("functions.slx", "functions_r2014b.slx")
+    model, report = import_simulink(joinpath(FOLDER, file), nothing)
+    @test isempty(report.notes)
+    out = simulate(model; stop = 5, maxstep = 0.001)
+    found = differences(model, out, read_reference("functions.csv")...)
+    @test length(found) == 15
+    for (signal, difference) in found
+        difference < 2e-3 || @info "different from Simulink" signal difference
+        @test difference < 2e-3
+    end
+end
+
+@testset "code of MATLAB functions" begin
+    formula(code, sizes...) = Embody.function_formula(code, collect(Embody.Dims, sizes))["expression"]
+    body(text, sizes...) = formula("function y = f(u)\n$text", sizes...)
+    @test body("y = u;", (2,)) == "u[1]; u[2]" && body("y = 1;", (9,)) == "1"
+    @test body("y = u;\ny(isnan(y)) = 0;", ()) == "u != u ? 0 : u"
+    @test body("y = 2*u/3 + u.^2;", (2,)) == "2 * u[1] / 3 + u[1]^2; 2 * u[2] / 3 + u[2]^2"
+    @test body("m = isinf(u); y = u; y(m | u == 3) = u(2);", (2,)) ==
+          "abs(u[1]) == Inf || u[1] == 3 ? u[2] : u[1]; abs(u[2]) == Inf || u[2] == 3 ? u[2] : u[2]"
+    @test formula("% comment\nfunction [ y ] = f( p, q )\ny = p + q(1); y(2) = 5;\nend\nfunction g\nx = 3;\nend", (2,), (3,)) == "a[1] + b[1]; 5"
+    for (text, why) in ("if u > 1, y = 1; end" => "simple assignments", "y = u*u;" => "matrices", "y = 1/u;" => "matrices", "y = u^2;" => "matrices",
+        "y = u';" => "rearranges", "y = [u; 1];" => "rearranges", "y = sum(u);" => "`sum`", "y = K*u;" => "`K`", "y = u(3);" => "u(3)",
+        "x = u;" => "does not set `y`", "y = py.log(u);" => "cannot read", "y = u; y(3) = 1;" => "does not exist",
+        "y = u; y(u) = 1;" => "which elements", "y = u; y(u > 1) = u;" => "different values", "persistent n; y = u;" => "simple assignments",
+        "y = u; z = 1; y(z > 0) = 1;" => "which elements", join(fill("u = u.*u; ", 30)) * "y = u;" => "too long")
+        @test_throws why body(text, (2,))
+    end
+    @test_throws "begin like" formula("y = 1;", ())
+    @test_throws "2 inputs" formula("function y = f(a, b)\ny = a;", ())
+
+    # A function in a file goes before one of MATLAB with the same name.
+    call(name; settings...) = block(1, "Constant"; Value = "[1 2]") * block(2, "MATLABFcn", "f"; MATLABFcn = name, settings...) * line(1, "2#in:1")
+    path = small_model(call("sin"))
+    folder = mktempdir()
+    path = mv(path, joinpath(folder, "model.slx"))
+    expression() = first(import_simulink(path, nothing)).blocks[2].expression
+    @test expression() == "sin(u[1]); sin(u[2])"
+    write(joinpath(folder, "sin.m"), b"function y = sin(u) % gr\xfc\xdfe\ny = -u;")       # not in UTF-8
+    @test expression() == "-u[1]; -u[2]"
+    why(name; settings...) = only(last(import_small(call(name; settings...))).notes).message
+    @test occursin("no `other.m`", why("other")) && occursin("`OutputDimensions`", why("u(1)"; OutputDimensions = "2"))
+    @test occursin("runs all the time", why("u(1)"; SampleTime = "0.1"))
+    # The editor sends only the model.
+    result = Embody.convert_simulink(Embody.read_simulink("model.slx", read(small_model(call("other")))), "model.slx", Dict{String, Any}(), nothing)
+    @test occursin("did not find the folder", only(result.report.notes).message)
+end
+
+@testset "Julia functions in place of MATLAB functions" begin
+    workspace = Module(:Workspace)
+    Core.eval(workspace, :(flip(u) = -reverse(u)))
+    Core.eval(workspace, :(both(a, b) = (sum(a) + b, b > 1)))
+    Core.eval(workspace, :(total(u) = sum(u)))
+    folder = mktempdir()
+    source = block(1, "Constant"; Value = "[1 2]")
+    call(name; settings...) = source * block(2, "MATLABFcn", "f"; MATLABFcn = name, settings...) * line(1, "2#in:1")
+    function import_with(functions, inside; workspace = workspace)
+        write(joinpath(folder, "importer.toml"), functions)
+        path = mv(small_model(inside), joinpath(folder, "model.slx"); force = true)
+        return import_simulink(path, workspace)
+    end
+    result(model, name) = simulate(model; stop = 1)[name][end, :]
+
+    # It goes before a function of MATLAB, and before one in a file.
+    write(joinpath(folder, "publish.m"), "function y = publish(u)\ny = u;")
+    table = "[functions]\nsin = \"flip\"\npublish = \"flip\"\nadd = \"total\"\n"
+    for name in ("sin", "publish", "publish(u)")
+        model, report = import_with(table, call(name))
+        @test isempty(report.notes) && model.blocks[2] isa JuliaFunction && result(model, "f.y") == [-2, -1]
+    end
+    @test first(import_with(table, call("cos"))).blocks[2] isa Formula
+    model, _ = import_with(table, call("add"; OutputDimensions = "1"))
+    @test result(model, "f.y") == [3]
+    path = joinpath(folder, "model.toml")
+    save_model(path, model)
+    @test result(load_model(path, workspace), "f.y") == [3]
+
+    # A `MATLAB Function` block goes by the name in its code.
+    code = "% both\nfunction [s, big] = add_up(a, b)\nfor k = 1:2, end"
+    function with_code(functions)
+        write(joinpath(folder, "importer.toml"), functions)
+        file = Embody.read_simulink(small_model(source * block(3, "Constant"; Value = "5") *
+            block(2, "SubSystem", "f"; SFBlockType = "MATLAB Function", inside = "<PortCounts in=\"2\" out=\"2\"/><System/>") *
+            line(1, "2#in:1") * line(3, "2#in:2")))
+        file = Embody.SimulinkFile(file.top, file.defaults, file.solver, Dict("f" => code), folder, Embody.read_function_choices(folder))
+        return Embody.convert_simulink(file, "model.slx", Dict{String, Any}(), workspace)
+    end
+    imported = with_code("[functions]\nadd_up = { function = \"both\", outputs = \"s, big\" }")
+    @test isempty(imported.report.notes)
+    @test result(imported.model, "f.s") == [8] && result(imported.model, "f.big") == [1]
+    @test occursin("list them as `outputs`", first(with_code("[functions]\nadd_up = \"both\"").report.notes).message)
+
+    # A Julia file with its name goes before the MATLAB file. It is not run.
+    write(joinpath(folder, "publish.jl"), "publish(u) = 10u")
+    model, report = import_with("", call("publish"))
+    @test model.blocks[2] isa Embody.Subsystem && occursin("run `include(", only(report.notes).message)
+    @test occursin("include(", only(last(import_with("", call("publish"); workspace = nothing)).notes).message)
+    Base.include(workspace, joinpath(folder, "publish.jl"))
+    model, report = import_with("", call("publish"))
+    @test isempty(report.notes) && result(model, "f.y") == [10, 20]
+    @test result(first(import_with(table, call("publish"))), "f.y") == [-2, -1]
+
+    # What is wrong is told.
+    why(functions, name = "sin") = only(last(import_with(functions, call(name))).notes).message
+    @test occursin("no function `absent`", why("[functions]\nsin = \"absent\""))
+    @test occursin("`other.jl`", why("", "other"))
+    for (text, message) in ("[function]" => "`function` is unknown", "functions = 1" => "must be a table", "[functions]\nsin = 1" => "`sin` must be",
+        "[functions]\nsin = { outputs = \"y\" }" => "`sin` must be", "[functions" => "importer.toml")
+        @test_throws message import_with(text, call("sin"))
+    end
+end
+
+@testset "Simulation Pace" begin
+    pace = block(1, "Reference", "pace"; SourceBlock = "aerolibanimutils/Simulation Pace", SampleTime = "0.001",
+        inside = "<PortCounts in=\"0\" out=\"1\"/>")
+    model, report = import_small(pace, block(2, "Scope"), line(1, "2#in:1"))
+    @test only(report.notes).kind == :different && occursin("Real time", only(report.notes).message)
+    @test simulate(model; stop = 1)["pace.out"][end] == 0
+end
+
 @testset "settings of library blocks" begin
     library(source, inputs; settings...) = import_small(block(1, "Constant"),
         block(2, "Reference", "part"; SourceBlock = source, inside = "<PortCounts in=\"$inputs\" out=\"1\"/>", settings...),
@@ -416,6 +546,21 @@ hex(path) = bytes2hex(read(path))
         status, answer = call("", "", Dict("K" => "2"); action = "read_parameters", :text => "a = K*G; b = [1 2; 3 4]; c = d;")
         @test status == 200 && answer["values"] == Dict("a" => "8", "b" => "[1.0, 2.0; 3.0, 4.0]")
         @test occursin("`d`", answer["unclear"]["c"]) && isempty(answer["unused"])
+        # The files beside the model are used if it is in the current folder of Julia, and there is only one.
+        Core.eval(workspace, :(double(u) = 2u))
+        sent = hex(small_model(block(1, "Constant") * block(2, "MATLABFcn", "f"; MATLABFcn = "other") * line(1, "2#in:1")))
+        mktempdir() do folder
+            cd(folder) do
+                @test occursin("did not find the folder", only(call("b.slx", sent)[2]["notes"])["message"])
+                inside = mkdir(joinpath(folder, "models"))
+                write(joinpath(inside, "b.slx"), hex2bytes(sent))
+                write(joinpath(inside, "importer.toml"), "[functions]\nother = \"double\"")
+                status, answer = call("b.slx", sent)
+                @test isempty(answer["notes"]) && answer["document"]["blocks"][2]["function"] == "double"
+                write(joinpath(folder, "b.slx"), hex2bytes(sent))
+                @test occursin("did not find the folder", only(call("b.slx", sent)[2]["notes"])["message"])
+            end
+        end
         @test call("a.mdl", content)[1] == 400
         @test call("a.slx", "zz")[1] == 400
         @test occursin("not a ZIP", call("a.slx", "00ff")[2]["error"])

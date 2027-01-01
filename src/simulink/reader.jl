@@ -25,18 +25,27 @@ struct SimulinkSystem
     wires::Vector{SimulinkWire}
 end
 
+# What `importer.toml` says about a function of MATLAB: a function of Julia, and its outputs if they are given there.
+struct FunctionChoice
+    name::String
+    outputs::Union{Nothing, String}
+end
+
 struct SimulinkFile
     top::SimulinkSystem
     defaults::Dict{String, Dict{String, String}}    # type of block => setting => value
     solver::Dict{String, String}                    # such as `StopTime`
+    code::Dict{String, String}                      # path of a `MATLAB Function` block => its code
+    folder::Union{Nothing, String}                  # where the files of functions are, if that is known
+    functions::Dict{String, FunctionChoice}         # name in MATLAB => what the user wants instead
 end
 
 function read_simulink(path::AbstractString)
     isfile(path) || throw(ArgumentError("there is no file $(repr(path))"))
-    return read_simulink(path, read(path))
+    return read_simulink(path, read(path), dirname(abspath(path)))
 end
 # From the content of a file. `path` is only for messages, and shows the format.
-function read_simulink(path, content::Vector{UInt8})
+function read_simulink(path, content::Vector{UInt8}, folder = nothing)
     lowercase(last(splitext(path))) == ".mdl" && throw(ArgumentError(
         "$(repr(path)) has the old text format; open it in Simulink and save it as `.slx`"))
     parts = read_archive(path, content)
@@ -57,7 +66,22 @@ function read_simulink(path, content::Vector{UInt8})
             get!(solver, attribute(node, "Name"), EzXML.nodecontent(node))
         end
     end
-    return SimulinkFile(read_system(top, parts, String[]), defaults, solver)
+    return SimulinkFile(read_system(top, parts, String[]), defaults, solver, read_code(diagram, parts), folder, read_function_choices(folder))
+end
+
+# The code of `MATLAB Function` blocks. Each is a chart with a number, and an instance tells which block has it.
+function read_code(diagram, parts)
+    sources = [diagram; [read_xml(parts, name) for name in sort!(collect(keys(parts))) if startswith(name, "simulink/stateflow")]]
+    charts, code = Dict{String, String}(), Dict{String, String}()
+    for source in sources, chart in EzXML.findall("//chart[@id]", source)
+        scripts = EzXML.findall(".//P[@Name='script']", chart)
+        length(scripts) == 1 && (charts[chart["id"]] = EzXML.nodecontent(only(scripts)))
+    end
+    for source in sources, instance in EzXML.findall("//instance", source)
+        values = read_values(instance)
+        haskey(charts, get(values, "chart", "")) && (code[plain_text(get(values, "name", ""))] = charts[values["chart"]])
+    end
+    return code
 end
 
 function read_archive(path, content)
