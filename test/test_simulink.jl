@@ -34,8 +34,8 @@ end
 line(from, to) = "<Line><P Name=\"Src\">$from#out:1</P><P Name=\"Dst\">$to</P></Line>"
 import_small(inside...; variables...) = import_simulink(small_model(join(inside)), nothing; variables...)
 
-function read_reference()
-    lines = readlines(joinpath(FOLDER, "blocks.csv"))
+function read_reference(file = "blocks.csv")
+    lines = readlines(joinpath(FOLDER, file))
     data = reduce(vcat, [parse.(Float64, split(line, ','))' for line in lines[2:end]])
     return split(lines[1], ','), data
 end
@@ -104,6 +104,64 @@ end
     @test loaded.drawing.document["variables"]["K"] == 1.5
 end
 
+@testset "library blocks give the same results as Simulink" begin
+    model, report = import_simulink(joinpath(FOLDER, "library.slx"), nothing; P = 1.2, I = 2)
+    @test sort([note.block for note in report.notes]) == ["external both", "pid clamping", "reset falling"]
+    @test all(note -> note.kind == :different && occursin("1%", note.message), report.notes)
+    # Not with fixed steps, which would see a trigger or a reset only at the next step.
+    out = simulate(model; stop = 5, reltol = 1e-8, abstol = 1e-9, maxstep = 0.0005)
+    heads, data = read_reference("library.csv")
+    compared = 0
+    for (k, port) in enumerate(model.blocks)
+        port isa Outport || continue
+        signal = Embody.output_name(model, model.sources[(k, 1)])
+        columns = findall(startswith(model.names[k] * "["), heads)
+        found = values_at(out, signal, data[:, 1])
+        # Clamping stops the integral gradually here.
+        tolerance = any(note -> startswith(signal, note.name * "."), report.notes) ? 0.02 : 2e-3
+        same = size(found, 2) == length(columns) && maximum(abs, found - data[:, columns]) < tolerance
+        same || @info "different from Simulink" signal
+        @test same
+        compared += 1
+    end
+    @test compared == 49
+end
+
+@testset "settings of library blocks" begin
+    library(source, inputs; settings...) = import_small(block(1, "Constant"),
+        block(2, "Reference", "part"; SourceBlock = source, inside = "<PortCounts in=\"$inputs\" out=\"1\"/>", settings...),
+        (line(1, "2#in:$k") for k in 1:inputs)...)
+    pid(; inputs = 1, settings...) = library("simulink/Continuous/PID Controller", inputs; settings...)
+    model, report = pid(; Controller = "PID", P = "2", I = "3", D = "0.5")
+    part = model.blocks[2]
+    @test isempty(report.notes) && part isa PID && (part.kp, part.ki, part.kd, part.filter) == (2, 3, 0.5, 100)
+    # Settings that are missing in the file have the values of Simulink.
+    @test first(pid()).blocks[2].ki == 1 && first(pid(; Controller = "PD")).blocks[2].ki == 0
+    # Without limits the output has none, whatever their values.
+    @test first(pid(; UpperSaturationLimit = "2")).blocks[2].upper == Inf
+    for (settings, why) in (((; UseFilter = "off", D = "1"), "UseFilter"), ((; TrackingMode = "on"), "TrackingMode"),
+        ((; LimitIntegrator = "on"), "LimitIntegrator"), ((; ExternalReset = "level"), "ExternalReset"),
+        ((; LimitOutput = "on", SatLimitsSource = "external"), "SatLimitsSource"),
+        ((; ControllerParametersSource = "external"), "ControllerParametersSource"), ((; P = "[1 2]"), "P"),
+        ((; TimeDomain = "Discrete-time", SampleTime = "0.1", IntegratorMethod = "Trapezoidal"), "IntegratorMethod"),
+        ((; TimeDomain = "Discrete-time", SampleTime = "0.1", D = "1"), "FilterMethod"),
+        ((; TimeDomain = "Discrete-time", SampleTime = "0.1", LimitOutput = "on", AntiWindupMode = "back-calculation", Kb = "20"), "Kb|gain"))
+        notes = last(pid(; settings...)).notes
+        @test any(note -> note.kind == :missing && occursin(Regex(why), note.message), notes)
+    end
+    # Back-calculation changes an integral in Simulink, even if its gain is 0.
+    windup = (; LimitOutput = "on", AntiWindupMode = "back-calculation", I = "0")
+    @test occursin("integral gain is 0", only(last(pid(; windup...)).notes).message)
+    @test isempty(last(pid(; windup..., InitialConditionForIntegrator = "1")).notes)
+    @test first(pid(; LimitOutput = "on", AntiWindupMode = "back-calculation", Kb = "0")).blocks[2].anti_windup == "none"
+
+    notes = last(library("dspsigops/Sample and Hold", 1; latchinput = "on")).notes
+    @test any(note -> note.kind == :missing && occursin("latchinput", note.message), notes)
+    # `const` is a word of Julia, so it needs `var`.
+    model, _ = library("simulink/Logic and Bit Operations/Compare To Constant", 1; relop = "~=", var"const" = "2")
+    @test model.blocks[2].expression == "a != 2"
+end
+
 @testset "expressions of MATLAB" begin
     for (matlab, here) in ("2" => "2", ".5e-3" => "0.0005", "1d3" => "1000", "Kp" => "Kp",
         "Kp*[1 2 3]" => "Kp * [1, 2, 3]", "[1 -2; 3 4]" => "[1, -2; 3, 4]", "[a -b]" => "[a, -b]",
@@ -165,7 +223,8 @@ end
     # Each setting that would give other results without a word is refused, with the reason.
     for (type, settings, why) in (
         ("ZeroOrderHold", (; SampleTime = "[1 0.1]"), "offset"),
-        ("Integrator", (; InitialConditionSource = "external"), "InitialConditionSource"),
+        ("DiscreteIntegrator", (; SampleTime = "0.1", InitialConditionSource = "external"), "InitialConditionSource"),
+        ("Integrator", (; ExternalReset = "level"), "ExternalReset"),
         ("Math", (; Operator = "conj"), "conj"), ("Reference", (; SourceBlock = "simulink/PID"), "simulink/PID"),
         ("DiscretePulseGenerator", (; PulseType = "Time based", PhaseDelay = "1"), "phase delay"))
         refused = last(import_small(block(1, type; settings...))).notes
@@ -189,6 +248,23 @@ end
     remarks = [note.block for note in report.notes if occursin("number", note.message)]
     @test sort(remarks) == ["f", "other"]
     @test model.drawing.document["variables"] == Dict("K" => 3, "G" => [2, -3])
+    # A Boolean control signal makes Simulink ignore the threshold, also behind other blocks.
+    function switch(source, criteria, threshold)
+        model, report = import_small(source, block(2, "UnitDelay"; SampleTime = "0.1"), line(1, "2#in:1"),
+            block(3, "Switch", "s"; Criteria = criteria, Threshold = threshold), line(2, "3#in:2"))
+        part = model.blocks[model.numbers["s"]]
+        return part isa Embody.Switch ? part.threshold : part.expression, any(note -> occursin("Boolean", note.message), report.notes)
+    end
+    logic, number = block(1, "Logic"; Operator = "NOT"), block(1, "Constant")
+    @test switch(logic, "u2 &gt;= Threshold", "0") == (0.5, false)
+    @test switch(logic, "u2 &gt; Threshold", "1") == (0.5, false)
+    @test switch(logic, "u2 &gt;= Threshold", "1") == (1, false)
+    @test switch(number, "u2 &gt;= Threshold", "0") == (0, false)
+    @test switch(block(1, "Constant"; Value = "true"), "u2 &gt;= Threshold", "0") == (0.5, false)
+    @test switch(block(1, "Logic"; Operator = "NOT", OutDataTypeStr = "uint8"), "u2 &gt;= Threshold", "0") == (0, false)
+    unknown = block(1, "S-Function"; inside = "<PortCounts in=\"0\" out=\"1\"/>")
+    @test switch(unknown, "u2 &gt;= Threshold", "0") == (0, true)
+    @test switch(unknown, "u2 &gt;= Threshold", "0.5") == (0.5, false)
     # An open input gets 0, as in Simulink.
     model, report = import_small(block(1, "Gain"))
     @test model.names == ["Gain", "Gain_zero"] && occursin("not connected", only(report.notes).message)
@@ -197,7 +273,7 @@ end
 # The sample times that the importer works out, by the name of each block.
 function sample_times(path; variables...)
     given = Dict{String, Any}(string(name) => value for (name, value) in pairs(variables))
-    im = Embody.SimulinkImporter(Embody.read_simulink(path), given, nothing, Dict(), Dict(), IdDict(), [])
+    im = Embody.SimulinkImporter(Embody.read_simulink(path), given, nothing)
     times, found = Embody.work_out_times(im), Dict{String, Any}()
     function visit(system, path)
         for block in system.blocks
@@ -265,7 +341,7 @@ end
     # A source gets the sample time of its users, but runs all the time here.
     model, report = import_small(sine(1; time = "-1"), hold(2, "hold", "0.2"), line(1, "2#in:1"))
     @test only(report.notes).block == "sine" && occursin("every `0.2` seconds", only(report.notes).message)
-    # Library blocks that are not converted: some have a known sample time.
+    # Library blocks pass on sample times too.
     compare = block(3, "Reference", "compare"; SourceBlock = "simulink/Logic and Bit Operations/Compare\nTo Constant")
     model, _ = import_small(sine(1), hold(2, "hold", "0.2"), compare, delay(4), line(1, "2#in:1"), line(2, "3#in:1"), line(3, "4#in:1"))
     @test period(model) == 0.2
