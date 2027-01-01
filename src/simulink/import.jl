@@ -72,8 +72,20 @@ save_model("winch.toml", model)
 The values are stored in the model as its variables, so it does not follow later changes at the prompt.
 
 A block without a counterpart becomes an empty subsystem with the same ports. Fill it in the
-editor, or in Julia code, before you simulate the model. Not supported are Stateflow, S-functions, MATLAB
-code, Simscape, and files in the older `.mdl` format.
+editor, or in Julia code, before you simulate the model. Not supported are Stateflow, S-functions, Simscape,
+and files in the older `.mdl` format.
+
+MATLAB functions are converted if they have only simple assignments that work on each element, such as
+`y = 2*u` or `y(isnan(y)) = 0`. Those in files of their own must be in the folder of the model. For any other
+function, such as `lookup`, write a Julia function with the same name in a file `lookup.jl` in that folder, and `include`
+it before the import. Such a block becomes a [`JuliaFunction`](@ref). If the Julia function has another name, or several
+outputs, tell that in a file `importer.toml` in that folder:
+
+```toml
+[functions]
+lookup = "my_lookup"        # the function of MATLAB = the function of Julia
+filter3 = { function = "my_filter", outputs = "y[3], ok" }
+```
 
 Names are changed where needed: `Rate Limiter` becomes `Rate_Limiter`.
 """
@@ -175,7 +187,7 @@ is_left_out(block::SimulinkBlock) = block.type == "Terminator" || get(block.sett
 const INPUTS_IF_NOT_GIVEN = Dict("Inport" => 0, "Constant" => 0, "Ground" => 0, "Step" => 0, "Sin" => 0,
     "Clock" => 0, "SignalGenerator" => 0, "DiscretePulseGenerator" => 0, "From" => 0,
     "Sum" => 2, "Product" => 2, "Logic" => 2, "RelationalOperator" => 2, "Switch" => 3,
-    "Lookup_n-D" => 2, "Mux" => 4)
+    "Lookup_n-D" => 2, "Mux" => 4, "ManualSwitch" => 2)
 
 """
 Convert a diagram whose inputs have the given sizes.
@@ -351,12 +363,12 @@ function convert_block(im, block, sizes, controls, path, own_path)
     block = library_block(block)
     c = Conversion(im, block, path, own_path, sizes, String[])
     try
-        block.inner !== nothing && return convert_subsystem(c)
+        block.inner !== nothing && !haskey(SIMULINK_BLOCKS, block.type) && return convert_subsystem(c)
         haskey(SIMULINK_BLOCKS, block.type) || throw(ArgumentError(unknown_block(block)))
         triggered = block.type in TRIGGERED_LIBRARY
         triggered || isempty(controls) || throw(ArgumentError("it has an input `$(first(first(controls)))`"))
         entry = SIMULINK_BLOCKS[block.type](c)
-        general_remarks!(c)
+        general_remarks!(c, entry)
         # Building it finds wrong values, and tells the ports.
         built = build_entry(im, entry)
         ports(list) = [string(port.name) => port.size for port in list]

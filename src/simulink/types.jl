@@ -4,7 +4,7 @@
 const LOGICAL_BLOCKS = ("Logic", "RelationalOperator", "simulink/Logic and Bit Operations/Compare To Constant",
     "simulink/Logic and Bit Operations/Compare To Zero", "simulink_extras/Flip Flops/S-R Flip-Flop")
 # Their output has the type of their inputs.
-const SAME_TYPE_BLOCKS = (PASSING_BLOCKS..., SPLITTING_BLOCKS..., "UnitDelay", "ZeroOrderHold", "Memory", "Switch",
+const SAME_TYPE_BLOCKS = (PASSING_BLOCKS..., SPLITTING_BLOCKS..., "UnitDelay", "ZeroOrderHold", "Memory", "Switch", "ManualSwitch",
     "dspsigops/Sample and Hold")
 
 "For each `Switch`, by the dictionary of its settings, whether its middle input is Boolean: `:yes`, `:no` or `:unknown`."

@@ -635,9 +635,14 @@ const TIMED_BLOCKS = ("ZeroOrderHold", "UnitDelay", "DiscreteIntegrator", "Discr
     "DiscreteStateSpace", "Constant", "Scope", "ToWorkspace", "DiscretePulseGenerator", "Inport", "Outport")
 
 # What is different in every block with these settings.
-function general_remarks!(c)
+function general_remarks!(c, entry)
     settings = c.block.settings
-    if haskey(settings, "SampleTime") && !(c.block.type in TIMED_BLOCKS || c.block.type in PID_LIBRARY)
+    # A formula without any name gives the same all the time.
+    is_fixed = entry["type"] == "Formula" && !occursin(r"[a-z]", entry["expression"])
+    if c.block.type == "MATLAB Function" && !is_fixed && get(settings, "SystemSampleTime", "-1") != "-1"
+        push!(c.remarks, "it runs all the time, not every `$(settings["SystemSampleTime"])` seconds; add a ZeroOrderHold if that matters")
+    end
+    if haskey(settings, "SampleTime") && !is_fixed && !(c.block.type in TIMED_BLOCKS || c.block.type in PID_LIBRARY || entry["type"] == "Constant")
         time = settings["SampleTime"]
         time in ("-1", "0", "inf", "[0 0]", "[0, 0]") || push!(c.remarks,
             "it runs all the time, not every `$time` seconds; add a ZeroOrderHold if that matters")
