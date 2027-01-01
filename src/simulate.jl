@@ -228,9 +228,10 @@ end
 
 # Handle conditions that have changed. An event may change `x`, which may set off
 # another, so repeat; a chain of more than a few would never end.
-function settle!(compiled::CompiledModel, x, t)
-    for _ in 1:10
-        conditions_changed!(compiled, x, t, :decide)
+function settle!(compiled::CompiledModel, x, t; hold = false)
+    for k in 1:10
+        # Later an event may have moved a state away from its limit, such as a reset.
+        conditions_changed!(compiled, x, t, :decide; hold = hold && k == 1)
         run_events!(compiled)
         compiled.x == x && return nothing   # an event or an enabled subsystem may have changed it
         copyto!(x, compiled.x)
