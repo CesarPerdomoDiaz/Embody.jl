@@ -572,7 +572,7 @@ function describe_type(type::BlockType)
                     setting.help, setting.label, setting.options, setting.used_if)
                 for setting in type.settings]
     ports = describe_block(type.build((setting.default for setting in type.settings)...))
-    return (; type.name, old_name = old_name(type), type.category, type.summary, type.package, settings, ports)
+    return (; type.name, type.category, type.summary, type.package, settings, ports)
 end
 
 # ---- Checking and running ----

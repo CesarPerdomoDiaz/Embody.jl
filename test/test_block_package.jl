@@ -23,7 +23,7 @@ messages(answer) = [problem["message"] for problem in answer["problems"]]
 
 model = Dict("document" => Dict("name" => "t",
     "blocks" => [Dict("name" => "u", "type" => "Constant", "value" => 0.002),
-        Dict("name" => "tank", "type" => "Tank"), Dict("name" => "valve", "type" => "Valve"),
+        Dict("name" => "tank", "type" => "WaterBlocks.Tank"), Dict("name" => "valve", "type" => "WaterBlocks.Valve"),
         Dict("name" => "view", "type" => "Scope")],
     "connections" => [Dict("from" => from, "to" => to)
      for (from, to) in ("u.out" => "tank.inflow", "tank.level" => "valve.level",
@@ -38,7 +38,7 @@ try
 
     @testset "without the package" begin
         _, answer = ask(known)
-        @test "unknown block type `Tank`" in messages(answer)
+        @test any(startswith("unknown block type `WaterBlocks.Tank`"), messages(answer))
         @test !haskey(answer, "library")
     end
 
@@ -53,23 +53,6 @@ try
         @test status == 200 && issubset(["WaterBlocks.Tank", "WaterBlocks.Valve"], types(answer))
         status, answer = call(session, "simulate", model)
         @test status == 200 && !haskey(answer, "problems")
-    end
-
-    @testset "a file without the name of the package" begin
-        path = joinpath(mktempdir(), "old.toml")
-        write(path, """
-            format_version = 1
-            name = "t"
-            [variables]
-            start = 2.0
-            [[blocks]]
-            name = "tank"
-            type = "Tank"
-            level = { param = "start" }
-            """)
-        save_model(path, load_model(path))
-        text = read(path, String)
-        @test occursin("type = \"WaterBlocks.Tank\"", text) && occursin("level = { param = \"start\" }", text)
     end
 finally
     close(session)

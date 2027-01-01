@@ -51,7 +51,7 @@ with_block_packages() do folder
     session = with_logger(() -> start_editor(; workspace = Module(:Workspace)), NullLogger())
     document = Dict("document" => Dict("name" => "t",
         "blocks" => [Dict("name" => "u", "type" => "Constant", "value" => 3),
-            Dict("name" => "k", "type" => "Twice"), Dict("name" => "view", "type" => "Scope")],
+            Dict("name" => "k", "type" => "StarBlocks.Twice"), Dict("name" => "view", "type" => "Scope")],
         "connections" => [Dict("from" => "u.out", "to" => "k.in"),
             Dict("from" => "k.out", "to" => "view.in")]))
     known = length(LIBRARY)
@@ -68,8 +68,8 @@ with_block_packages() do folder
 
         @testset "nothing loads by itself, or by another name" begin
             call(session, "start")
-            @test "unknown block type `Twice`" in
-                  [p["message"] for p in call(session, "check", document)[2]["problems"]]
+            @test any(p -> startswith(p["message"], "unknown block type `StarBlocks.Twice`"),
+                call(session, "check", document)[2]["problems"])
             @test call(session, "load_package", Dict("name" => "StarBlocks"); token = "guess")[1] == 403
             for name in ("PlainPackage", "IndirectBlocks", "Embody", "TOML",
                 joinpath(folder, "StarBlocks"), "StarBlocks; exit()", "", 3)
@@ -109,13 +109,9 @@ with_block_packages() do folder
         end
 
         @testset "names with the package" begin
-            # Older files have only the name of the block. Saving adds the package.
-            model = latest(load_model, write_model(file, "Twice", "StarBlocks.Star", "Gain"))
-            @test occursin("StarBlocks.Twice", latest(repr, "text/plain", model))
-            latest(save_model, file, model)
-            @test types_in(file) == ["StarBlocks.Twice", "StarBlocks.Star", "Gain"]
-            opened = call(session, "parse", Dict("text" => read(write_model(file, "Twice"), String)))[2]
-            @test opened["document"]["blocks"][2]["type"] == "StarBlocks.Twice"
+            # A short name is not completed, but the message has the full one.
+            @test occursin("unknown block type `Twice`; write `StarBlocks.Twice` for the block of that package", problem("Twice"))
+            @test occursin("StarBlocks.Star", latest(repr, "text/plain", latest(load_model, write_model(file, "StarBlocks.Star"))))
             @test occursin("the package `StarBlocks` has no such block", problem("StarBlocks.Twise"))
 
             # Another package has a block of the same name, and both work in one model.
@@ -126,8 +122,8 @@ with_block_packages() do folder
             @test types_in(file) == both
             out = latest(simulate, latest(load_model, file); stop = 1)
             @test [out["b$k.out"][end] for k in 1:4] == [6, 12, 6, 3]
-            # Now the short name can mean two blocks. One of Embody always means that block.
-            @test occursin("which: `StarBlocks.Twice` or `MoonBlocks.Twice`", problem("Twice"))
+            # A short name that Embody has means the block of Embody.
+            @test occursin("write one of `StarBlocks.Twice`, `MoonBlocks.Twice` for", problem("Twice"))
             @test only(latest(load_model, write_model(file, "Gain")).blocks[2:end]) isa Gain
             @test_throws "cannot have a dot" register_block!(Gain; name = "My.Gain", category = "", summary = "",
                 build = Gain, values = block -> ())

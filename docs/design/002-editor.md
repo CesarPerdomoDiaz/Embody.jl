@@ -49,8 +49,8 @@ The Package explorer (`src/packages.jl`, `editor/packages.js`) lists the package
 - **The name of a type has its package**, such as `WaterBlocks.Tank`, in files, in the library and on the page. `register_block!` adds it.
   Blocks of Embody and those registered at the prompt have no package, so a name without a dot is theirs. The page leaves the package out
   when it shows a name.
-- A name without the package, from an older file, is completed if exactly one loaded package has such a block: when a file is read, and on the page
-  when the package arrives later. Then another package can bring the same name without changing the meaning of an open model.
+- A name without the package is never completed. The block could be from a package that is not loaded, so a guess could put a wrong block into
+  the model. The message lists the full names that fit.
 
 ## Arranging a diagram
 

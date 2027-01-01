@@ -87,24 +87,6 @@ end
 
 short_name(type::BlockType) = String(last(split(type.name, '.')))
 
-# The short name of a block of a package, if no other block has it. Files had these names before types named their package.
-function old_name(type::BlockType)
-    name = short_name(type)
-    return type.package !== nothing && count(t -> short_name(t) == name, LIBRARY) == 1 ? name : nothing
-end
-
-# Give the blocks of a document that have such a name the full one.
-function complete_types!(doc, names = Dict(old_name(type) => type.name for type in LIBRARY))
-    blocks = get(doc, "blocks", nothing)
-    for entry in (blocks isa AbstractVector ? blocks : ())
-        entry isa Table || continue
-        type = get(entry, "type", nothing)
-        type isa AbstractString && haskey(names, type) && (entry["type"] = names[type])
-        complete_types!(entry, names)
-    end
-    return doc
-end
-
 # The name of the package that a type of block comes from.
 function home_package(type)
     home = Base.moduleroot(parentmodule(type))
@@ -122,16 +104,18 @@ end
 function find_block_type(name)
     k = findfirst(t -> t.name == name, LIBRARY)
     k === nothing || return LIBRARY[k]
-    same = filter(t -> short_name(t) == name, LIBRARY)
-    length(same) == 1 && return only(same)
-    isempty(same) || throw(ArgumentError("more than one package has a block `$name`; the model file must say which: " *
-                                         join(("`$(type.name)`" for type in same), " or ")))
-    throw(ArgumentError("unknown block type `$name`" * missing_package(name)))
+    throw(ArgumentError("unknown block type `$name`" * advice_on_type(name)))
 end
 
-# What to do about a type whose package is not there.
-function missing_package(name)
-    occursin('.', name) || return ""
+# What to do about a type that is not there.
+function advice_on_type(name)
+    if !occursin('.', name)
+        # Never guess the package, because the block of another one can have the same name.
+        same = [type.name for type in LIBRARY if short_name(type) == name]
+        isempty(same) && return ""
+        length(same) == 1 && return "; write `$(only(same))` for the block of that package"
+        return "; write one of $(quoted_list(same; limit = length(same))) for the block of that package"
+    end
     package = first(split(name, '.'))
     list = describe_packages().packages
     k = findfirst(entry -> entry.name == package, list)

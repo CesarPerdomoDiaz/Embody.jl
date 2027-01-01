@@ -54,11 +54,13 @@ assert.match(await entry("BrokenBlocks").textContent(), /could not compile/);
 assert.equal(await page.textContent("#load-BrokenBlocks"), "Try again");
 console.log("  ✓ the page works while a package loads");
 
-// A model from an older file, whose type does not name the package. It gets the full name when the package is there.
+// A type that does not name its package stays as it is, and the message has the full name.
 await page.evaluate(async () => (await import("./model.js")).replaceDocument({ name: "old", blocks: [{ name: "old", type: "Twice" }] }));
 await page.click("#load-StarBlocks");
 await until("StarBlocks", "Loaded");
-assert.deepEqual(await page.evaluate(async () => { const { app, isDirty } = await import("./model.js"); return [app.root.blocks[0].type, isDirty()]; }), ["StarBlocks.Twice", false]);
+assert.deepEqual(await page.evaluate(async () => { const { app } = await import("./model.js"); return [app.root.blocks[0].type, app.problems.map(p => p.message)]; }),
+  ["Twice", ["unknown block type `Twice`; write `StarBlocks.Twice` for the block of that package"]]);
+await page.evaluate(async () => (await import("./model.js")).replaceDocument({ name: "new" }));
 assert.deepEqual(await entry("StarBlocks").locator("li strong").allTextContents(), ["Star", "Twice"]);
 assert.deepEqual(await entry("StarBlocks").locator("li small").allTextContents(), ["Shines", "Doubles a signal"]);
 assert.equal(await page.locator("#load-StarBlocks").count(), 0);
@@ -79,7 +81,7 @@ await page.click(".packages .close");
 await item("Doubles a signal").click();
 await item("Doubles and doubles again").click();
 assert.deepEqual(await page.evaluate(async () => (await import("./model.js")).app.root.blocks.map(b => [b.name, b.type])),
-  [["old", "StarBlocks.Twice"], ["twice", "StarBlocks.Twice"], ["twice2", "MoonBlocks.Twice"]]);
+  [["twice", "StarBlocks.Twice"], ["twice2", "MoonBlocks.Twice"]]);
 assert.equal(await page.textContent("#inspector h1"), "Twice");
 assert.match(await page.textContent("#inspector"), /From the package MoonBlocks/);
 assert.ok((await page.locator("#canvas .block text").allTextContents()).every(text => !text.includes("Blocks")));

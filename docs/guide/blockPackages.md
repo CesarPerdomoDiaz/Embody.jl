@@ -86,9 +86,6 @@ Embody, and one model can use both blocks. The editor shows only `Valve`, and te
 files and in the editor than in Julia, give `register_block!` a `name`, such as `name = "WaterValve"`. Embody adds the package itself.
 Later changes of the name of the package, of a block or of its settings make existing files unreadable.
 
-Older files have `type = "Valve"`. They can still be read if only one of the loaded packages has a block of that name, and get the full name
-when they are saved.
-
 ## Using the package
 
 If the package is installed in the active Julia project, press **Packages** in the block library of the editor and load it there. See
