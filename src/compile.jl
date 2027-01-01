@@ -152,6 +152,9 @@ end
 function run_trial!(runner::BlockRunner, wasOn)
     (runner.gate.active && trial_state!(runner.x, runner.block, wasOn); nothing)
 end
+function run_hold!(runner::BlockRunner, wasOn)
+    (runner.gate.active && hold_state!(runner.x, runner.block, wasOn); nothing)
+end
 function run_accept!(runner::BlockRunner, t)
     (
         runner.every == 0 && runner.gate.active &&
@@ -313,8 +316,16 @@ port_view(signals, range, ::Tuple{}) = view(signals, first(range))
 port_view(signals, range, ::Dims{1}) = view(signals, range)
 port_view(signals, range, size::Dims{2}) = reshape(view(signals, range), size)
 
-function evaluate_outputs!(compiled::CompiledModel, x, t, mode = compiled.usualMode)
+# Set `compiled.x`, but states that a limit holds stay there. See `hold_state!`.
+function set_held_states!(compiled::CompiledModel, x)
     copyto!(compiled.x, x)
+    foreach(((runner, range),) -> run_hold!(runner, view(compiled.wasOn, range)), compiled.watchers)
+    return compiled.x
+end
+
+# With `hold`, states that a limit held after the last event are still there.
+function evaluate_outputs!(compiled::CompiledModel, x, t, mode = compiled.usualMode; hold = false)
+    hold ? set_held_states!(compiled, x) : copyto!(compiled.x, x)
     compiled.clock[] = t
     (; runners, loops) = compiled
     next = 1
@@ -330,8 +341,8 @@ function evaluate_outputs!(compiled::CompiledModel, x, t, mode = compiled.usualM
 end
 
 # With `trying`, `x` is only a guess inside a step, made before any event is handled.
-function evaluate_derivatives!(dx, compiled::CompiledModel, x, t; trying = false)
-    evaluate_outputs!(compiled, x, t)
+function evaluate_derivatives!(dx, compiled::CompiledModel, x, t; trying = false, hold = false)
+    evaluate_outputs!(compiled, x, t; hold)
     if trying
         for (runner, range) in compiled.watchers
             run_trial!(runner, view(compiled.wasOn, range))
@@ -388,8 +399,8 @@ function find_signal(compiled::CompiledModel, name)
 end
 
 # Evaluate the model and all conditions. Returns whether any has changed.
-function conditions_changed!(compiled::CompiledModel, x, t, mode = compiled.usualMode)
-    evaluate_outputs!(compiled, x, t, mode)
+function conditions_changed!(compiled::CompiledModel, x, t, mode = compiled.usualMode; hold = false)
+    evaluate_outputs!(compiled, x, t, mode; hold)
     return current_conditions(compiled, mode) != compiled.wasOn
 end
 
