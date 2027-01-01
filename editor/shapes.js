@@ -8,6 +8,7 @@ import { formatValue } from "./values.js";
 export const GRID = 10;
 const PORT_GAP = 20;
 const SIZE_STEP = 20;
+const BAR_GAP = 5;         // between the bar of a Mux or Demux and its outputs, which are on the grid
 
 // Line drawings around the middle of a block: faint axes, then the main line.
 const DRAWINGS = {
@@ -39,6 +40,7 @@ const CONTROLS = {
 };
 const SIGNS = { Sum: "signs", Product: "operations" };
 const SHOWN_FUNCTION = { exp: "eᵘ", log: "ln", log10: "log₁₀", square: "u²", reciprocal: "1/u" };
+const LONG_FORMULA = "f(u)";      // shown instead of a formula that does not fit
 const SHOWN_KEY = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" };
 const SHOWN_OPERATOR = { "==": "=", "!=": "≠", "<=": "≤", ">=": "≥" };
 const SHOWN_SIGN = { "-": "−", "*": "×", "/": "÷" };
@@ -143,7 +145,11 @@ function form(block, { inputs, outputs }, room = 0) {
     }
     case "BusCreator": return labelled([], true, false);
     case "BusSelector": return labelled([], false, true);
-    case "Formula": return labelled([shorten(value(block, "expression"), 26)], inputs.length > 1, false);
+    case "Formula": {
+      // A long formula is only shown in a block made wide enough for it. The smallest block has room for 6 characters.
+      const text = value(block, "expression");
+      return labelled([text.length <= Math.max(26, 6 + room) ? text : LONG_FORMULA], inputs.length > 1, false);
+    }
     case "JuliaFunction": return labelled([shorten(value(block, "function"), 20)], true, true);
     case "Lookup2D": return labelled([], true, false);
     case "Trigonometry": return labelled([value(block, "function")], inputs.length > 1, false);
@@ -178,7 +184,7 @@ function form(block, { inputs, outputs }, room = 0) {
     }
     case "Sum": return inputs.length === 2 || inputs.length === 3 ? { outline: "circle", w: 40, h: 40, texts: [] } : box(["Σ"]);
     case "Product": return box(["×"]);
-    case "Mux": case "Demux": return { outline: "bar", w: 10, h: Math.max(40, PORT_GAP * rows), texts: [] };
+    case "Mux": case "Demux": return { outline: "bar", w: 10, h: Math.max(40, PORT_GAP * rows), texts: [], vectors: outputs.map(p => p.size?.length > 0) };
     case "UnitDelay": return { ...box(), fraction: ["1", "z"] };
     case "Integrator": return { ...labelled([], inputs.length > 1, false), fraction: ["1", "s"] };
     case "TransferFunction": case "DiscreteTransferFunction": {
@@ -264,6 +270,7 @@ function outlineOf({ outline, w, h }, flipped, attributes) {
   if (outline === "triangle") return svg("path", { d: flipped ? `M${w} 0L0 ${h / 2}L${w} ${h}Z` : `M0 0L${w} ${h / 2}L0 ${h}Z`, "stroke-linejoin": "round", ...attributes });
   // Points the way the signal goes.
   if (outline === "tag") return svg("path", { d: flipped ? `M${w} 0H10L0 ${h / 2}L10 ${h}H${w}Z` : `M0 0H${w - 10}L${w} ${h / 2}L${w - 10} ${h}H0Z`, "stroke-linejoin": "round", ...attributes });
+  if (outline === "bar") return svg("rect", { x: flipped ? BAR_GAP : 0, width: w - BAR_GAP, height: h, ...attributes });
   if (outline === "circle") return svg("circle", { cx: w / 2, cy: h / 2, r: w / 2, ...attributes });
   return svg("rect", { width: w, height: h, rx: outline === "pill" ? Math.min(w, h) / 2 : null, ...attributes });
 }
@@ -275,18 +282,20 @@ function enlarge(d, x, y) {
 }
 
 // The symbol alone, without position, name or port marks.
-function symbol(block, shape, inputSpots, flipped) {
+function symbol(block, shape, inputSpots, outputSpots, flipped) {
   const { outline, w, h, texts, fraction, labels, rows = [] } = shape;
   const aside = labels ? (labels.sides[0] - labels.sides[1]) / 2 * (flipped ? -1 : 1) : 0;    // clear of the labels
   const cx = outline === "triangle" ? w * (flipped ? 0.63 : 0.37) : outline === "tag" ? w / 2 + (flipped ? 3 : -3) : w / 2 + aside, cy = h / 2;
   const parts = [outlineOf(shape, flipped, { class: "body" + (outline === "bar" ? " bar" : "") })];
+  if (outline === "bar") outputSpots.forEach((p, k) => parts.push(
+    svg("path", { class: "stem" + (shape.vectors[k] ? " vector" : ""), d: `M${p.x - p.dx * BAR_GAP} ${p.y}H${p.x}` })));
   if (fraction) {
     const width = Math.min(w - 10, Math.max(...fraction.map(t => t.length)) * 6.6 + 6);
     parts.push(svg("text", { x: cx, y: cy - 9 }, fraction[0]), svg("text", { x: cx, y: cy + 10 }, fraction[1]),
       svg("path", { class: "line", d: `M${cx - width / 2} ${cy}h${width}` }));
   }
   rows.forEach((row, k) => parts.push(svg("text", { x: cx, y: cy + (k - (rows.length - 1) / 2) * 16 }, row)));
-  if (texts[0]) parts.push(svg("text", { x: cx, y: cy, class: "Σ×=≠<≤>≥".includes(texts[0]) ? "symbol" : null }, texts[0]));
+  if (texts[0]) parts.push(svg("text", { x: cx, y: cy, class: texts[0] === LONG_FORMULA ? "formula" : "Σ×=≠<≤>≥".includes(texts[0]) ? "symbol" : null }, texts[0]));
   if (shape.table) parts.push(...displayTable(block, shape));
   if (shape.control) parts.push(svg("path", { class: "line", transform: `translate(${w / 2} 9)`, d: CONTROLS[block.runs] ?? "" }));
   // Folded corners show that the contents are in another file.
@@ -330,7 +339,7 @@ export function drawBlock(block, wrong, connected) {
   return svg("g", { class: ["block", wrong && "wrong", app.selection.has(block.name) && "selected"].filter(Boolean).join(" "),
       transform: `translate(${at.x} ${at.y})` },
     outlineOf(shape, flipped, { class: "halo" }),
-    symbol(block, shape, inputs, flipped),
+    symbol(block, shape, inputs, outputs, flipped),
     open(ports.inputs, inputs, false), open(ports.outputs, outputs, true),
     svg("text", { class: "name", ...name }, (wrong ? "⚠ " : "") + block.name));
 }
@@ -343,5 +352,5 @@ export function thumbnail(type) {
   const inputs = portSpots(shape, type.ports.inputs.length, false, false), outputs = portSpots(shape, type.ports.outputs.length, true, false);
   const scale = Math.max(1, (shape.w + 16) / 76);      // shrink a wide block to fit
   return svg("svg", { class: "thumbnail", viewBox: `${shape.w / 2 - 38 * scale} ${shape.h / 2 - 27 * scale} ${76 * scale} ${54 * scale}`, "aria-hidden": "true" },
-    svg("g", { class: "block" }, symbol(block, shape, inputs, false), inputs.map(p => openPort(p, false)), outputs.map(p => openPort(p, true))));
+    svg("g", { class: "block" }, symbol(block, shape, inputs, outputs, false), inputs.map(p => openPort(p, false)), outputs.map(p => openPort(p, true))));
 }

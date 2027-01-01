@@ -1,0 +1,1 @@
+- In the editor, `Mux` and `Demux` are drawn as thinner bars
