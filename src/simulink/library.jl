@@ -6,6 +6,7 @@ library_source(block) = block.type == "Reference" ? plain_text(get(block.setting
 # The same block with that source as its type, if it can be converted.
 function library_block(block)
     get(block.settings, "SFBlockType", "NONE") == "MATLAB Function" && return with_type(block, "MATLAB Function")
+    get(block.settings, "SFBlockType", "NONE") == "Chart" && return with_type(block, CHART)
     source = library_source(block)
     haskey(SIMULINK_BLOCKS, source) || return block
     return with_type(block, source)

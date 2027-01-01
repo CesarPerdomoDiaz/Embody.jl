@@ -31,11 +31,22 @@ struct FunctionChoice
     outputs::Union{Nothing, String}
 end
 
+# A Stateflow® chart or a part of it, such as a state or a `transition`. `settings` has all values of the part, and the
+# states at the ends of an arrow as `src` and `dst`.
+struct ChartItem
+    kind::String
+    id::String
+    name::String
+    settings::Dict{String, String}
+    children::Vector{ChartItem}
+end
+
 struct SimulinkFile
     top::SimulinkSystem
     defaults::Dict{String, Dict{String, String}}    # type of block => setting => value
     solver::Dict{String, String}                    # such as `StopTime`
     code::Dict{String, String}                      # path of a `MATLAB Function` block => its code
+    charts::Dict{String, ChartItem}                 # path of a chart => the chart
     folder::Union{Nothing, String}                  # where the files of functions are, if that is known
     functions::Dict{String, FunctionChoice}         # name in MATLAB => what the user wants instead
 end
@@ -66,22 +77,36 @@ function read_simulink(path, content::Vector{UInt8}, folder = nothing)
             get!(solver, attribute(node, "Name"), EzXML.nodecontent(node))
         end
     end
-    return SimulinkFile(read_system(top, parts, String[]), defaults, solver, read_code(diagram, parts), folder, read_function_choices(folder))
+    return SimulinkFile(read_system(top, parts, String[]), defaults, solver, read_charts(diagram, parts)..., folder, read_function_choices(folder))
 end
 
-# The code of `MATLAB Function` blocks. Each is a chart with a number, and an instance tells which block has it.
-function read_code(diagram, parts)
+# The code of `MATLAB Function` blocks, and the Stateflow charts. Both are charts with a number, and an instance tells which
+# block has it.
+function read_charts(diagram, parts)
     sources = [diagram; [read_xml(parts, name) for name in sort!(collect(keys(parts))) if startswith(name, "simulink/stateflow")]]
-    charts, code = Dict{String, String}(), Dict{String, String}()
+    found, code, charts = Dict{String, Any}(), Dict{String, String}(), Dict{String, ChartItem}()
     for source in sources, chart in EzXML.findall("//chart[@id]", source)
         scripts = EzXML.findall(".//P[@Name='script']", chart)
-        length(scripts) == 1 && (charts[chart["id"]] = EzXML.nodecontent(only(scripts)))
+        found[chart["id"]] = length(scripts) == 1 ? EzXML.nodecontent(only(scripts)) : read_chart_item(chart)
     end
     for source in sources, instance in EzXML.findall("//instance", source)
         values = read_values(instance)
-        haskey(charts, get(values, "chart", "")) && (code[plain_text(get(values, "name", ""))] = charts[values["chart"]])
+        path, chart = plain_text(get(values, "name", "")), get(found, get(values, "chart", ""), nothing)
+        chart isa String && (code[path] = chart)
+        chart isa ChartItem && (charts[path] = chart)
     end
-    return code
+    return code, charts
+end
+
+function read_chart_item(node)
+    settings, children = read_values(node), ChartItem[]
+    for part in EzXML.eachelement(node)
+        kind = EzXML.nodename(part)
+        kind in ("src", "dst") && (settings[kind] = get(read_values(part), "SSID", ""))
+        kind == "props" && foreach(inside -> merge!(settings, read_values(inside)), EzXML.findall("array | .", part))
+        kind == "Children" && append!(children, read_chart_item.(EzXML.eachelement(part)))
+    end
+    return ChartItem(EzXML.nodename(node), attribute(node, "SSID"), attribute(node, "name"), settings, children)
 end
 
 function read_archive(path, content)

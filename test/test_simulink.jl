@@ -221,7 +221,7 @@ end
         file = Embody.read_simulink(small_model(source * block(3, "Constant"; Value = "5") *
             block(2, "SubSystem", "f"; SFBlockType = "MATLAB Function", inside = "<PortCounts in=\"2\" out=\"2\"/><System/>") *
             line(1, "2#in:1") * line(3, "2#in:2")))
-        file = Embody.SimulinkFile(file.top, file.defaults, file.solver, Dict("f" => code), folder, Embody.read_function_choices(folder))
+        file = Embody.SimulinkFile(file.top, file.defaults, file.solver, Dict("f" => code), file.charts, folder, Embody.read_function_choices(folder))
         return Embody.convert_simulink(file, "model.slx", Dict{String, Any}(), workspace)
     end
     imported = with_code("[functions]\nadd_up = { function = \"both\", outputs = \"s, big\" }")
@@ -247,6 +247,70 @@ end
         "[functions]\nsin = { outputs = \"y\" }" => "`sin` must be", "[functions" => "importer.toml")
         @test_throws message import_with(text, call("sin"))
     end
+end
+
+@testset "state charts give the same results as Simulink, from $file" for file in ("charts.slx", "charts_r2014b.slx")
+    model, report = import_simulink(joinpath(FOLDER, file), nothing)
+    @test isempty(report.notes)
+    out = simulate(model; stop = 10, maxstep = 0.01)
+    found = differences(model, out, read_reference("charts.csv")...)
+    @test length(found) == 15
+    for (signal, difference) in found
+        difference < 1e-5 || @info "different from Simulink" signal difference
+        @test difference < 1e-5
+    end
+end
+
+@testset "state charts that are not simple" begin
+    item(kind, id = "", name = "", children = []; settings...) =
+        Embody.ChartItem(kind, string(id), name, Dict(string(key) => value for (key, value) in settings), children)
+    state(id, label, children = []; type = "OR_STATE", more...) = item("state", id, "", children; labelString = label, type, more...)
+    arrow(from, to, label = ""; more...) = item("transition"; src = string(from), dst = string(to), labelString = label, more...)
+    data(name, scope; more...) = item("data", "", name; scope = scope * "_DATA", more...)
+    event(name; trigger = "RISING_EDGE_EVENT", scope = "INPUT_EVENT") = item("event"; name, trigger, scope)
+    simple = [state(1, "off/ entry: y = 0;"), state(2, "on_\nen: y = 2; % comment"), arrow("", 1), arrow(1, 2, "go[x > 1]"), arrow(2, 1, "[x < 0] // back"),
+        data("x", "INPUT"), data("y", "OUTPUT"), event("go")]
+    convert(children; settings...) = Embody.chart_subsystem(Embody.read_simple_chart(item("chart", "", "", children; settings...)), 0.1)
+    blocks(result) = Dict(block["name"] => block for block in result["blocks"])
+    made = blocks(convert(simple; executeAtInitialization = "1"))
+    @test made["go"]["expression"] == "fired == 0 ? state : state == 1 && x > 1 ? 2 : state == 2 && x < 0 ? 1 : state"
+    @test made["state_last"]["x0"] == 1 && made["y_value"]["expression"] == "state == 1 ? 0 : state == 2 ? 2 : 0.0"
+    made = blocks(convert(simple))
+    @test made["state_last"]["x0"] == 0 && occursin("state == 0 ? 1 :", made["go"]["expression"])
+
+    # A name that is used for something else in the formulas.
+    renamed = [simple[1:3]; arrow(1, 2, "[last > 1]"); data("last", "INPUT"); simple[7]]
+    @test occursin("last_in > 1", blocks(convert(renamed))["state_next"]["expression"])
+
+    without(k) = simple[setdiff(1:end, k)]
+    parallel(text, more...) = [item("state", 5, "", simple[1:5]; labelString = "a", type = "AND_STATE", decomposition = "CLUSTER_STATE", executionOrder = "2"),
+        item("state", 6; labelString = text, type = "AND_STATE", executionOrder = "3"), simple[6:8]..., data("z", "OUTPUT"), more...]
+    for (why, children) in ("`junction`" => [simple; item("junction")], "one start arrow" => without(3), "one start arrow" => [simple; arrow("", 2)],
+        "one level deep" => [simple[2:end]; state(1, "off/ en: y = 0", [state(7, "deep")])], "`exit`" => [simple[2:end]; state(1, "off/ exit: y = 0")],
+        "not `entry`" => [simple[2:end]; state(1, "off/ during: y = 0")], "simple assignments" => [simple[2:end]; state(1, "off/ y = 0")],
+        "simple assignments" => [simple[2:end]; state(1, "off/ entry: y++")], "no simple name" => [simple[2:end]; state(1, "?")],
+        "does not set the output `y`" => [simple[2:end]; state(1, "off")], "`x`, which is not an input" => [simple[2:end]; state(1, "off/ en: y = x")],
+        "waits for something" => [simple; arrow(1, 2, "other")], "more than an event" => [simple; arrow(1, 2, "go{y = 1}")],
+        "waits for something" => [simple; arrow(1, 2, "after[x > 1]")], "more than an event" => [simple; arrow(1, 2, "after(3, sec)")],
+        "`y`, which is not an input" => [simple; arrow(1, 2, "[y > 1]")], "condition of its arrow uses `in`" => [simple; arrow(1, 2, "[in(off)]")],
+        "from one state to another" => [simple; arrow(1, 9)], "neither an input nor an output" => [simple; data("n", "LOCAL")],
+        "`z` is never set" => [simple; data("z", "OUTPUT")], "type `int8`" => [simple; data("z", "OUTPUT"; dataType = "int8")],
+        "not a scalar" => [simple; data("v", "INPUT"; size = "3")], "starting value" => [simple; data("z", "OUTPUT"; initialValue = "K")],
+        "neither a rising nor" => [without(8); event("go"; trigger = "EITHER_EDGE_EVENT")], "not an input" => [without(8); event("go"; scope = "LOCAL_EVENT")],
+        "in C" => [simple; arrow(1, 2, "[x ^ 2 > 1]")], "whole numbers" => [simple; arrow(1, 2, "[x > 1/2]")], "same name" => [simple; state(3, "off/ en: y = 1")],
+        "no states" => simple[6:8], "too long" => [simple; fill(arrow(1, 2, "[x > 1]"), 200)])
+        @test_throws why convert(children)
+    end
+    @test_throws "continuous" convert(simple; updateMethod = "CONTINUOUS")
+    both(children) = convert(children; decomposition = "SET_CHART", executeAtInitialization = "1")
+    @test blocks(both(parallel("b\ndu: z = in(a.on_)*x")))["z_value"]["expression"] == "fired == 0 ? last : (state == 2) * x"
+    for (why, text) in ("not one of its states" => "b\ndu: z = in(a.other)", "not `during`" => "b\nen: z = 1", "several places" => "b\ndu: z = 1; y = 2",
+        "`w`, which is not an output" => "b\ndu: z = 1; w = 2")
+        @test_throws why both(parallel(text))
+    end
+    early = parallel("b\ndu: z = in(a.on_)")
+    early[2].settings["executionOrder"] = "1"
+    @test_throws "runs before" both(early)
 end
 
 @testset "Simulation Pace" begin
