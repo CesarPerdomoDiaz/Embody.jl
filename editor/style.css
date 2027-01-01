@@ -128,7 +128,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 18px 0 6px; }
 .block .sign { font-size: 13px; }
 .block .name { font-size: 11px; dominant-baseline: hanging; }
 .block .body { fill: #fff; stroke: #000; stroke-width: 1; filter: drop-shadow(1.5px 1.5px 1.5px rgb(0 0 0 / .28)); }
-.block .body.bar { fill: #000; }
+.block .body.bar { fill: #000; stroke: none; filter: none; }
 .block .line { fill: none; stroke: #000; stroke-width: 1.2; }
 .block .label { font-size: 10px; }
 .block .screen { fill: #f1f1f1; }
@@ -143,8 +143,8 @@ h2 { font-size: 13px; font-weight: 600; margin: 18px 0 6px; }
 .block.wrong .halo { stroke: var(--error); stroke-width: 5; stroke-opacity: .6; }
 .block.wrong.selected .halo { stroke-width: 9; }
 .block.wrong .name { fill: var(--error); }
-.wire { fill: none; stroke: #000; stroke-width: 1; }
-.wire.vector { stroke-width: 2.2; }
+.wire, .stem { fill: none; stroke: #000; stroke-width: 1; }
+.vector { stroke-width: 2.2; }
 #canvas.dropping * { pointer-events: none; }
 .wire-halo { fill: none; stroke: var(--halo); stroke-width: 6; stroke-opacity: .75; }
 .wire.wrong { stroke: var(--error); stroke-width: 1.6; stroke-dasharray: 6 4; }

@@ -112,6 +112,20 @@ await check("ports spread, stay on the grid, and keep their wires", async () => 
   for (const p of spots) assert.ok(ends.includes(`${p.x} ${p.y}`), JSON.stringify([p, ends]));
 });
 
+await check("the bar of a mux is thin, and its output has no gap", async () => {
+  const spots = await page.evaluate(() => {
+    const block = [...document.querySelectorAll("#canvas g.block")].find(g => g.querySelector(".name").textContent === "m");
+    const bar = block.querySelector(".body.bar").getBBox(), line = block.querySelector("path.stem").getBBox();
+    return { thick: bar.width, end: bar.x + bar.width, from: line.x, to: line.x + line.width };
+  });
+  await undo();                     // the usual size again
+  const thick = await page.evaluate(() => [...document.querySelectorAll("#canvas g.block")]
+    .find(g => g.querySelector(".name").textContent === "m").querySelector(".body.bar").getBBox().width);
+  assert.equal(thick, 5);
+  await page.locator("#redo").click();
+  assert.deepEqual([spots.end, spots.to], [spots.from, (await box("m")).w]);
+});
+
 await check("a sum stays round", async () => {
   await resize("e", "right bottom", 40, 0);
   const { w, h } = await box("e");
