@@ -43,6 +43,8 @@ mutable struct SimulinkImporter
     workspace::Union{Nothing, Module}
     absent::Dict{String, String}        # variables without a value => a block that uses each
     tags::Dict{String, Dims}            # sizes of the signals with a global tag
+    times::IdDict{Any, Any}             # settings of a block => its `BlockTime`
+    unsure::Vector{String}              # blocks that may have a sample time that the file does not show
 end
 
 function look_up(im::SimulinkImporter, name)
@@ -88,7 +90,7 @@ end
 
 # The model and the report, or only the variables in `absent` that have no value, each with a block that uses it.
 function convert_simulink(file::SimulinkFile, file_name, given, workspace)
-    im = SimulinkImporter(file, copy(given), workspace, Dict(), Dict())
+    im = SimulinkImporter(file, copy(given), workspace, Dict(), Dict(), IdDict(), [])
     level, absent = convert_top(im), Dict{String, String}()
     # A block stops at its first variable without a value. So give those any value, to find the others.
     while !isempty(im.absent)
@@ -118,6 +120,7 @@ end
 
 # The sizes behind a global tag are known only after a first round.
 function convert_top(im)
+    im.times = work_out_times(im)
     for _ in 1:10
         before = copy(im.tags)
         level = convert_system(im, im.file.top, Dims[], "", "")
@@ -378,8 +381,7 @@ function convert_subsystem(c)
     kind = get(block.settings, "SFBlockType", "NONE")
     kind == "NONE" || throw(ArgumentError(kind == "Chart" ? "Stateflow charts are not supported" :
                                           "`$kind` blocks are not supported"))
-    special = findfirst(inside -> inside.type in ("EnablePort", "TriggerPort", "ActionPort", "ForEach",
-        "WhileIterator", "ForIterator", "ResetPort"), block.inner.blocks)
+    special = findfirst(inside -> inside.type in CONDITIONAL_PORTS, block.inner.blocks)
     special === nothing || throw(ArgumentError(
         "subsystems with a `$(block.inner.blocks[special].type)` are not supported yet"))
     block.has_mask && throw(ArgumentError("it has a mask with values of its own"))

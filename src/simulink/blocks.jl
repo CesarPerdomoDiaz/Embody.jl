@@ -178,14 +178,33 @@ function sized_setting(c, name)
            fixed(c, name, value)
 end
 
-"The sample time, which must be a number."
+"The sample time, which must be a number, or -1 for the one that Simulink works out."
 function period_setting(c, name = "SampleTime")
-    value = value_of(c, name)
-    value isa AbstractVector && length(value) == 2 && throw(ArgumentError("its sample time has an offset"))
-    value = as_signal(value)
+    value = as_signal(value_of(c, name))
     value isa Real && value > 0 && isfinite(value) && return setting(c, name)
-    throw(ArgumentError(value == -1 ? "its sample time is inherited; set it in Simulink to a number" :
-                        "its sample time is `$(text_of(c, name))`"))
+    first(value) == -1 && return inherited_period(c)
+    value isa AbstractVector && length(value) == 2 && last(value) != 0 && throw(ArgumentError("its sample time has an offset"))
+    time = c.importer.times[c.block.settings]
+    time.kind == :discrete && return fixed(c, name, Float64(time.period))       # such as `[0.1 0]`
+    throw(ArgumentError("its sample time is `$(text_of(c, name))`"))
+end
+
+function inherited_period(c)
+    time = c.importer.times[c.block.settings]
+    if !isempty(time.absent)
+        foreach(name -> get!(c.importer.absent, name, c.path), time.absent)
+        throw(ArgumentError("there is no value for $(quoted_list(time.absent))"))
+    end
+    time.kind == :discrete || throw(ArgumentError("its sample time is inherited, " * (
+        time.kind == :offset ? "and has an offset: `$(time.text)`" :
+        time.kind == :unknown ? "but cannot be worked out: $(time.text)" : "but is $(time.kind)")))
+    if time.shared
+        others = c.importer.unsure
+        push!(c.remarks, "no signal gives it a sample time, so it gets the $(time.text) s that follow from the solver settings " *
+                         "and the other sample times of the model" * (isempty(others) ? "" :
+            "; this is wrong if one of these blocks has a sample time: $(quoted_list(sort(others)))"))
+    end
+    return written(c, time.text)
 end
 
 entry(type; settings...) = Dict{String, Any}("type" => type,
@@ -611,6 +630,13 @@ function general_remarks!(c)
         time = settings["SampleTime"]
         time in ("-1", "0", "inf", "[0 0]", "[0, 0]") || push!(c.remarks,
             "it runs all the time, not every `$time` seconds; add a ZeroOrderHold if that matters")
+    end
+    time = get(c.importer.times, settings, nothing)
+    if time !== nothing && time.kind == :discrete && !time.shared && get(settings, "SampleTime", "-1") == "-1"
+        c.block.type in ("Step", "Sin") && push!(c.remarks,
+            "it runs all the time, but every `$(time.text)` seconds in Simulink; add a ZeroOrderHold if that matters")
+        c.block.type == "RateLimiter" && push!(c.remarks,
+            "it changes all the time, but every `$(time.text)` seconds in Simulink; add a ZeroOrderHold if that matters")
     end
     for name in ("OutDataTypeStr", "OutputDataTypeScalingMode")
         type = get(settings, name, "")

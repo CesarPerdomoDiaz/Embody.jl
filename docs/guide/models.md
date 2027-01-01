@@ -84,16 +84,20 @@ Common blocks, their connections, positions and subsystems are converted. Always
 | Simulink feature | What happens |
 |---|---|
 | Sources, maths, logic, switches, limits, lookup tables with 1 or 2 inputs | Converted |
-| Continuous and discrete integrators, transfer functions, state space, delays | Converted if the sample time is a number |
+| Continuous and discrete integrators, transfer functions, state space, delays | Converted. An inherited sample time (-1) is worked out as Simulink does |
 | Subsystems, `Goto` and `From`, `Mux`, `Demux`, `Selector`, scopes | Converted |
 | Expressions such as `Kp*[1 2 3]` and `Fcn` formulas | Translated. Functions such as `eye` or `zeros` are not |
-| Inherited sample times, library blocks such as PID Controller, masks, enabled and triggered subsystems | Empty subsystem |
+| Library blocks such as PID Controller, masks, enabled and triggered subsystems | Empty subsystem |
 | S-functions, MATLAB Function blocks, Stateflow, Simscape | Empty subsystem |
 | Solver settings | Only the stop time is used |
 | Files in the older `.mdl` format | Save them as `.slx` in Simulink first |
 
 Simulink works out the size of each signal and copies a single number to all elements of a vector. Where a block here cannot do that,
 the importer adds a `Mux`. An input without a connection gets a `Constant` of 0, as in Simulink.
+
+A block with an inherited sample time gets the one of its input signals, or of the blocks that use its output. Behind a continuous
+signal, it depends on the solver settings and on all other sample times of the model. The report then tells the value; set it in
+Simulink if you need another. If the file does not determine the sample time, the block becomes an empty subsystem.
 
 To check an important model, compare its results with those of Simulink.
 
