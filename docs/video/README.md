@@ -10,7 +10,7 @@ You need [FlightGear](https://www.flightgear.org) 2024.1 or later, installed and
 2. In the folder of the package, start the script:
 
    ```powershell
-   julia --project=. docs/video/record.jl
+   julia --project=packages/AerospaceBlocks docs/video/record.jl
    ```
 
    FlightGear opens, and then the editor in front of it, with a copy of the flying example. Press **Run** and fly.
@@ -19,7 +19,7 @@ You need [FlightGear](https://www.flightgear.org) 2024.1 or later, installed and
 4. Close the editor's window, and start again for the recording, this time without the FlightGear block, so that you can add it in the video:
 
    ```powershell
-   julia --project=. docs/video/record.jl --build
+   julia --project=packages/AerospaceBlocks docs/video/record.jl --build
    ```
 
    **FlightGear does not move until you have added this block and connected its four inputs.** For a video of the flight alone, leave out

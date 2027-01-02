@@ -1,7 +1,7 @@
 # Sets up the screen for a short video. The editor first fills the screen. When you press Run, it moves to the left
 # half, and FlightGear appears on the right.
 #
-#   julia --project=. docs/video/record.jl
+#   julia --project=packages/AerospaceBlocks docs/video/record.jl
 #
 # The editor opens a copy of the flying example, ready to run.
 # README.md, beside this file, says what to do and when. Close the editor's window to end; FlightGear then closes too.
@@ -11,24 +11,45 @@
 #   --no-download    FlightGear uses only the scenery that this computer has already
 # If FlightGear is not found, give its program in the environment variable FGFS.
 
-using Embody
-import TOML
+using AerospaceBlocks, Embody
 
 const EXAMPLES = joinpath(pkgdir(Embody), "examples")
 const EDITOR_TITLE = "Fly the aircraft – Embody"
 
 # ---- The model ----
 
+const FLIGHTGEAR = """
+
+[[blocks]]
+name = "flightgear"
+type = "AerospaceBlocks.FlightGear"
+
+[[connections]]
+from = "aircraft.north"
+to = "flightgear.north"
+
+[[connections]]
+from = "aircraft.east"
+to = "flightgear.east"
+
+[[connections]]
+from = "aircraft.altitude"
+to = "flightgear.altitude"
+
+[[connections]]
+from = "angles.out"
+to = "flightgear.attitude"
+
+[layout.flightgear]
+x = 970
+y = 440
+"""
+
 function starting_model(folder; build)
-    model = TOML.parsefile(joinpath(EXAMPLES, "fly_aircraft.toml"))
-    if build
-        filter!(block -> block["name"] != "flightgear", model["blocks"])
-        filter!(connection -> !startswith(connection["to"], "flightgear."), model["connections"])
-        delete!(model["layout"], "flightgear")
-    end
-    cp(joinpath(EXAMPLES, "six_dof_aircraft.toml"), joinpath(folder, "six_dof_aircraft.toml"))
     path = joinpath(folder, "fly_aircraft.toml")
-    open(io -> TOML.print(io, model), path, "w")
+    cp(joinpath(EXAMPLES, "six_dof_aircraft.toml"), joinpath(folder, "six_dof_aircraft.toml"))
+    text = read(joinpath(EXAMPLES, "fly_aircraft.toml"), String)
+    write(path, build ? text : text * FLIGHTGEAR)
     return path
 end
 

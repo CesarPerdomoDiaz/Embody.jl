@@ -22,10 +22,23 @@ If the model is too slow for real time, it runs late instead of skipping, and th
 also interrupt a run for some milliseconds. Real-time runs are therefore meant for pilots and other programs, not for hardware that needs
 exact timing.
 
+## The package AerospaceBlocks
+
+The blocks for FlightGear and ArduPilot below are in a package of their own, with an atmosphere and gravity. Install it once in your Julia
+project:
+
+```julia
+using Pkg
+Pkg.add(url = "https://github.com/aryanptel/Embody.jl", subdir = "packages/AerospaceBlocks")
+```
+
+Then load it with **Packages** in the block library of the editor, or with `using AerospaceBlocks`.
+
 ## FlightGear: the view in 3D
 
 [FlightGear](https://www.flightgear.org) is a free flight simulator. The `FlightGear` block sends it the position and attitude, and it only
-draws. The example has this block already. Start FlightGear with this command, then run the model:
+draws. Add the block to the example **fly aircraft**, and connect `north`, `east` and `altitude` of the aircraft, and the output of the
+block `angles` to `attitude`. Start FlightGear with this command, then run the model:
 
 ```text
 fgfs --fdm=null --native-fdm=socket,in,30,,5500,udp --timeofday=noon --lat=37.6189 --lon=-122.375

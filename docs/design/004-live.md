@@ -25,6 +25,9 @@ The answer also has the last values for the `Display` blocks. The page changes o
 
 ## Links
 
+`AerospaceBlocks` has the blocks for FlightGear and ArduPilot. Such a package uses `LinkBlock`, the four functions below, and
+`listen_on`, `latest`, `send_back`, `close_udp`, `find_address` and `send_packet` for UDP. These names are public, so they keep their meaning.
+
 A block with a link is a sampled block with four extra functions, `open_link`, `receive!`, `send!` and `close_link`:
 
 - `receive!` writes what arrived to the block's discrete state, once per sample and before any outputs. Evaluating the model
@@ -42,8 +45,8 @@ FlightGear's packets have the versions 24 (motion) and 27 (controls), checked wi
 
 | For | Package |
 |---|---|
-| Atmosphere | ISAtmosphere |
-| Position on the Earth | Geodesy |
+| Atmosphere, in AerospaceBlocks | ISAtmosphere |
+| Position on the Earth, in AerospaceBlocks | Geodesy |
 | Joystick | GLFW |
 | Noise that is the same in every Julia version | StableRNGs |
 

@@ -32,7 +32,8 @@ https://github.com/user-attachments/assets/bd40aacd-8dd9-4a71-8ed3-7532f2f2788d
 - **Analysis.** Built-in functionality for trim, linearisation, Bode plots and step responses.
 - **Controller tuning.** Controller gains tuning using NOMAD.jl to meet design requirements.
 - **C code generation.** C code generation capability, SIL verification tool.
-- **Real-time simulation.** Models can be simulated in real time, with links to FlightGear, ArduPilot and other programs over UDP.
+- **Real-time simulation.** Models can be simulated in real time, with links to other programs over UDP, and to FlightGear and
+  ArduPilot with the package [AerospaceBlocks](packages/AerospaceBlocks/README.md).
 
 Embody can be used through the graphical editor, through scripts, or through a combination of both. The editor opens in its own window
 from the Julia prompt. All of its functionality is also available as Julia functions, which suits scripts, automated tests and studies
@@ -162,9 +163,11 @@ The block library can be extended in five ways:
 | Routing | `Mux`, `Demux`, `Selector`, `BusCreator`, `BusSelector`, `Goto`, `From` |
 | Subsystems | `Subsystem` (always running, enabled or triggered), `ModelReference`, `Inport`, `Outport` |
 | Viewing | `Scope`, `Display`, `ToWorkspace` |
-| Flight | `Atmosphere`, `Gravity`, `FlightGear`, `FlightGearControls`, `ArduPilot` |
 | Live | `Keyboard`, `Joystick`, `UDPSend`, `UDPReceive` |
 | User-defined | `Formula`, `JuliaFunction` |
+
+The package [AerospaceBlocks](packages/AerospaceBlocks/README.md) in this repository adds `Atmosphere`, `Gravity`, `FlightGear`,
+`FlightGearControls` and `ArduPilot`.
 
 ## Documentation
 

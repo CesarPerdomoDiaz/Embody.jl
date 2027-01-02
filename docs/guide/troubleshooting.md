@@ -10,6 +10,7 @@ about. This table explains the most common ones.
 | algebraic loop | The loop has no solution, or no single one, or it is in a controller that shall become C code. See [Algebraic loops](#algebraic-loops). Put a block that has memory in the loop, such as a `LowPassFilter` (of any type but fir), an `Integrator`, or in a sampled system a `UnitDelay` |
 | unknown block type `WaterBlocks.Tank` | The block comes from the package before the dot. If it is in your Julia project, load it with **Packages** in the block library, or at the Julia prompt. Otherwise add it to the project first. See [Packages of blocks](blockPackages.md) |
 | unknown block type `Tank`; write `WaterBlocks.Tank` … | The file has the name of the block without its package. Write the full name in the file |
+| unknown block type `Atmosphere`; it has moved to the package … | This block was in Embody 0.1.0. Install [AerospaceBlocks](realTime.md#the-package-aerospaceblocks), and write `AerospaceBlocks.Atmosphere` in the file |
 | there is no variable named `K` | Add it to the model variables, or define it at the Julia prompt |
 | there is no file `engine.toml` in the folder … | See [Using a model in many places](models.md#using-a-model-in-many-places) |
 | A signal may be growing without limit | The model is unstable. Check the sign of each feedback first |

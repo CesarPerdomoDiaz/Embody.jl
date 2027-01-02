@@ -4,7 +4,7 @@ Blocks that you want to use in several projects, or share with others, belong in
 the package finds its blocks in the editor, next to those of Embody.
 
 This chapter explains the example package [WaterBlocks](../../examples/WaterBlocks/src/WaterBlocks.jl). It has two blocks, a water tank
-and a valve. For a block that you need in one project only, see [Your own type of block](models.md#your-own-type-of-block).
+and a valve. [AerospaceBlocks](../../packages/AerospaceBlocks/README.md) is a package for real use. For a block that you need in one project only, see [Your own type of block](models.md#your-own-type-of-block).
 
 ## The files
 

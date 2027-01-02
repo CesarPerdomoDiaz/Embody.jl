@@ -40,7 +40,7 @@ editor and the website with this guide.
 | autopilot modes | Enabled and triggered subsystems, and an aircraft from a file of its own |
 | aircraft trim harness | A model prepared for trimming and linearising, used by [aircraft_trim.jl](../examples/aircraft_trim.jl) |
 | six dof aircraft | A six degree of freedom aircraft built from basic blocks, used by [six_dof_aircraft.jl](../examples/six_dof_aircraft.jl) |
-| fly aircraft | The same aircraft in real time, flown with the keyboard, and shown in FlightGear if it is running |
+| fly aircraft | The same aircraft in real time, flown with the keyboard. [FlightGear](guide/realTime.md#flightgear-the-view-in-3d) can show it |
 
 The editor does not save changes to an example. Use **Save as** to keep a copy. A copy of the autopilot example also
 needs the file `parts/pitch_dynamics.toml` in a folder beside it.

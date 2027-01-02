@@ -50,6 +50,9 @@ jobs:
         with:
           coverage: false     # nothing reads it, and it makes the tests much slower
           test_args: ${{ matrix.tests }}
+      - name: Test the package AerospaceBlocks
+        if: matrix.tests == 'others'
+        run: julia --project=packages/AerospaceBlocks -e 'using Pkg; Pkg.test()'
 
   # The rules of the branch main ask for checks with these names, so change them there too.
   result:
