@@ -568,68 +568,6 @@ Inputs: `in`. Outputs: none.
 | Variable name (`variable`) | `signal` | Holds time and values |
 | Signal size (`size`) | scalar | Blank for a scalar, 3 for a 3-vector, [3, 3] for a matrix |
 
-## Flight
-
-### Gravity
-
-The acceleration of gravity at an altitude.
-
-Inputs: `altitude`, `latitude`. Outputs: `g`.
-
-| Setting | Default | Meaning |
-|---|---|---|
-| Model (`model`) | `wgs84` | wgs84 also needs the latitude in radians; inverse_square is for a round Earth. One of `wgs84`, `inverse_square` |
-
-### Atmosphere
-
-Density, pressure, temperature and speed of sound of the standard atmosphere, up to 84.8 km.
-
-Inputs: `altitude`. Outputs: `density`, `pressure`, `temperature`, `speed_of_sound`.
-
-| Setting | Default | Meaning |
-|---|---|---|
-| Temperature offset (K) (`temperature_offset`) | `0.0` | Added to the standard temperature, such as 15 for a hot day |
-
-### FlightGear
-
-Shows the aircraft in 3D in FlightGear.
-
-Inputs: `north`, `east`, `altitude`, `attitude` (3-element vector). Outputs: none.
-
-| Setting | Default | Meaning |
-|---|---|---|
-| Latitude (`latitude`) | `37.6189` | Of the point north = 0, east = 0, in degrees |
-| Longitude (`longitude`) | `-122.375` | In degrees, negative to the west |
-| Address (`address`) | `127.0.0.1` | 127.0.0.1 is this computer |
-| Port (`port`) | `5500` | Of UDP, from 1 to 65535 |
-| Sample time (s) (`period`) | `0.02` | Seconds between samples |
-
-### FlightGearControls
-
-The controls that a pilot moves in FlightGear.
-
-Inputs: none. Outputs: `aileron`, `elevator`, `rudder`, `throttle`, `flaps`.
-
-| Setting | Default | Meaning |
-|---|---|---|
-| Port (`port`) | `5501` | Of UDP, from 1 to 65535 |
-| Sample time (s) (`period`) | `0.02` | Seconds between samples |
-
-### ArduPilot
-
-Lets ArduPilot's simulator (SITL) fly the model.
-
-Inputs: `rates` (3-element vector), `acceleration` (3-element vector), `attitude` (3-element vector), `velocity` (3-element vector), `position` (3-element vector). Outputs: `servos` (8-element vector).
-
-| Setting | Default | Meaning |
-|---|---|---|
-| Channels (`channels`) | `8` | How many servo outputs to use |
-| Output (`output`) | `pwm` | pwm: 1000 to 2000 µs. scaled: -1 to 1. One of `pwm`, `scaled` |
-| Sample time (s) (`period`) | `0.0025` | Seconds between samples |
-| Port (`port`) | `9002` | Of UDP, from 1 to 65535 |
-| Seconds to wait for ArduPilot (`wait`) | `60.0` | Before the run gives up |
-| Address (`address`) | `0.0.0.0` | Where to listen; 127.0.0.1 for this computer only |
-
 ## Your own
 
 ### Formula

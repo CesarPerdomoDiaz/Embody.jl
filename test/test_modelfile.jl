@@ -89,14 +89,11 @@ function many_blocks!(model)
             Quantiser(0.3; size = (3,)),
         "relay" => Relay(0.6, 0.2; on_value = 5, off_value = -1), "play" =>
             Backlash(0.2; size = (3,)),
-        "gravity" => Gravity("inverse_square"), "air" =>
-            Atmosphere(temperature_offset = 10),
         "keys" => Keyboard("w", "s"; rate = 3, centre = false, x0 = 0.5, lower = 0),
         "stick" => Joystick(0.05; axes = 2, buttons = 3, number = 16, dead_zone = 0.1),
         "udp_out" =>
             UDPSend("127.0.0.1", 5871; format = "text", big_endian = true, size = (3,)),
-        "udp_in" => UDPReceive(5872; format = "float32", x0 = [1, 2, 3], period = 0.05),
-        "fg" => FlightGear(47, 8; port = 5873), "fg_in" => FlightGearControls(5874)]
+        "udp_in" => UDPReceive(5872; format = "float32", x0 = [1, 2, 3], period = 0.05)]
     scalar, vector = "clock.out", "x.out"
     foreach(b -> add!(model, b...), blocks)
     connect!(model, "make.bus" => "take.bus")
@@ -111,9 +108,8 @@ end
 
 @testset "a saved model gives identical results" begin
     model = many_blocks!(pid_like())
-    # An ArduPilot block waits for ArduPilot.
     @test Set(typeof(b).name.wrapper for (level, _) in Embody.all_levels(model)
-    for b in level.blocks) == setdiff(Set(t.type for t in LIBRARY), [ArduPilot])
+    for b in level.blocks) == Set(t.type for t in LIBRARY if t.package === nothing)
     path = joinpath(mktempdir(), "model.toml")
     save_model(path, model)
     copy = load_model(path)

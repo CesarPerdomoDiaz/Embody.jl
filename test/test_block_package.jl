@@ -42,6 +42,15 @@ try
         @test !haskey(answer, "library")
     end
 
+    @testset "a block that has moved to a package" begin
+        message(type) = only(messages(call(session, "check",
+            Dict("document" => Dict("name" => "t", "blocks" => [Dict("name" => "air", "type" => type)])))[2]))
+        for type in ("Atmosphere", "AerospaceBlocks.Atmosphere")
+            @test occursin("subdir = \"packages/AerospaceBlocks\"", message(type))
+        end
+        @test occursin("its name is now `AerospaceBlocks.Atmosphere`", message("Atmosphere"))
+    end
+
     @eval using WaterBlocks
 
     @testset "its blocks work in an editor that was open before" begin

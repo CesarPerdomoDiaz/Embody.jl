@@ -1,5 +1,5 @@
-# Calculations in the settings of a model file, and a body that falls through the real atmosphere.
-using Embody
+# A body that falls from 12 km through the standard atmosphere.
+using AerospaceBlocks, Embody
 
 file = joinpath(mktempdir(), "fall.toml")
 write(file, """
@@ -30,11 +30,11 @@ k = -1
 
 [[blocks]]
 name = "air"
-type = "Atmosphere"
+type = "AerospaceBlocks.Atmosphere"
 
 [[blocks]]
 name = "gravity"
-type = "Gravity"
+type = "AerospaceBlocks.Gravity"
 model = "inverse_square"
 
 [[blocks]]

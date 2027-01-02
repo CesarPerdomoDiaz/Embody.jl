@@ -4,14 +4,12 @@ version = "0.1.0"
 authors = ["Aryan Patel"]
 
 [workspace]
-projects = ["test"]
+projects = ["test", "packages/AerospaceBlocks"]
 
 [deps]
 EzXML = "8f5d6c58-4d21-5cfd-889c-e3ad7ee6a615"
 GLFW = "f7f18e0c-5ee9-5ccd-a5bf-e8befd85ed98"
-Geodesy = "0ef565a4-170c-5f04-8de2-149903a85f3d"
 HTTP = "cd3eb016-35fb-5094-929b-558a96fad6f3"
-ISAtmosphere = "2079e98e-b9a5-4add-91d8-8d7b7bc8f821"
 JSON = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 NonlinearSolveFirstOrder = "5959db7a-ea39-4486-b5fe-2dd0bf03d60d"
@@ -37,9 +35,7 @@ TuningExt = ["NOMAD", "RobustAndOptimalControl"]
 [compat]
 EzXML = "1.2.3"
 GLFW = "4"
-Geodesy = "1.2.0"
 HTTP = "2.18.0"
-ISAtmosphere = "0.2.5"
 JSON = "1.14.0"
 LinearAlgebra = "1"
 NOMAD = "3"

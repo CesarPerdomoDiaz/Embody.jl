@@ -1,11 +1,6 @@
-using Pkg
-if dirname(Pkg.project().path) != @__DIR__
-    Pkg.activate(@__DIR__)
-end
-
 module EnvironmentTests
 
-using Embody, Test
+using AerospaceBlocks, Embody, Test
 
 function air(altitude; options...)
     model = Model("t")

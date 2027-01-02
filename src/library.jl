@@ -107,19 +107,26 @@ function find_block_type(name)
     throw(ArgumentError("unknown block type `$name`" * advice_on_type(name)))
 end
 
+# These were a part of Embody 0.1.0, so files and scripts can have their old names.
+const MOVED_BLOCKS = ("Atmosphere", "Gravity", "FlightGear", "FlightGearControls", "ArduPilot")
+const INSTALL_AEROSPACE = "To install it: `using Pkg; Pkg.add(url = \"https://github.com/aryanptel/Embody.jl\", " *
+                          "subdir = \"packages/AerospaceBlocks\")`"
+
 # What to do about a type that is not there.
 function advice_on_type(name)
     if !occursin('.', name)
         # Never guess the package, because the block of another one can have the same name.
         same = [type.name for type in LIBRARY if short_name(type) == name]
-        isempty(same) && return ""
+        isempty(same) && return name in MOVED_BLOCKS ? "; it has moved to the package AerospaceBlocks, and its name is now " *
+                                                       "`AerospaceBlocks.$name`. $INSTALL_AEROSPACE" : ""
         length(same) == 1 && return "; write `$(only(same))` for the block of that package"
         return "; write one of $(quoted_list(same; limit = length(same))) for the block of that package"
     end
     package = first(split(name, '.'))
     list = describe_packages().packages
     k = findfirst(entry -> entry.name == package, list)
-    k === nothing && return ": this Julia project has no package `$package` that uses Embody"
+    k === nothing && return ": this Julia project has no package `$package` that uses Embody" *
+                            (package == "AerospaceBlocks" ? ". $INSTALL_AEROSPACE" : "")
     list[k].state == "loaded" && return ": the package `$package` has no such block"
     list[k].state == "failed" && return ": the package `$package` could not be loaded; Packages in the editor says why"
     return ": its package is not loaded; load it with Packages in the editor, or with `using $package`"
@@ -379,18 +386,6 @@ register_block!(
         deviation, period; mean, kind, seed = whole(seed), size),
     values = block -> (block.deviation, Float64(block.rate.period), block.mean,
         block.uniform ? "uniform" : "normal", block.seed, block.size))
-
-register_block!(
-    Gravity; category = "Flight", summary = "The acceleration of gravity at an altitude",
-    settings = [choice("model", "wgs84", GRAVITIES,
-        "wgs84 also needs the latitude in radians; inverse_square is for a round Earth", "Model")],
-    build = Gravity, values = block -> (string(block.model),))
-
-register_block!(Atmosphere; category = "Flight",
-    summary = "Density, pressure, temperature and speed of sound of the standard atmosphere, up to 84.8 km",
-    settings = [Setting("temperature_offset", :number, 0.0,
-        "Added to the standard temperature, such as 15 for a hot day"; label = "Temperature offset (K)")],
-    build = offset -> Atmosphere(; temperature_offset = offset), values = block -> (block.temperature_offset,))
 
 register_block!(Clock; category = "Sources", summary = "Outputs the time in seconds",
     build = Clock, values = block -> ())
@@ -854,40 +849,3 @@ register_block!(UDPReceive; category = "Live",
     values = block -> (
         block.port, string(block.format), byte_order(block), block.x0,
         Float64(block.rate.period), block.address))
-
-register_block!(
-    FlightGear; category = "Flight", summary = "Shows the aircraft in 3D in FlightGear",
-    settings = [
-        Setting("latitude", :number, 37.6189,
-            "Of the point north = 0, east = 0, in degrees"; label = "Latitude"),
-        Setting("longitude", :number, -122.375,
-            "In degrees, negative to the west"; label = "Longitude"),
-        address_setting(), port_setting(5500), rate_setting()],
-    build = (latitude, longitude, address, port, period) -> FlightGear(
-        latitude, longitude; address, port = whole(port), period),
-    values = block -> (block.latitude, block.longitude, block.address,
-        block.port, Float64(block.rate.period)))
-
-register_block!(FlightGearControls; category = "Flight",
-    summary = "The controls that a pilot moves in FlightGear",
-    settings = [port_setting(5501), rate_setting()],
-    build = (port, period) -> FlightGearControls(whole(port); period),
-    values = block -> (block.port, Float64(block.rate.period)))
-
-register_block!(ArduPilot; category = "Flight",
-    summary = "Lets ArduPilot's simulator (SITL) fly the model",
-    settings = [
-        Setting(
-            "channels", :number, 8, "How many servo outputs to use"; label = "Channels"),
-        choice("output", "pwm", SERVO_OUTPUTS,
-            "pwm: 1000 to 2000 µs. scaled: -1 to 1", "Output"),
-        rate_setting(0.0025), port_setting(9002),
-        Setting("wait", :number, 60.0, "Before the run gives up";
-            label = "Seconds to wait for ArduPilot"),
-        Setting("address", :text, "0.0.0.0",
-            "Where to listen; 127.0.0.1 for this computer only";
-            label = "Address")],
-    build = (channels, output, period, port, wait, address) -> ArduPilot(
-        period; channels = whole(channels), output, port = whole(port), wait, address),
-    values = block -> (block.channels, block.scaled ? "scaled" : "pwm",
-        Float64(block.rate.period), block.port, block.wait, block.address))

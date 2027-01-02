@@ -74,10 +74,10 @@ const CHECKS = Dict(
     "18_sil_test.jl" => example -> example.result.passed,
     "19_stop_and_continue.jl" =>
         example -> isapprox(example.joined["level"][end], example.atOnce["level"][end]; atol = 1e-6),
-    "20_expressions_and_air.jl" =>
+    "20_expressions.jl" =>
         example -> isapprox(example.out["speed"][end],
             fall_by_hand(example.out["altitude"][end]); rtol = 0.03) &&
-                   example.fastest_mps > 1.4 * example.out["speed"][end],
+                   example.fastest_mps > 1.35 * example.out["speed"][end],
     "21_real_time.jl" => example -> isapprox(example.out["level"][end], 1; atol = 0.1),
     "22_external_simulator.jl" =>
         example -> isapprox(example.out["x"][end], example.cart.position_m; atol = 1e-12) &&

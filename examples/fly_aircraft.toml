@@ -103,10 +103,6 @@ type = "Mux"
 inputs = 3
 
 [[blocks]]
-name = "flightgear"
-type = "FlightGear"
-
-[[blocks]]
 name = "in_degrees"
 type = "Gain"
 k = { expr = "180 / pi" }
@@ -190,22 +186,6 @@ from = "aircraft.heading"
 to = "angles.in3"
 
 [[connections]]
-from = "aircraft.north"
-to = "flightgear.north"
-
-[[connections]]
-from = "aircraft.east"
-to = "flightgear.east"
-
-[[connections]]
-from = "aircraft.altitude"
-to = "flightgear.altitude"
-
-[[connections]]
-from = "angles.out"
-to = "flightgear.attitude"
-
-[[connections]]
 from = "angles.out"
 to = "in_degrees.in"
 
@@ -280,10 +260,6 @@ y = 200
 [layout.angles]
 x = 820
 y = 300
-
-[layout.flightgear]
-x = 970
-y = 440
 
 [layout.in_degrees]
 x = 970

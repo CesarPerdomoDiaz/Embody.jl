@@ -11,7 +11,7 @@ using Test
 const FILES = ["interface", "basic_blocks", "model", "order", "loops",
     "simulate", "signals", "postprocess", "inspector", "display", "more_blocks",
     "linear", "sampled", "filters", "events", "functions", "subsystem", "tags", "conditional", "reference",
-    "expressions", "nonlinear", "environment", "state", "live", "links",
+    "expressions", "nonlinear", "state", "live", "links",
     "pid", "motor_demo", "fixed_step", "stiff", "trim", "linearise", "responses",
     "tune", "harness", "six_dof", "modelfile", "ccode", "sil",
     "simulink", "editor", "live_model", "examples", "menu", "parallel", "block_package",

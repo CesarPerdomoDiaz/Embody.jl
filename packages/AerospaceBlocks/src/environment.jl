@@ -12,7 +12,7 @@ The acceleration of gravity, in m/s², downwards.
 - `"inverse_square"` is 9.80665 at sea level and falls with the distance from the centre of a round Earth. It
   needs only `altitude`.
 
-For a constant, use a [`Constant`](@ref).
+For a constant, use a `Constant`.
 
 Ports: inputs `altitude` and, for `"wgs84"`, `latitude`; output `g`.
 """
@@ -20,7 +20,7 @@ struct Gravity <: AbstractBlock
     model::Symbol
     function Gravity(model::AbstractString = "wgs84")
         model in GRAVITIES ||
-            throw(ArgumentError("unknown model `$model`; use one of $(quoted_list(GRAVITIES))"))
+            throw(ArgumentError("unknown model `$model`; use `wgs84` or `inverse_square`"))
         return new(Symbol(model))
     end
 end

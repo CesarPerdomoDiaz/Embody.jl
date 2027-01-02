@@ -9,8 +9,8 @@ See `docs/design/001-engine.md` for the design.
 module Embody
 
 using LinearAlgebra: I, diagm, eigvals, issuccess, lu, mul!, norm, opnorm
-import HTTP, ISAtmosphere, JSON, Random, TOML
-import EzXML, Geodesy, GLFW, ZipFile
+import HTTP, JSON, Random, TOML
+import EzXML, GLFW, ZipFile
 using Base.CoreLogging: NullLogger, current_logger, with_logger
 using Sockets: UDPSocket, bind, getaddrinfo, recvfrom, send
 using StableRNGs: StableRNG
@@ -40,7 +40,6 @@ export menu, open_editor, load_model, save_model, import_simulink, register_bloc
 export Constant, Step, Sine, Clock, SignalGenerator, Noise
 export Gain, Sum, Product, Abs, Sqrt, Trigonometry, MathFunction, MinMax, DotProduct,
        CrossProduct, Formula, JuliaFunction
-export Gravity, Atmosphere, FlightGear, FlightGearControls, ArduPilot
 export Keyboard, Joystick, UDPSend, UDPReceive
 export Integrator, Derivative, TransferFunction, StateSpace, LowPassFilter, TimeDelay
 export ZeroOrderHold, UnitDelay, DiscreteIntegrator, DiscreteTransferFunction,
@@ -49,6 +48,9 @@ export PID, Saturation, RateLimiter, DeadZone, Quantiser, Relay, Backlash, Switc
        Compare, Logic, DFlipFlop, Lookup1D, Lookup2D
 export Mux, Demux, Selector, BusCreator, BusSelector, Goto, From, Subsystem, ModelReference,
        Inport, Outport, Scope, Display, ToWorkspace
+# For packages with blocks that exchange data with other programs, such as AerospaceBlocks.
+public LinkBlock, open_link, receive!, send!, close_link
+public listen_on, latest, send_back, close_udp, find_address, send_packet
 
 include("interface.jl")
 include("display.jl")
@@ -67,7 +69,6 @@ include("blocks/history.jl")
 include("blocks/buses.jl")
 include("blocks/formula.jl")
 include("blocks/signals.jl")
-include("blocks/environment.jl")
 include("blocks/links.jl")
 include("blocks/subsystem.jl")
 include("blocks/tags.jl")

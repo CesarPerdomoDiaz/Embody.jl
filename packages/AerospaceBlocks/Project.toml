@@ -1,0 +1,28 @@
+name = "AerospaceBlocks"
+uuid = "3417f6a9-e98c-4609-a411-cc8c1f9a396d"
+version = "0.1.0"
+
+[deps]
+Embody = "33b00003-9b64-4d13-a48c-3241dd56351c"
+Geodesy = "0ef565a4-170c-5f04-8de2-149903a85f3d"
+ISAtmosphere = "2079e98e-b9a5-4add-91d8-8d7b7bc8f821"
+JSON = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
+Sockets = "6462fe0b-24de-5631-8697-dd941f90decc"
+
+[sources]
+Embody = {path = "../.."}
+
+[compat]
+Embody = "0.1"
+Geodesy = "1.2.0"
+ISAtmosphere = "0.2.5"
+JSON = "1.14.0"
+Sockets = "1"
+Test = "1"
+julia = "1.13"
+
+[extras]
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Test"]

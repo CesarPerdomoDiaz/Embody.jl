@@ -155,7 +155,7 @@ function form(block, { inputs, outputs }, room = 0) {
     case "Lookup2D": return labelled([], true, false);
     case "Trigonometry": return labelled([value(block, "function")], inputs.length > 1, false);
     case "MathFunction": return box([SHOWN_FUNCTION[value(block, "function")] ?? value(block, "function")]);
-    case "Atmosphere": case "Gravity": case "FlightGear": case "FlightGearControls": case "ArduPilot":
+    case "AerospaceBlocks.Atmosphere": case "AerospaceBlocks.Gravity": case "AerospaceBlocks.FlightGear": case "AerospaceBlocks.FlightGearControls": case "AerospaceBlocks.ArduPilot":
       return labelled([], inputs.length > 1, outputs.length > 1);
     case "Keyboard": return box([shorten([value(block, "increase"), value(block, "decrease")].filter(Boolean).map(key => SHOWN_KEY[key] ?? key).join(" "), 16)]);
     case "Joystick": return labelled([], false, true);

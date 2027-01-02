@@ -2,7 +2,7 @@
 
 julia_version = "1.13.5"
 manifest_format = "2.1"
-project_hash = "1485626b6ee6da8f1e6c7c93639d88e506e31075"
+project_hash = "b8476e799f9e24ebb2dd866d12898186ecd99915"
 
 [[deps.ADTypes]]
 git-tree-sha1 = "00374eeeb7065e0d08fbc44a813d41ed109a4ffa"
@@ -59,6 +59,12 @@ weakdeps = ["SparseArrays", "StaticArrays"]
     [deps.Adapt.extensions]
     AdaptSparseArraysExt = "SparseArrays"
     AdaptStaticArraysExt = "StaticArrays"
+
+[[deps.AerospaceBlocks]]
+deps = ["Embody", "Geodesy", "ISAtmosphere", "JSON", "Sockets"]
+path = "packages/AerospaceBlocks"
+uuid = "3417f6a9-e98c-4609-a411-cc8c1f9a396d"
+version = "0.1.0"
 
 [[deps.AliasTables]]
 deps = ["PtrArrays", "Random"]
@@ -554,7 +560,7 @@ uuid = "f43a241f-c20a-4ad4-852c-f6b1247861c6"
 version = "1.7.0"
 
 [[deps.Embody]]
-deps = ["EzXML", "GLFW", "Geodesy", "HTTP", "ISAtmosphere", "JSON", "LinearAlgebra", "NonlinearSolveFirstOrder", "OrdinaryDiffEqRosenbrock", "OrdinaryDiffEqTsit5", "PrecompileTools", "REPL", "Random", "RecipesBase", "SciMLBase", "Sockets", "StableRNGs", "TOML", "ZipFile"]
+deps = ["EzXML", "GLFW", "HTTP", "JSON", "LinearAlgebra", "NonlinearSolveFirstOrder", "OrdinaryDiffEqRosenbrock", "OrdinaryDiffEqTsit5", "PrecompileTools", "REPL", "Random", "RecipesBase", "SciMLBase", "Sockets", "StableRNGs", "TOML", "ZipFile"]
 path = "."
 uuid = "33b00003-9b64-4d13-a48c-3241dd56351c"
 version = "0.1.0"

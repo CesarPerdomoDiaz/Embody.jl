@@ -30,7 +30,7 @@ There, most also open a window with plots. `menu()` shows the examples as a list
 | [17_generate_c.jl](17_generate_c.jl) | **C code** from a controller |
 | [18_sil_test.jl](18_sil_test.jl) | **SIL:** test the C code in the loop. Needs a C compiler |
 | [19_stop_and_continue.jl](19_stop_and_continue.jl) | Stop a run, save its state, and go on later |
-| [20_expressions_and_air.jl](20_expressions_and_air.jl) | Calculations in settings, the atmosphere and gravity |
+| [20_expressions.jl](20_expressions.jl) | Calculations in settings, for a body that falls through the air |
 | [21_real_time.jl](21_real_time.jl) | Run in **real time** and exchange data with another program |
 | [22_external_simulator.jl](22_external_simulator.jl) | Use a simulator with its own solver as a block |
 | [23_tune.jl](23_tune.jl) | **Tune** the gains of a controller to meet goals. Needs two more packages |
